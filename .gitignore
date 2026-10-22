@@ -1,0 +1,42 @@
+# macOS
+.DS_Store
+
+# Archivos temporales de Office
+~$*
+
+# Variables de entorno y credenciales
+.env
+.env.*
+!.env.example
+
+# Dependencias
+node_modules/
+
+# Nuxt
+.nuxt/
+.output/
+.data/
+
+# Compilaciones
+dist/
+build/
+**/build/
+
+# Flutter
+.dart_tool/
+.flutter-plugins-dependencies
+
+# Diagnósticos y archivos temporales
+*.log
+logs/
+tmp/
+
+# Material de referencia privado
+# Fotografías y material privado del cliente
+/docs/referencias/equipo-tecnico/
+/docs/referencias/unidades-almacenamiento/
+*.docx
+*.pptx
+
+# Ejercicios académicos independientes
+/backend/ejercicios/
