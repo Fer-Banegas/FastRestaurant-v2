@@ -1,0 +1,88 @@
+# FastRestaurant v2
+
+## Contexto vigente
+
+Consultar este archivo y `docs/README.md` antes de modificar el proyecto. Las decisiones expresas de v2 prevalecen sobre documentos históricos de v1. No trasladar instrucciones operativas de `fastrestaurant-project` ni sus bases de datos a este proyecto. Conservar los documentos históricos sin sobrescribirlos.
+
+## Stack aprobado
+
+- PostgreSQL 18 exclusivamente, administración mediante pgAdmin 4; migraciones SQL versionadas en `database/postgresql/migrations/`, semillas en `database/postgresql/seeds/`.
+- Backend JavaScript ES Modules, Node.js 24, Express 5, pnpm, cliente `pg` con Pool. Conexión existente: `backend/src/config/database.js`; entorno privado: `backend/.env`. No introducir ORM, MySQL, MongoDB ni dependencias o cambios de versión sin autorización.
+- API REST con separación de rutas, controladores, servicios y acceso a datos. La lógica común y las autorizaciones pertenecen al backend.
+- Web Nuxt 4 y Vue 3, JavaScript, componentes reutilizables, interfaz adaptable, minimalista y consistente. No introducir otros frameworks de interfaz sin autorización.
+- Todas las pantallas web deben ser responsive: escritorio, portátiles, tabletas, teléfonos (incluido iPhone) y dispositivos plegables o de doble pantalla. Adaptar la composición al espacio disponible, en vertical y horizontal, sin desplazamiento horizontal accidental ni controles recortados o superpuestos. Mantener textos legibles, controles táctiles accesibles y formularios utilizables al abrir el teclado. Verificar cada pantalla en distintos tamaños y orientaciones; contemplar áreas seguras y cambios de tamaño sin depender de un modelo específico de dispositivo.
+- Móvil Flutter y Dart, Android e iOS. Orden de desarrollo: web, Android, iOS. Misma API y base operativa; clientes sin acceso directo a PostgreSQL ni bases móviles independientes sin aprobación.
+
+## Bases autorizadas y seguridad
+
+Solo `fastrestaurant_v2_test` y `fastrestaurant_v2_dev`, usuario `fastrestaurant_v2_app`. Verificar configuración y `current_database()` antes de actuar. Prohibido utilizar o modificar `fastrestaurant_dev`, `fastrestaurant_test`, `psinapsis`, `postgres` u otras bases ajenas. Ante objetos inesperados o riesgo de pérdida, detenerse y consultar. No operaciones destructivas ni reconstrucciones.
+
+No modificar credenciales ni revelar secretos. No registrar contraseñas, hashes de contraseñas, tokens o credenciales en auditoría; tokens de sesión solo como hash. `.env` no va a Git. Aplicar mínimos privilegios y verificar permisos y ámbitos al confirmar operaciones. El propietario DDL no equivale a un rol restringido de ejecución.
+
+## Reglas y arquitectura
+
+Interfaces por permisos efectivos, no pantallas precargadas o duplicadas por nombre de rol. Compartir rutas, layouts y componentes; adaptar navegación, indicadores, columnas y acciones a los accesos y ámbitos vigentes de cada usuario en su sucursal. Los roles agrupan permisos configurables y un usuario puede acumular varios roles activos. Los prototipos de administrador, gerente, mesero y cocina son perspectivas visuales de esta misma arquitectura, no autorizaciones implícitas. Ocultar los elementos sin permiso y distinguir las acciones permitidas temporalmente indisponibles. El backend debe autorizar cada consulta/operación y filtrar sus datos independientemente de lo que muestre el frontend; no enviar información restringida para ocultarla solo con CSS. No conceder nuevos permisos ni implementar módulos por deducción de una imagen.
+
+Inventario prioritario: materias primas, preparados, unidades, ubicaciones/sububicaciones, lotes, recepciones, traslados, conteos, producción y movimientos trazables. Todos los ajustes requieren supervisor autorizado distinto del solicitante, sin excepciones por cantidad, valor o rol. Nunca aplicar antes de aprobar ni más de una vez. Correcciones mediante registros vinculados, sin sobrescribir historia.
+
+Recetas y producción se relacionan con inventario: preparación directa consume ingredientes; producción anticipada consume materia prima y genera preparados; consumo posterior afecta preparados sin repetir sus ingredientes. Conteos físicos consideran referencia, corte efectivo y movimientos concurrentes; diferencias inciertas requieren verificación.
+
+Pedidos local/delivery/pickup, mesas/reservas/cocina/pagos y auditoría deben conservar responsables, fechas `TIMESTAMPTZ` e historia. Importes y cantidades decimales, claves e integridad de empresa/sucursal, idempotencia y transacciones cortas. Caja, turnos, propinas, división de cuentas, impresión, catering y sububicaciones se incorporan según requisitos definidos; documentar pendientes sin inventar reglas.
+
+Planificar operación LAN y conectividad inestable. La estrategia específica de desconexión/sincronización requiere diseño y aprobación antes de implementarse; no asumir éxito en dispositivo sin confirmación del servidor ni autonomía móvil. Impresión no determina la confirmación de pedidos o pagos.
+
+## Portabilidad, instalación y operación comercial
+
+FastRestaurant v2 es un sistema comercial destinado a servidores de restaurantes y hoteles reales. Todo desarrollo debe considerar instalación, operación y mantenimiento, con despliegues reproducibles. Conservar el stack y las reglas vigentes.
+
+- Desarrollo inicial en macOS; probar la primera versión funcional posteriormente en Windows y validar también el destino Linux antes de producción. No asumir portabilidad sin pruebas.
+- Estrategia preferida de producción: Docker Compose con contenedores Linux cuando el servidor sea compatible. Contemplar alternativas para Windows Server; no asumir que Docker Desktop está soportado allí ni que un mismo instalador cubre todos los sistemas.
+- Configuración mediante variables de entorno, rutas relativas o resueltas desde los módulos y dependencias multiplataforma. No introducir rutas absolutas del equipo de desarrollo, IP/puertos de instalación rígidos ni dependencias innecesarias del sistema operativo. No exponer secretos mediante variables públicas de Nuxt.
+- Operación principal en la LAN sin dependencia permanente de internet. Esto no autoriza autonomía offline de clientes ni sincronización distribuida. Preparar la arquitectura para impresoras térmicas locales sin vincular la confirmación de pedidos o pagos al resultado de impresión.
+- PostgreSQL debe tener almacenamiento persistente independiente del ciclo de vida de los servicios. Planificar reinicio automático en producción, comprobaciones de salud, cierre ordenado, respaldos, restauraciones verificadas y actualizaciones seguras.
+- Las migraciones versionadas deberán crear y actualizar una base de producción, con validación explícita del destino e historial, sin perder datos. Actualmente solo están autorizadas dev/test: esta decisión futura no habilita una nueva base ni cambia permisos o credenciales.
+- Evaluar posteriormente instalación automatizada. No instalar Docker, crear contenedores o automatizar respaldos/despliegues sin una tarea autorizada para implementarlos.
+
+Estrategia y pendientes: `docs/arquitectura_despliegue.md`; aceptación progresiva: `docs/checklist_preparacion_produccion.md`. Cada tarea requiere su alcance autorizado; la documentación de despliegue no autoriza por sí sola instalar infraestructura ni actuar sobre producción.
+
+## Forma de trabajo y alcance
+
+Repositorio `Fer-Banegas/FastRestaurant-v2`, rama principal `main`. Revisar estado Git y preservar cambios del usuario. No commits ni push sin instrucción expresa. No eliminar funcionalidades ni cambiar arquitectura aprobada sin consultar. Prioridad: integridad, seguridad, funcionalidad, trazabilidad, mantenibilidad, rendimiento y experiencia de usuario.
+
+La migración inicial completa es `001_estructura_inicial.sql`; las modificaciones posteriores requieren nuevas migraciones, sin editar archivos ya aplicados. Usar el ejecutor y comprobaciones documentados en `database/postgresql/README.md`.
+
+Las restricciones de entregas previas se interpretan según su alcance histórico. El propietario autorizó posteriormente la interfaz de login, el arranque técnico y ahora autenticación real, dashboard y tres cuentas de aplicación de prueba (administrador, mesero y cajero) exclusivamente en desarrollo. No cambiar credenciales PostgreSQL ni crear cuentas de prueba automáticamente al arrancar. La semilla manual está en `database/postgresql/seeds/001_usuarios_desarrollo.mjs`; no usarla en test o producción. Contraseñas como hash scrypt; sesiones opacas en cookie HttpOnly y hash SHA-256 en PostgreSQL; validar roles/permisos actuales y ámbito de empresa/sucursal en backend. No simular ventas o pedidos para llenar indicadores. Flujos de venta, caja, descuentos, inventario y demás módulos requieren su propia implementación autorizada. Estado y límites de esta entrega en `docs/autenticacion_dashboard_v2.md`.
+
+La solicitud posterior de pantallas de Nuevo pedido y personalización autoriza únicamente interfaz y carrito local, según confirmación expresa del propietario. Referencia y límites en `docs/pantalla_nuevo_pedido_v2.md`. No guardar pedidos, inventar impuestos, modificar inventario ni simular confirmación de venta; una implementación operativa requiere su alcance propio.
+
+El propietario amplió el flujo visual para habilitar Siguiente y completar datos/revisión de comer en restaurante, delivery y pickup. Conservar carrito y formularios separados por canal en memoria; mesas y disponibilidad son ejemplos. No interpretar el prototipo «Pagado» como autorización para registrar pagos manualmente ni «Enviar a cocina» como envío real: el alcance sigue siendo vista previa sin escrituras de pedidos, caja o inventario.
+
+El módulo visual de Mesas está autorizado como vista previa: plano con estados/tiempos de ejemplo, filtros, búsqueda y preparación de carrito local desde una mesa disponible. No confundir esos datos con ocupación o reservas reales ni conceder permisos de gestión por una imagen. Alcance en `docs/modulo_mesas_v2.md`.
+
+Las acciones visuales de Mesas incluyen menú contextual, reserva, consulta de carrito/pedido, edición, unión y revisión de liberación. Se autorizan como interfaz/formularios de vista previa: no aplicar reservas, cambios de estado, uniones, liberaciones, cobros, impresión o cancelaciones reales. No inventar un pedido asociado a una mesa de ejemplo. Liberación real requiere saldo cero y autorización, sin cierre automático por la imagen histórica.
+
+Inventario fue autorizado expresamente como «Primero interfaz y formularios, sin modificar existencias»: resumen y carga ilustrativos, revisión y resultado de vista previa. No crear recepción, movimiento, saldo, folio ni comprobante real ni simular inventario registrado. Capacidades y estadísticas del prototipo son ejemplos, no sumas de unidades incompatibles. No otorgar permisos operativos por la imagen; integrar permisos específicos y transacciones reales requiere otro alcance. Documentado en `docs/modulo_inventario_visual_v2.md`.
+
+La ampliación posterior de Inventario autoriza formularios locales de insumo/categoría/proveedor y descargas PDF/XLSX de prueba expresamente marcadas «VISTA PREVIA — SIN REGISTRO REAL». No crean folios, recepciones, movimientos ni existencias. Conservar esta distinción al integrar el registro operativo futuro.
+
+Los módulos de Reportes y Usuarios/roles continúan como interfaces de vista previa: datos ilustrativos, filtros/gráficos, CSV de prueba y edición local de usuarios, roles y sucursales. No consultar personal/finanzas reales ni modificar cuentas, credenciales, permisos efectivos o auditoría por esta maqueta. Alcance en `docs/reportes_usuarios_visual_v2.md`.
+
+Configuración/Impresoras y dispositivos se revisa desde el menú del usuario como maqueta: filtros, formularios y asignaciones solo en memoria. No probar conexiones, instalar drivers/agentes, enviar impresiones ni afirmar detección/estados reales sin implementación autorizada. Alcance en `docs/configuracion_dispositivos_visual_v2.md`.
+
+## Entorno activo y promoción de estructura
+
+Decisión del propietario del 27/10/2026: el backend local utilizará inicialmente `fastrestaurant_v2_test`, seleccionada en `backend/.env`. La estructura de test y dev debe mantenerse alineada mediante las mismas migraciones versionadas: probar primero en test, validar y promover la misma migración a `fastrestaurant_v2_dev`, comprobando equivalencia de catálogo e historial al terminar. No hacer cambios DDL manuales sin migración ni modificar migraciones ya aplicadas. Esta política no activa sincronización automática ni copia de datos, usuarios o credenciales. Durante la validación de una migración puede existir una diferencia temporal explícita entre ambos entornos. Eliminaciones de tablas/columnas o cambios con pérdida de datos requieren evaluación, respaldo y autorización expresa específica; no están autorizados globalmente por la solicitud de mantener estructuras iguales. Conservar la restricción de la semilla de usuarios: solo dev, sin ejecutarla en test automáticamente.
+
+El propietario autorizó expresamente copiar las tres cuentas de aplicación de dev a test para iniciar sesión. La copia manual `database/postgresql/seeds/002_copiar_usuarios_dev_a_test.mjs` conserva hashes y asignaciones existentes, usa dev solo como origen de lectura y exige test vacío de datos de acceso; no copia sesiones ni sobrescribe cuentas. Esta excepción no cambia la restricción de la semilla 001 (solo dev) ni autoriza sincronización automática de datos o credenciales. Las tres cuentas ya están disponibles en test.
+
+El 27/10/2026 el propietario autorizó una carga real de datos ficticios de inventario exclusivamente en test: semilla manual `database/postgresql/seeds/003_inventario_pruebas_test.mjs`, 36 insumos (12 por cada una de tres ubicaciones), recepciones/lotes/movimientos y políticas de stock. No promover estos datos a dev ni ejecutar la semilla al arrancar. Porciones recibidas ya fraccionadas, no producción interna ficticia. La autorización de datos no implementa endpoints ni conecta la maqueta visual. Detalle en `docs/inventario_datos_prueba_test.md`.
+
+El propietario autorizó lectura real del inventario (resumen/detalle) y confirmó acceso solo al administrador de pruebas. API protegida por `inventario.ver`, ámbito de empresa/sucursal desde la sesión, sin permisos por nombre de rol ni datos restringidos ocultos solo en CSS. Semilla manual 004 concede ese permiso únicamente a admin.prueba en test. Resumen y detalle usan PostgreSQL; carga/descuento por zona solo consultan los productos y mantienen sus escrituras en vista previa. Detalle vigente: `docs/inventario_lectura_postgresql_v2.md`.
+
+El 28/10/2026 el propietario autorizó el ingreso real de inventario exclusivamente en test desde el formulario tabular. Permiso `inventario.recibir` asignado manualmente solo al administrador de pruebas mediante semilla 007. Migraciones aditivas 004/005 mantienen estructura equivalente en test/dev; no copiar datos ni permisos a dev. Ingreso atómico con catálogos, presentación, lotes/vencimiento, recepción, movimientos, saldos y auditoría; idempotencia por clave/hash. No amplía autorización a descuentos, traslados o producción. Los flujos clásicos de vista previa permanecen delimitados. Detalle vigente: `docs/registro_recepciones_inventario_v2.md`.
+
+La composición web en tabletas debe conservar, cuando el espacio lo permita, las columnas y filas de escritorio mediante medidas fluidas. No usar zoom global ni escalado que reduzca la legibilidad o las áreas táctiles. Tablas anchas mantienen desplazamiento contenido; teléfonos conservan su adaptación específica. Referencia: `docs/responsive_tablets_v2.md`.
+
+El propietario confirmó operación sin internet conservando conexión al router/LAN. Mantener recursos de ejecución locales y no introducir dependencias externas obligatorias para login, navegación u operaciones locales. Esto no autoriza escrituras desconectadas ni sincronización de clientes. Procedimiento y pruebas en `docs/operacion_red_local.md`.
+
+La ampliación posterior autoriza gestión real de ubicaciones exclusivamente en test para el administrador de pruebas: altas y cierre de ubicaciones con traslado interno completo, confirmado físicamente y sin ajustar cantidades. Permiso específico `inventario.ubicaciones.gestionar`; no autoasignarlo al arrancar. Preservar lotes, costos, cantidades, historial e idempotencia; bloquear reservas, ajustes/conteos y traslados pendientes. Esta autorización sustituye la limitación histórica de solo lectura para estas acciones concretas. Alcance: `docs/gestion_ubicaciones_inventario_v2.md`.

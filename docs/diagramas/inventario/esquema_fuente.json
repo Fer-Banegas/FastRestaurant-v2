@@ -1,0 +1,8034 @@
+{
+  "base": "fastrestaurant_v2_test",
+  "fecha": "2026-10-27",
+  "columns": [
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "solicitado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "revisado_por",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "motivo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "motivo_rechazo",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "solicitado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "revisado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "aplicado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "corrige_ajuste_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 14,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "version",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 16,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 17,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "ajuste_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "conteo_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "cantidad_delta",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "version_esperada",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "descripcion",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "evento_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "unidad_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "cantidad_estimada",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "proveedor_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras",
+      "campo": "fecha_compra",
+      "tipo": "date",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "registrado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "compra_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "unidad_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "cantidad",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "factor_a_base",
+      "tipo": "numeric(24,12)",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "costo_unitario",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "descuento",
+      "tipo": "numeric(18,2)",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "impuesto",
+      "tipo": "numeric(18,2)",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "compras_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "pedido_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "cantidad_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "registrado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "ocurrido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "indice_operacion",
+      "tipo": "integer",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "conteo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "cantidad_referencia",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "version_referencia",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "referencia_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "cantidad_fisica",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "contado_por",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "conteo_efectivo_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "registrado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "version_corte",
+      "tipo": "bigint",
+      "obligatorio": false,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "cantidad_esperada_corte",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "diferencia",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "verificacion",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 16,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 17,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 18,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 19,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "conteo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "usuario_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "accion",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "ocurrido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "datos",
+      "tipo": "jsonb",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "motivo",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "ubicacion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "responsable_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "supervisor_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "aprobado_por",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "iniciado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "finalizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "aprobado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "motivo_rechazo",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 16,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 17,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "tipo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "cuenta_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "pago_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "ajuste_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "recepcion_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "turno_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "emitido_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "documentos",
+      "campo": "emitido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "snapshot",
+      "tipo": "jsonb",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "documentos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "razon_social",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "identificacion_fiscal",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "moneda",
+      "tipo": "character(3)",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "zona_horaria",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "direccion",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "telefono",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "correo",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "empresas",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "unidad_origen_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "factor_a_base",
+      "tipo": "numeric(24,12)",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "vigente_desde",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "vigente_hasta",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "creado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "inicio_previsto",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "fin_previsto",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "personas_previstas",
+      "tipo": "integer",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "lugar",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "creado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "eventos_catering",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "existencias",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "existencias",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "existencias",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "existencias",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "existencias",
+      "campo": "ubicacion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "existencias",
+      "campo": "lote_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "existencias",
+      "campo": "cantidad",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "existencias",
+      "campo": "cantidad_reservada",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "existencias",
+      "campo": "version",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "existencias",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "existencias",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "insumos",
+      "campo": "categoria_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "insumos",
+      "campo": "unidad_base_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "insumos",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "tipo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "descripcion",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "perecedero",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "activo",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "proveedor_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "codigo_proveedor",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "proveedor_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "fecha_produccion",
+      "tipo": "date",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "fecha_vencimiento",
+      "tipo": "date",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "costo_unitario_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "bloqueado",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "tipo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "cantidad_delta",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "version_saldo",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "usuario_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "ocurrido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "fecha_efectiva",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "motivo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "recepcion_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 12,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "traslado_despacho_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 13,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "traslado_recepcion_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 14,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "produccion_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 15,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "porcion_preparada_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 16,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "consumo_pedido_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 17,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "ajuste_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 18,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "corrige_movimiento_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 19,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "evento_catering_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 20,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 21,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "indice_operacion",
+      "tipo": "integer",
+      "obligatorio": true,
+      "orden": 22,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "hash_solicitud",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 23,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 24,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "pedido_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "producto_sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "nombre_producto",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "cantidad",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "precio_unitario",
+      "tipo": "numeric(18,2)",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "modalidad",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "receta_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "insumo_preparado_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "impuestos_snapshot",
+      "tipo": "jsonb",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "importe_impuesto",
+      "tipo": "numeric(18,2)",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "importe_original",
+      "tipo": "numeric(18,2)",
+      "obligatorio": true,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "secuencia",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 16,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 17,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 18,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 19,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "ubicacion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "stock_minimo",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "stock_objetivo",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "creado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "modificado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "politicas_stock",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "produccion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "cantidad_producida_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "numero_porciones",
+      "tipo": "integer",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "peso_neto",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "unidad_peso_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "producido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "receta_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "modalidad",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "pedido_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "evento_catering_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "cantidad_elaborada",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "unidad_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "receta_snapshot",
+      "tipo": "jsonb",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "producido_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones",
+      "campo": "iniciado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "finalizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 16,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 17,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 18,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 19,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "produccion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "cantidad_consumida_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "cantidad_merma_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "costo_unitario_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "producto_sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "estacion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "categoria_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "descripcion",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "activo",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_menu",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "producto_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "precio",
+      "tipo": "numeric(18,2)",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "impuesto_incluido",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "configuracion_impuestos",
+      "tipo": "jsonb",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "modalidad",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "receta_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "insumo_preparado_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "disponible_manual",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "activo",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "version",
+      "tipo": "bigint",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "identificacion_fiscal",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "contacto",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "telefono",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "correo",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "direccion",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "activo",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "proveedores",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "recibido_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "recibido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "recepcion_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "compra_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "proveedor_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "existencia_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "unidad_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "cantidad",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "factor_a_base",
+      "tipo": "numeric(24,12)",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "cantidad_base",
+      "tipo": "numeric(20,6)",
+      "obligatorio": false,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "costo_unitario",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas",
+      "campo": "producto_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas",
+      "campo": "insumo_resultado_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "version",
+      "tipo": "integer",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "rendimiento",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "unidad_rendimiento_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas",
+      "campo": "instrucciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "creado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "receta_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "insumo_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "unidad_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "cantidad",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "factor_a_base",
+      "tipo": "numeric(24,12)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "merma_teorica_porcentaje",
+      "tipo": "numeric(7,4)",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "direccion",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "telefono",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "zona_horaria",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "sucursales",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "solicitado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados",
+      "campo": "autorizado_por",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados",
+      "campo": "entregado_por",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados",
+      "campo": "recibido_por",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 7,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados",
+      "campo": "solicitado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "despachado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "recibido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": false,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "estado",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "evento_catering_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 12,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 13,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 14,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 15,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 16,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "traslado_detalle_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "cantidad_enviada",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "entregado_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "enviado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "traslado_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "existencia_origen_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "existencia_transito_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "existencia_destino_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "cantidad_solicitada",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "despacho_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "cantidad_recibida",
+      "tipo": "numeric(20,6)",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "recibido_por",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "recibido_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "clave_operacion",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "observaciones",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "sucursal_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "padre_id",
+      "tipo": "uuid",
+      "obligatorio": false,
+      "orden": 4,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "tipo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "direccion_fisica",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "es_hoja",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 11,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 12,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "codigo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "nombre",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "dimension",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "activa",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "unidades_medida",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 1,
+      "pk": true,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "empresa_id",
+      "tipo": "uuid",
+      "obligatorio": true,
+      "orden": 2,
+      "pk": false,
+      "fk": true
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "nombre_usuario",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 3,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "nombre_completo",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 4,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "correo",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 5,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "telefono",
+      "tipo": "text",
+      "obligatorio": false,
+      "orden": 6,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "hash_contrasena",
+      "tipo": "text",
+      "obligatorio": true,
+      "orden": 7,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "activo",
+      "tipo": "boolean",
+      "obligatorio": true,
+      "orden": 8,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "creado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 9,
+      "pk": false,
+      "fk": false
+    },
+    {
+      "tabla": "usuarios",
+      "campo": "actualizado_en",
+      "tipo": "timestamp with time zone",
+      "obligatorio": true,
+      "orden": 10,
+      "pk": false,
+      "fk": false
+    }
+  ],
+  "fks": [
+    {
+      "nombre": "fk_107_ajustes_inventario",
+      "hija": "ajustes_inventario",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_108_ajustes_inventario",
+      "hija": "ajustes_inventario",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_109_ajustes_inventario",
+      "hija": "ajustes_inventario",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "solicitado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_110_ajustes_inventario",
+      "hija": "ajustes_inventario",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "revisado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_111_ajustes_inventario",
+      "hija": "ajustes_inventario",
+      "padre": "ajustes_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "corrige_ajuste_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_112_ajustes_inventario_detalle",
+      "hija": "ajustes_inventario_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_113_ajustes_inventario_detalle",
+      "hija": "ajustes_inventario_detalle",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_114_ajustes_inventario_detalle",
+      "hija": "ajustes_inventario_detalle",
+      "padre": "ajustes_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "ajuste_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_115_ajustes_inventario_detalle",
+      "hija": "ajustes_inventario_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_116_ajustes_inventario_detalle",
+      "hija": "ajustes_inventario_detalle",
+      "padre": "conteos_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "conteo_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_019_categorias_insumos",
+      "hija": "categorias_insumos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_070_catering_planificacion",
+      "hija": "catering_planificacion",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_071_catering_planificacion",
+      "hija": "catering_planificacion",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_072_catering_planificacion",
+      "hija": "catering_planificacion",
+      "padre": "eventos_catering",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "evento_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_073_catering_planificacion",
+      "hija": "catering_planificacion",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_074_catering_planificacion",
+      "hija": "catering_planificacion",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_048_compras",
+      "hija": "compras",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_049_compras",
+      "hija": "compras",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_050_compras",
+      "hija": "compras",
+      "padre": "proveedores",
+      "campos_hija": [
+        "empresa_id",
+        "proveedor_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_051_compras",
+      "hija": "compras",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "registrado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_052_compras_detalle",
+      "hija": "compras_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_053_compras_detalle",
+      "hija": "compras_detalle",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_054_compras_detalle",
+      "hija": "compras_detalle",
+      "padre": "compras",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "compra_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_055_compras_detalle",
+      "hija": "compras_detalle",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_056_compras_detalle",
+      "hija": "compras_detalle",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_217_consumos_pedidos",
+      "hija": "consumos_pedidos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_218_consumos_pedidos",
+      "hija": "consumos_pedidos",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_219_consumos_pedidos",
+      "hija": "consumos_pedidos",
+      "padre": "pedidos_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "pedido_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_220_consumos_pedidos",
+      "hija": "consumos_pedidos",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_221_consumos_pedidos",
+      "hija": "consumos_pedidos",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "registrado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_098_conteos_detalle",
+      "hija": "conteos_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_099_conteos_detalle",
+      "hija": "conteos_detalle",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_100_conteos_detalle",
+      "hija": "conteos_detalle",
+      "padre": "conteos_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "conteo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_101_conteos_detalle",
+      "hija": "conteos_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_102_conteos_detalle",
+      "hija": "conteos_detalle",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "contado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_103_conteos_eventos",
+      "hija": "conteos_eventos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_104_conteos_eventos",
+      "hija": "conteos_eventos",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_105_conteos_eventos",
+      "hija": "conteos_eventos",
+      "padre": "conteos_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "conteo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_106_conteos_eventos",
+      "hija": "conteos_eventos",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "usuario_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_092_conteos_inventario",
+      "hija": "conteos_inventario",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_093_conteos_inventario",
+      "hija": "conteos_inventario",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_094_conteos_inventario",
+      "hija": "conteos_inventario",
+      "padre": "ubicaciones_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "ubicacion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_095_conteos_inventario",
+      "hija": "conteos_inventario",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "responsable_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_096_conteos_inventario",
+      "hija": "conteos_inventario",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "supervisor_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_097_conteos_inventario",
+      "hija": "conteos_inventario",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "aprobado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_354_documentos",
+      "hija": "documentos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_355_documentos",
+      "hija": "documentos",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_358_documentos",
+      "hija": "documentos",
+      "padre": "ajustes_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "ajuste_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_359_documentos",
+      "hija": "documentos",
+      "padre": "recepciones",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "recepcion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_361_documentos",
+      "hija": "documentos",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "emitido_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_023_equivalencias_unidad",
+      "hija": "equivalencias_unidad",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_024_equivalencias_unidad",
+      "hija": "equivalencias_unidad",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_025_equivalencias_unidad",
+      "hija": "equivalencias_unidad",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_origen_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_026_equivalencias_unidad",
+      "hija": "equivalencias_unidad",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "creado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_067_eventos_catering",
+      "hija": "eventos_catering",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_068_eventos_catering",
+      "hija": "eventos_catering",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_069_eventos_catering",
+      "hija": "eventos_catering",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "creado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_037_existencias",
+      "hija": "existencias",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_038_existencias",
+      "hija": "existencias",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_039_existencias",
+      "hija": "existencias",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_040_existencias",
+      "hija": "existencias",
+      "padre": "ubicaciones_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "ubicacion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_041_existencias",
+      "hija": "existencias",
+      "padre": "lotes_insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id",
+        "lote_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "insumo_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_020_insumos",
+      "hija": "insumos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_021_insumos",
+      "hija": "insumos",
+      "padre": "categorias_insumos",
+      "campos_hija": [
+        "empresa_id",
+        "categoria_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_022_insumos",
+      "hija": "insumos",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_base_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_028_insumos_proveedores",
+      "hija": "insumos_proveedores",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_029_insumos_proveedores",
+      "hija": "insumos_proveedores",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_030_insumos_proveedores",
+      "hija": "insumos_proveedores",
+      "padre": "proveedores",
+      "campos_hija": [
+        "empresa_id",
+        "proveedor_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_034_lotes_insumos",
+      "hija": "lotes_insumos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_035_lotes_insumos",
+      "hija": "lotes_insumos",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_036_lotes_insumos",
+      "hija": "lotes_insumos",
+      "padre": "proveedores",
+      "campos_hija": [
+        "empresa_id",
+        "proveedor_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_222_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_223_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_224_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_225_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "recepciones_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "recepcion_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_226_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "producciones_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "produccion_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_227_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "porciones_preparadas",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "porcion_preparada_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_228_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "consumos_pedidos",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "consumo_pedido_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_229_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "ajustes_inventario_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "ajuste_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_230_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "eventos_catering",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "evento_catering_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_231_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "usuario_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_232_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "traslados_despachos",
+      "campos_hija": [
+        "empresa_id",
+        "traslado_despacho_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_233_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "traslados_recepciones",
+      "campos_hija": [
+        "empresa_id",
+        "traslado_recepcion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_234_movimientos_inventario",
+      "hija": "movimientos_inventario",
+      "padre": "movimientos_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id",
+        "corrige_movimiento_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_163_pedidos_detalle",
+      "hija": "pedidos_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_164_pedidos_detalle",
+      "hija": "pedidos_detalle",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_166_pedidos_detalle",
+      "hija": "pedidos_detalle",
+      "padre": "productos_sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "producto_sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_167_pedidos_detalle",
+      "hija": "pedidos_detalle",
+      "padre": "recetas",
+      "campos_hija": [
+        "empresa_id",
+        "receta_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_168_pedidos_detalle",
+      "hija": "pedidos_detalle",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_preparado_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_042_politicas_stock",
+      "hija": "politicas_stock",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_043_politicas_stock",
+      "hija": "politicas_stock",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_044_politicas_stock",
+      "hija": "politicas_stock",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_045_politicas_stock",
+      "hija": "politicas_stock",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "creado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_046_politicas_stock",
+      "hija": "politicas_stock",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "modificado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_047_politicas_stock",
+      "hija": "politicas_stock",
+      "padre": "ubicaciones_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "ubicacion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_212_porciones_preparadas",
+      "hija": "porciones_preparadas",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_213_porciones_preparadas",
+      "hija": "porciones_preparadas",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_214_porciones_preparadas",
+      "hija": "porciones_preparadas",
+      "padre": "producciones",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "produccion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_215_porciones_preparadas",
+      "hija": "porciones_preparadas",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_216_porciones_preparadas",
+      "hija": "porciones_preparadas",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_peso_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_201_producciones",
+      "hija": "producciones",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_202_producciones",
+      "hija": "producciones",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_203_producciones",
+      "hija": "producciones",
+      "padre": "recetas",
+      "campos_hija": [
+        "empresa_id",
+        "receta_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_204_producciones",
+      "hija": "producciones",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_205_producciones",
+      "hija": "producciones",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "producido_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_206_producciones",
+      "hija": "producciones",
+      "padre": "pedidos_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "pedido_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_207_producciones",
+      "hija": "producciones",
+      "padre": "eventos_catering",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "evento_catering_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_208_producciones_detalle",
+      "hija": "producciones_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_209_producciones_detalle",
+      "hija": "producciones_detalle",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_210_producciones_detalle",
+      "hija": "producciones_detalle",
+      "padre": "producciones",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "produccion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_211_producciones_detalle",
+      "hija": "producciones_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_184_productos_estaciones",
+      "hija": "productos_estaciones",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_185_productos_estaciones",
+      "hija": "productos_estaciones",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_186_productos_estaciones",
+      "hija": "productos_estaciones",
+      "padre": "productos_sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "producto_sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_118_productos_menu",
+      "hija": "productos_menu",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_129_productos_sucursales",
+      "hija": "productos_sucursales",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_130_productos_sucursales",
+      "hija": "productos_sucursales",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_131_productos_sucursales",
+      "hija": "productos_sucursales",
+      "padre": "productos_menu",
+      "campos_hija": [
+        "empresa_id",
+        "producto_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_132_productos_sucursales",
+      "hija": "productos_sucursales",
+      "padre": "recetas",
+      "campos_hija": [
+        "empresa_id",
+        "receta_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_133_productos_sucursales",
+      "hija": "productos_sucursales",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_preparado_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_027_proveedores",
+      "hija": "proveedores",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_057_recepciones",
+      "hija": "recepciones",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_058_recepciones",
+      "hija": "recepciones",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_059_recepciones",
+      "hija": "recepciones",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "recibido_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_060_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_061_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_062_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "recepciones",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "recepcion_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_063_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "compras_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "compra_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_064_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_065_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "proveedores",
+      "campos_hija": [
+        "empresa_id",
+        "proveedor_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_066_recepciones_detalle",
+      "hija": "recepciones_detalle",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_120_recetas",
+      "hija": "recetas",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_121_recetas",
+      "hija": "recetas",
+      "padre": "productos_menu",
+      "campos_hija": [
+        "empresa_id",
+        "producto_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_122_recetas",
+      "hija": "recetas",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_resultado_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_123_recetas",
+      "hija": "recetas",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_rendimiento_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_124_recetas",
+      "hija": "recetas",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "creado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_125_recetas_ingredientes",
+      "hija": "recetas_ingredientes",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_126_recetas_ingredientes",
+      "hija": "recetas_ingredientes",
+      "padre": "recetas",
+      "campos_hija": [
+        "empresa_id",
+        "receta_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_127_recetas_ingredientes",
+      "hija": "recetas_ingredientes",
+      "padre": "insumos",
+      "campos_hija": [
+        "empresa_id",
+        "insumo_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_128_recetas_ingredientes",
+      "hija": "recetas_ingredientes",
+      "padre": "unidades_medida",
+      "campos_hija": [
+        "empresa_id",
+        "unidad_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_001_sucursales",
+      "hija": "sucursales",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_075_traslados",
+      "hija": "traslados",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_076_traslados",
+      "hija": "traslados",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "solicitado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_077_traslados",
+      "hija": "traslados",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "autorizado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_078_traslados",
+      "hija": "traslados",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "entregado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_079_traslados",
+      "hija": "traslados",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "recibido_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_080_traslados",
+      "hija": "traslados",
+      "padre": "eventos_catering",
+      "campos_hija": [
+        "empresa_id",
+        "evento_catering_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_086_traslados_despachos",
+      "hija": "traslados_despachos",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_087_traslados_despachos",
+      "hija": "traslados_despachos",
+      "padre": "traslados_detalle",
+      "campos_hija": [
+        "empresa_id",
+        "traslado_detalle_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_088_traslados_despachos",
+      "hija": "traslados_despachos",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "entregado_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_081_traslados_detalle",
+      "hija": "traslados_detalle",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_082_traslados_detalle",
+      "hija": "traslados_detalle",
+      "padre": "traslados",
+      "campos_hija": [
+        "empresa_id",
+        "traslado_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_083_traslados_detalle",
+      "hija": "traslados_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "existencia_origen_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_084_traslados_detalle",
+      "hija": "traslados_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "existencia_transito_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_085_traslados_detalle",
+      "hija": "traslados_detalle",
+      "padre": "existencias",
+      "campos_hija": [
+        "empresa_id",
+        "existencia_destino_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_089_traslados_recepciones",
+      "hija": "traslados_recepciones",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_090_traslados_recepciones",
+      "hija": "traslados_recepciones",
+      "padre": "traslados_despachos",
+      "campos_hija": [
+        "empresa_id",
+        "despacho_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_091_traslados_recepciones",
+      "hija": "traslados_recepciones",
+      "padre": "usuarios",
+      "campos_hija": [
+        "empresa_id",
+        "recibido_por"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_031_ubicaciones_inventario",
+      "hija": "ubicaciones_inventario",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_032_ubicaciones_inventario",
+      "hija": "ubicaciones_inventario",
+      "padre": "sucursales",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_033_ubicaciones_inventario",
+      "hija": "ubicaciones_inventario",
+      "padre": "ubicaciones_inventario",
+      "campos_hija": [
+        "empresa_id",
+        "sucursal_id",
+        "padre_id"
+      ],
+      "campos_padre": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "opcional": true
+    },
+    {
+      "nombre": "fk_018_unidades_medida",
+      "hija": "unidades_medida",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    },
+    {
+      "nombre": "fk_002_usuarios",
+      "hija": "usuarios",
+      "padre": "empresas",
+      "campos_hija": [
+        "empresa_id"
+      ],
+      "campos_padre": [
+        "id"
+      ],
+      "opcional": false
+    }
+  ],
+  "uniques": [
+    {
+      "tabla": "empresas",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "sucursales",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "sucursales",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "sucursales",
+      "campos": [
+        "empresa_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "usuarios",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "usuarios",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "unidades_medida",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "unidades_medida",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "unidades_medida",
+      "campos": [
+        "empresa_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "categorias_insumos",
+      "campos": [
+        "empresa_id",
+        "nombre"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "insumos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "insumos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "insumos",
+      "campos": [
+        "empresa_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campos": [
+        "empresa_id",
+        "insumo_id",
+        "unidad_origen_id",
+        "vigente_desde"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "proveedores",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "proveedores",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "insumos_proveedores",
+      "campos": [
+        "empresa_id",
+        "insumo_id",
+        "proveedor_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ubicaciones_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campos": [
+        "empresa_id",
+        "insumo_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "lotes_insumos",
+      "campos": [
+        "empresa_id",
+        "insumo_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "existencias",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "existencias",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "existencias",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "existencias",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "insumo_id",
+        "ubicacion_id",
+        "lote_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "existencias",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "insumo_id",
+        "ubicacion_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "politicas_stock",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "politicas_stock",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "politicas_stock",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "politicas_stock",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "insumo_id",
+        "ubicacion_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "compras_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recepciones_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "eventos_catering",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "eventos_catering",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "eventos_catering",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "eventos_catering",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "catering_planificacion",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados",
+      "campos": [
+        "empresa_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_despachos",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "traslados_recepciones",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_inventario",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_detalle",
+      "campos": [
+        "empresa_id",
+        "conteo_id",
+        "existencia_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "conteos_eventos",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "ajustes_inventario_detalle",
+      "campos": [
+        "empresa_id",
+        "ajuste_id",
+        "existencia_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_menu",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_menu",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_menu",
+      "campos": [
+        "empresa_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recetas",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recetas",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recetas",
+      "campos": [
+        "empresa_id",
+        "nombre",
+        "version"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "recetas_ingredientes",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_sucursales",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "producto_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campos": [
+        "empresa_id",
+        "pedido_id",
+        "secuencia"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "pedidos_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "pedido_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "productos_estaciones",
+      "campos": [
+        "empresa_id",
+        "producto_sucursal_id",
+        "estacion_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "producciones_detalle",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "porciones_preparadas",
+      "campos": [
+        "empresa_id",
+        "produccion_id",
+        "existencia_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "consumos_pedidos",
+      "campos": [
+        "empresa_id",
+        "clave_operacion",
+        "indice_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "existencia_id",
+        "version_saldo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "clave_operacion",
+        "indice_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "existencia_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "documentos",
+      "campos": [
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "documentos",
+      "campos": [
+        "empresa_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "documentos",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "documentos",
+      "campos": [
+        "empresa_id",
+        "sucursal_id",
+        "codigo"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "documentos",
+      "campos": [
+        "empresa_id",
+        "clave_operacion"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "usuarios",
+      "campos": [
+        "empresa_id"
+      ],
+      "condicion": null
+    },
+    {
+      "tabla": "equivalencias_unidad",
+      "campos": [
+        "empresa_id",
+        "insumo_id",
+        "unidad_origen_id"
+      ],
+      "condicion": "(vigente_hasta IS NULL)"
+    },
+    {
+      "tabla": "producciones",
+      "campos": [
+        "empresa_id",
+        "pedido_detalle_id"
+      ],
+      "condicion": "(pedido_detalle_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "recepcion_detalle_id"
+      ],
+      "condicion": "(recepcion_detalle_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "produccion_detalle_id"
+      ],
+      "condicion": "(produccion_detalle_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "porcion_preparada_id"
+      ],
+      "condicion": "(porcion_preparada_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "consumo_pedido_id"
+      ],
+      "condicion": "(consumo_pedido_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "ajuste_detalle_id"
+      ],
+      "condicion": "(ajuste_detalle_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "traslado_despacho_id",
+        "tipo"
+      ],
+      "condicion": "(traslado_despacho_id IS NOT NULL)"
+    },
+    {
+      "tabla": "movimientos_inventario",
+      "campos": [
+        "empresa_id",
+        "traslado_recepcion_id",
+        "tipo"
+      ],
+      "condicion": "(traslado_recepcion_id IS NOT NULL)"
+    },
+    {
+      "tabla": "documentos",
+      "campos": [
+        "empresa_id",
+        "pago_id"
+      ],
+      "condicion": "(pago_id IS NOT NULL)"
+    }
+  ],
+  "alcance": {
+    "inventario": [
+      "ajustes_inventario",
+      "ajustes_inventario_detalle",
+      "categorias_insumos",
+      "catering_planificacion",
+      "compras",
+      "compras_detalle",
+      "consumos_pedidos",
+      "conteos_detalle",
+      "conteos_eventos",
+      "conteos_inventario",
+      "equivalencias_unidad",
+      "existencias",
+      "insumos",
+      "insumos_proveedores",
+      "lotes_insumos",
+      "movimientos_inventario",
+      "politicas_stock",
+      "porciones_preparadas",
+      "producciones",
+      "producciones_detalle",
+      "productos_sucursales",
+      "proveedores",
+      "recepciones",
+      "recepciones_detalle",
+      "recetas",
+      "recetas_ingredientes",
+      "traslados",
+      "traslados_despachos",
+      "traslados_detalle",
+      "traslados_recepciones",
+      "ubicaciones_inventario",
+      "unidades_medida"
+    ],
+    "referencias_externas": [
+      "documentos",
+      "empresas",
+      "eventos_catering",
+      "pedidos_detalle",
+      "productos_estaciones",
+      "productos_menu",
+      "sucursales",
+      "usuarios"
+    ]
+  }
+}

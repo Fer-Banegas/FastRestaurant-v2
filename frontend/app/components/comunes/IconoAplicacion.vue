@@ -1,0 +1,66 @@
+<script setup>
+defineProps({ name: { type: String, required: true } })
+const paths = {
+ sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',
+ moon: 'M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z',
+ camera: 'M3 6h5l2-3h4l2 3h5v15H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+ snowflake: 'M12 2v20 M3.3 7l17.4 10 M3.3 17 20.7 7 M8 4l4 4 4-4 M8 20l4-4 4 4 M3 11l5-1-1-5 M21 13l-5 1 1 5 M3 13l5 1-1 5 M21 11l-5-1 1-5',
+ fridge: 'M5 2h14v20H5z M5 9h14 M8 5v2 M8 12v5',
+ shelf: 'M4 2v20 M20 2v20 M4 6h16 M4 12h16 M4 18h16',
+ list: 'M3 4h18v16H3z M7 8h.01 M11 8h6 M7 12h.01 M11 12h6 M7 16h.01 M11 16h6',
+ barcode: 'M3 3v18 M6 3v18 M10 3v18 M12 3v18 M16 3v18 M19 3v18 M21 3v18',
+ save: 'M3 3h14l4 4v14H3z M7 3v6h10V3 M7 21v-8h10v8',
+ download: 'M12 3v12 M7 10l5 5 5-5 M4 17v4h16v-4',
+ print: 'M6 8V2h12v6 M6 17H3V8h18v9h-3 M6 14h12v8H6z M17 11h.01',
+ coins: 'M13 5c0 2-3 3-6 3S1 7 1 5s3-3 6-3 6 1 6 3 M1 5v10c0 2 3 3 6 3 M1 10c0 2 3 3 6 3 M23 12c0 2-3 3-6 3s-6-1-6-3 3-3 6-3 6 1 6 3 M11 12v8c0 2 3 3 6 3s6-1 6-3v-8 M11 16c0 2 3 3 6 3s6-1 6-3',
+ settings: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8 M10 2h4l1 3 3 1 3-1 2 4-2 2v3l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-3-0l-2-2 2-4 3 1 3-1z',
+
+ more: 'M5 12h.01 M12 12h.01 M19 12h.01',
+ warning: 'M12 3 1 21h22z M12 9v5 M12 17h.01',
+ calendar: 'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6 M7 14h2 M12 14h2 M17 14h.01 M7 18h2 M12 18h2 M17 18h.01',
+ edit: 'M14 4l6 6 M3 21l5-1L21 7a2 2 0 0 0-4-4L4 16z',
+ pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+ phone: 'M22 16v3a2 2 0 0 1-2 2A19 19 0 0 1 3 4a2 2 0 0 1 2-2h3l2 6-3 2a15 15 0 0 0 7 7l2-3z',
+
+ trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+ minus: 'M5 12h14',
+ cutlery: 'M4 3v6c0 3 6 3 6 0V3 M7 3v18 M18 3c-4 4-4 9 0 10h2V3 M20 13v8',
+ drink: 'M5 3h14l-2 18H7z M8 8h9 M14 3l2-2',
+ cake: 'M3 9h18v12H3z M3 14c2 3 4-3 6 0s4-3 6 0 4-3 6 0 M7 9V6 M12 9V4 M17 9V6',
+ grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+
+ home: 'M3 10l9-7 9 7 M5 9v12h14V9 M9 21v-8h6v8',
+ search: 'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+ bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
+ menu: 'M4 6h16 M4 12h16 M4 18h16',
+ close: 'M6 6l12 12 M18 6 6 18',
+ chevron: 'M6 9l6 6 6-6',
+ plus: 'M12 5v14 M5 12h14',
+ clock: 'M12 6v6l4 2 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+ check: 'M5 12l4 4L20 5',
+ money: 'M3 5h18v14H3z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M6 9h.01 M18 15h.01',
+ trend: 'M3 17l6-6 4 4 8-10 M15 5h6v6',
+ bag: 'M4 7h16l-1 15H5z M9 7V5a3 3 0 0 1 6 0v2',
+ table: 'M3 5h18v5H3z M5 10v11 M19 10v11 M12 10v11',
+ receipt: 'M5 2h14v20l-3-2-4 2-4-2-3 2z M9 7h6 M9 11h6 M9 15h4',
+ truck: 'M1 4h14v13H1z M15 9h4l4 5v3h-8 M8 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M21 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+ tag: 'M3 3h8l10 10-8 8L3 11z M7 7h.01',
+ history: 'M3 3v6h6 M3 9a9 9 0 1 1 0 6 M12 7v5l3 2',
+ refresh: 'M20 4v6h-6 M4 20v-6h6 M4 9a8 8 0 0 1 13-5l3 6 M4 14l3 6a8 8 0 0 0 13-5',
+ logout: 'M9 3H3v18h6 M10 12h12 M17 7l5 5-5 5',
+
+ user: 'M20 21v-2a7 7 0 0 0-14 0v2z M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+ lock: 'M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3',
+ eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+ hidden: 'M3 3l18 18 M10 5.2c.6-.1 1.3-.2 2-.2 6.5 0 10 7 10 7a20 20 0 0 1-3 3.8 M6.4 6.4A22 22 0 0 0 2 12s3.5 7 10 7a12 12 0 0 0 5.6-1.4 M10 10a3 3 0 0 0 4 4',
+ arrow: 'M4 12h16 M14 6l6 6-6 6',
+ info: 'M12 11v6 M12 7h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+ orders: 'M3 18h18 M2 22h20 M4 18v-2a8 8 0 0 1 16 0v2 M12 4V2 M10 2h4',
+ box: 'M12 2l10 5v10l-10 5-10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5',
+ chart: 'M3 21v-6h4v6 M10 21V9h4v12 M17 21V3h4v18',
+ users: 'M16 21v-2a6 6 0 0 0-12 0v2z M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 4a4 4 0 0 1 0 8 M20 21v-2a6 6 0 0 0-2-4.5',
+}
+</script>
+<template>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="paths[name] || paths.info" /></svg>
+</template>

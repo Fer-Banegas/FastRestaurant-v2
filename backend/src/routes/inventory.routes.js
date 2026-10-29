@@ -1,0 +1,17 @@
+import {locations as managedLocations,manage as manageLocation} from '../controllers/inventory-locations.controller.js';
+import {Router} from 'express';
+import {requireSession,requirePermission} from '../middleware/auth.js';
+import {requireBrowserIntent} from '../middleware/auth.js';
+import {inventoryReceiptCatalog} from '../repositories/inventory.repository.js';
+import {receive} from '../controllers/inventory-receipt.controller.js';
+import {summary,location,receiptHistory} from '../controllers/inventory.controller.js';
+const router=Router();
+router.use(requireSession,requirePermission('inventario.ver'));
+router.get('/ubicaciones-gestion',requirePermission('inventario.ubicaciones.gestionar'),managedLocations);
+router.post('/ubicaciones-gestion',requireBrowserIntent,requirePermission('inventario.ubicaciones.gestionar'),manageLocation);
+router.post('/recepciones',requireBrowserIntent,requirePermission('inventario.recibir'),receive);
+router.get('/catalogo-recepcion',requirePermission('inventario.recibir'),async(req,res)=>res.json(await inventoryReceiptCatalog(req.session)));
+router.get('/recepciones',receiptHistory);
+router.get('/',summary);
+router.get('/ubicaciones/:id',location);
+export default router;
