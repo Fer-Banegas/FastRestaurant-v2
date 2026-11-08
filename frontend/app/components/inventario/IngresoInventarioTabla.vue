@@ -1,117 +1,565 @@
 <script setup>
+import {receiptReport,receiptPrintHtml} from '~/utils/inventoryReceiptReport'
+import {downloadReceiptPdf,printInventoryHtml} from '~/utils/inventoryStatusExport.client'
+import {nextInventoryProductCode} from '~/utils/inventoryProductCode'
+import {operationUuid} from '~/utils/operationUuid'
 import {parseInventoryDecimal as decimal,displayInventoryDecimal as display,inventoryMoney} from '~/utils/inventoryDecimal'
 import {EstructuraSistema} from '#components'
+import {readInventoryDraft,writeInventoryDraft,removeInventoryDraft,INVENTORY_DRAFT_TTL} from '~/utils/inventoryDraftStore'
 import {receiptLineCents} from '~/utils/inventoryReceiptCost'
 const props=defineProps({embedded:{type:Boolean,default:false},locationId:{type:String,default:''}})
-const emit=defineEmits(['registered','busy','draft'])
+const emit=defineEmits(['registered','busy','draft','completed'])
 const {session}=useAuth(),route=useRoute()
 const {data,pending,error,refresh:refreshLocations}=useInventoryRead('/api/inventario')
 const {data:catalog,pending:catalogPending,error:catalogError,refresh:refreshCatalog}=useInventoryRead('/api/inventario/catalogo-recepcion')
+const fieldBefore=new WeakMap()
+function rememberField(event){const el=event.target;if(['INPUT','TEXTAREA'].includes(el.tagName))fieldBefore.set(el,el.value)}
+function confirmClear(event){const el=event.target,previous=fieldBefore.get(el);if(previous&&!el.value&&!['checkbox','radio'].includes(el.type)&&!window.confirm('¿Estás seguro de borrar el contenido de este campo?')){el.value=previous;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}fieldBefore.set(el,el.value)}
+const entryColumnWidths=[3,6,14,6,5,6,6,8,16,9,12,9]
 const quantityInputs=new Map(),scrollRegion=ref(null),visibleWidth=ref(0)
 onMounted(()=>{const observer=new ResizeObserver(entries=>{visibleWidth.value=entries[0].contentRect.width});if(scrollRegion.value)observer.observe(scrollRegion.value);onBeforeUnmount(()=>observer.disconnect())})
 const productOptions=computed(()=>catalog.value?.products||[])
 let nextId=1
-const fresh=()=>({id:nextId++,mode:'existing',productId:'',lookup:'',expanded:false,codigo:'',nombre:'',categoria:'',tipo:'materia_prima',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',minimo:'',ubicacion:String(props.locationId||route.query.ubicacion||''),proveedor:'',lote:'',perecedero:true,fabricacion:'',vencimiento:'',sinVencimiento:false,motivoVencimiento:'',temperatura:'',condicion:'',observaciones:''})
-const rows=ref([fresh()]),errors=ref({}),snapshot=ref(null),dialog=ref(null),saving=ref(false),saveError=ref(''),saved=ref(null)
+const fresh=()=>({id:nextId++,mode:'existing',productId:'',lookup:'',expanded:false,newRegistered:false,preparedSignature:'',conservacion:'',codigo:'',nombre:'',categoria:'',tipo:'materia_prima',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',minimo:'',ubicacion:String(props.locationId||route.query.ubicacion||''),proveedor:'',lote:'',perecedero:true,fabricacion:'',vencimiento:'',sinVencimiento:false,motivoVencimiento:'',temperatura:'',condicion:'integro',observaciones:''})
+const rows=ref([fresh()]),errors=ref({}),snapshot=ref(null),dialog=ref(null),saving=ref(false),saveError=ref(''),saved=ref(null),successDialog=ref(null)
 let requestBody=null
 watch(saving,value=>emit('busy',value))
 const canReceive=computed(()=>session.value?.permisos.includes('inventario.recibir'))
-const header=reactive({fecha:'',documento:'',observaciones:''})
-onMounted(()=>{header.fecha=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa'}).format(new Date())})
+const header=reactive({fecha:'',documento:'',observaciones:'',adjunto:null})
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa'}).format(new Date())
+const maxReceiptDate=ref(today())
+const minReceiptDate=computed(()=>{const d=new Date(maxReceiptDate.value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-7);return d.toISOString().slice(0,10)})
+const attachmentAlert=ref(null),attachmentError=ref(''),attachmentUrl=ref(''),attachmentInput=ref(null),activeProduct=ref(null)
+let attachmentVersion=0
+const previewPane=ref(null),previewBottom=ref(0)
+let previewObserver
+function alignAttachmentPreview(){
+ if(!previewPane.value||!attachmentInput.value)return
+ const pane=previewPane.value.getBoundingClientRect(),input=attachmentInput.value.closest('.entry-file-picker').getBoundingClientRect()
+ previewBottom.value=input.bottom>pane.top?Math.max(0,pane.bottom-input.bottom):0
+}
+onMounted(()=>{previewObserver=new ResizeObserver(alignAttachmentPreview);if(previewPane.value)previewObserver.observe(previewPane.value);if(attachmentInput.value)previewObserver.observe(attachmentInput.value);alignAttachmentPreview()})
+onBeforeUnmount(()=>previewObserver?.disconnect())
+function attachmentFailure(message){attachmentError.value=message;if(!attachmentAlert.value.open)attachmentAlert.value.showModal()}
+watch(()=>header.adjunto,value=>{
+ attachmentUrl.value=value?`data:${value.tipo};base64,${value.datos}`:''
+ if(!value){attachmentVersion++;if(attachmentInput.value)attachmentInput.value.value=''}
+},{flush:'sync'})
+function removeAttachment(){attachmentVersion++;header.adjunto=null;attachmentError.value='';if(attachmentInput.value)attachmentInput.value.value=''}
+async function attachInvoice(event){
+ const file=event.target.files?.[0];attachmentError.value='';if(!file)return
+ const version=++attachmentVersion
+ if(!/\.(pdf|jpe?g|png|heic|heif)$/i.test(file.name)||file.size>7*1024*1024){attachmentFailure(file.size>7*1024*1024?'El archivo supera el máximo de 7 MB. Selecciona uno más pequeño.':'Selecciona un archivo PDF, JPG, PNG o HEIC.');event.target.value='';return}
+ try{
+  const datos=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file)})
+  if(version!==attachmentVersion)return
+  const ext=file.name.split('.').pop().toLowerCase()
+  header.adjunto={nombre:file.name,tipo:ext==='pdf'?'application/pdf':ext==='png'?'image/png':ext==='heic'||ext==='heif'?'image/heic':'image/jpeg',datos}
+ }catch{if(version===attachmentVersion){attachmentFailure('No se pudo leer el archivo. El adjunto anterior se conserva; vuelve a intentarlo.');event.target.value=''}}
+}
+const productMenuStyle=ref({})
+function openProductSearch(row,event){activeProduct.value=row.id;const rect=event.target.getBoundingClientRect();productMenuStyle.value={position:'fixed',top:rect.bottom+'px',left:rect.left+'px',width:Math.max(240,rect.width)+'px',maxHeight:Math.max(100,Math.min(260,window.innerHeight-rect.bottom-16))+'px'}}
+function blurProductSearch(){setTimeout(()=>activeProduct.value=null,150)}
+function showDate(event){try{event.target.showPicker?.()}catch{}}
+function newFromSearch(row){activeProduct.value=null;if(row.productId||row.nombre){add('new');return}row.mode='new';row.expanded=true;row.condicion='';row.perecedero=true;locationDefaults(row)}
+const searchProducts=row=>productOptions.value.filter(p=>p.nombre.toLocaleLowerCase().includes(row.lookup.toLocaleLowerCase())).slice(0,12)
+const draftNotice=ref(''),draftEnabled=ref(false)
+const owner=computed(()=>session.value?JSON.stringify([session.value.empresa,session.value.sucursal.nombre,session.value.usuario.identificador]):'')
+let draftTimer,writingDraft=false,lastEdit=0,draftOwner=''
+const meaningful=()=>Boolean(header.adjunto||header.documento||header.observaciones||rows.value.length>1||rows.value.some(r=>r.productId||r.codigo||r.nombre||r.cantidad||r.costo||r.proveedor||r.lote))
+function draftStorage(){try{return window.localStorage}catch{return null}}
+function clearStoredDraft(){if(owner.value)removeInventoryDraft(draftStorage(),owner.value);clearTimeout(draftTimer)}
+function scheduleExpiry(expires){clearTimeout(draftTimer);draftTimer=setTimeout(()=>{if(saving.value){scheduleExpiry(Date.now()+1000);return}writingDraft=true;clearStoredDraft();rows.value=[fresh()];Object.assign(header,{fecha:today(),documento:'',observaciones:''});requestBody=null;snapshot.value=null;errors.value={};dialog.value?.close();draftNotice.value='El borrador venció tras dos horas sin editar y se eliminó.';nextTick(()=>{writingDraft=false})},Math.max(0,expires-Date.now()))}
+function persistDraft(){if(!draftEnabled.value||writingDraft||saved.value||!owner.value||owner.value!==draftOwner)return;if(!meaningful()){clearStoredDraft();return}const ok=writeInventoryDraft(draftStorage(),owner.value,{header:{...header},rows:rows.value,requestBody:requestBody?{...requestBody,header:{...requestBody.header,adjunto:undefined}}:null},lastEdit||Date.now());if(!ok){draftNotice.value='El navegador no pudo guardar el borrador. Conserva esta ventana abierta.';return}scheduleExpiry((lastEdit||Date.now())+INVENTORY_DRAFT_TTL)}
+function draftChanged(){if(!draftEnabled.value||writingDraft||saved.value)return;lastEdit=Date.now();persistDraft()}
+watch([rows,header],draftChanged,{deep:true,flush:'post'})
+onMounted(()=>{
+ draftOwner=owner.value;Object.assign(header,{fecha:today()});const stored=readInventoryDraft(draftStorage(),owner.value)
+ if(stored && stored.data.rows.every(row=>row.ubicacion===String(props.locationId||route.query.ubicacion||''))){const template=fresh();rows.value=stored.data.rows.map((source,index)=>{const row={...template,id:index+1};for(const key of Object.keys(template))if(key!=='id'&&(typeof source[key]==='string'||typeof source[key]==='boolean'))row[key]=source[key];return row});nextId=rows.value.length+1;for(const key of ['fecha','documento','observaciones'])if(typeof stored.data.header[key]==='string')header[key]=stored.data.header[key];if(stored.data.header.adjunto)header.adjunto=stored.data.header.adjunto;requestBody=stored.data.requestBody||null;if(requestBody&&header.adjunto)requestBody.header.adjunto=header.adjunto;lastEdit=stored.updatedAt;draftNotice.value='Borrador recuperado. Se conserva dos horas desde la última edición.';scheduleExpiry(stored.expiresAt)}
+ if(stored && stored.data.rows.some(row=>row.ubicacion!==String(props.locationId||route.query.ubicacion||'')))draftNotice.value='Hay un borrador de otra ubicación. Ábrelo desde esa ubicación para recuperarlo; una nueva captura sustituirá el borrador anterior.'
+ nextTick(()=>{draftEnabled.value=true});window.addEventListener('pagehide',persistDraft)
+})
+const leaveDialog=ref(null)
+function requestClose(){
+ if(saved.value||!meaningful())return true
+ persistDraft()
+ if(!leaveDialog.value.open)leaveDialog.value.showModal()
+ return false
+}
+function confirmLeave(){
+ leaveDialog.value.close()
+ emit('completed')
+}
+function beforeUnload(event){if(saved.value||!meaningful())return;persistDraft();event.preventDefault();event.returnValue=''}
+function dismissProductSearch(event){
+ if(!event.target.closest?.('.entry-product-menu'))activeProduct.value=null
+}
+onMounted(()=>{
+ window.addEventListener('beforeunload',beforeUnload)
+ window.addEventListener('scroll',dismissProductSearch,true)
+})
+onBeforeUnmount(()=>{persistDraft();clearTimeout(draftTimer);window.removeEventListener('pagehide',persistDraft);window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',dismissProductSearch,true)})
+defineExpose({requestClose})
+const reviewTime=value=>new Intl.DateTimeFormat('es-HN',{dateStyle:'medium',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(value))
+
 const locations=computed(()=>data.value?.locations||[])
-const columns=['Código','Nombre / selección','Categoría','Presentación','Ubicación','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Subtotal (L)','Proveedor','Vencimiento','Detalles']
-const units=[['lb','Libras'],['oz','Onzas de masa'],['kg','Kilogramos'],['g','Gramos'],['L','Litros'],['ml','Mililitros'],['unidad','Unidades']]
-function presentation(row){if(row.presentacion==='arroba'){row.contenido='25';row.unidad='lb'}else{row.contenido=['granel','unidad'].includes(row.presentacion)?'1':'';row.unidad=row.presentacion==='unidad'?'unidad':''}}
-function add(mode='new'){if(rows.value.length>=30)return;const row=fresh();row.mode=mode;row.expanded=mode==='new';rows.value.push(row);snapshot.value=null}
+const columns=['#','Código','Nombre del producto','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Total de ingreso (L)','Proveedor *','Vencimiento','Observaciones','Acciones']
+const editingNew=computed(()=>rows.value.some(r=>r.mode==='new'&&r.expanded))
+function finishNew(row){if(!row.nombre.trim()||!row.categoria||!row.presentacion||!row.unidad||decimal(row.contenido)===null||decimal(row.contenido)<=0n){errors.value={...errors.value,[row.id]:'Completa nombre, categoría, presentación, contenido y unidad del nuevo insumo.'};return}const next={...errors.value};delete next[row.id];errors.value=next;row.newRegistered=true;row.expanded=false}
+function cancelDetails(row){if(row.mode==='new'&&!row.newRegistered)Object.assign(row,{...fresh(),id:row.id,ubicacion:row.ubicacion});else row.expanded=false;const next={...errors.value};delete next[row.id];errors.value=next}
+const storageMode=computed(()=>({bruto:'En bruto',porcionado:'Porcionado',mixto:'Mixta'}[locations.value.find(l=>l.id===fixedLocation.value)?.modalidad_stock]||'Sin modalidad definida'))
+const fixedLocation=computed(()=>String(props.locationId||route.query.ubicacion||''))
+const locationName=row=>locations.value.find(l=>l.id===row.ubicacion)?.nombre||'Selecciona una ubicación desde Inventario'
+const categories=['Carnes','Pescados','Mariscos','Granos','Condimentos','Panificación','Bebidas','Verduras','Frutas','Lácteos']
+watch([rows,productOptions],()=>{const used=productOptions.value.map(p=>p.codigo);for(const row of rows.value){if(row.mode==='existing'&&!row.condicion)row.condicion='integro';if(row.mode==='new'){row.codigo=nextInventoryProductCode(row.categoria,used);used.push(row.codigo)}}},{deep:true})
+const units=[['lb','Libras'],['oz','Onzas'],['kg','Kilogramos'],['g','Gramos'],['L','Litros'],['ml','Mililitros'],['unidad','Unidades']]
+const packaging=['porcion','unidad','caja','bote','saco','arroba']
+const measureChoice=row=>packaging.includes(row.presentacion)?row.presentacion:row.unidad
+function measureOptions(row){const meat=['Carnes','Pescados','Mariscos'].includes(row.categoria);return units.filter(([u])=>!meat||['lb','oz','kg','g'].includes(u))}
+function setMeasure(row,value){
+ if(packaging.includes(value)){row.presentacion=value;presentation(row);return}
+ row.presentacion=locations.value.find(l=>l.id===row.ubicacion)?.modalidad_stock==='porcionado'?'porcion':'granel'
+ row.unidad=value;row.contenido=row.presentacion==='porcion'?'':'1'
+}
+watch(rows,()=>{for(const row of rows.value){if(row.mode==='existing'&&row.productId&&row.lookup.startsWith(row.codigo+' — '))row.lookup=row.nombre;row.sinVencimiento=!row.perecedero&&!row.vencimiento;if(row.sinVencimiento)row.motivoVencimiento='Producto no perecedero: vencimiento no aplica o no declarado.';else if(row.motivoVencimiento==='Producto no perecedero: vencimiento no aplica o no declarado.')row.motivoVencimiento=''}},{deep:true})
+
+function locationDefaults(row){if(row.mode!=='new'||row.presentacion)return;const location=locations.value.find(l=>l.id===row.ubicacion),mode=location?.modalidad_stock,unit=location?.unidad_pesaje_preferida;if(mode==='bruto')Object.assign(row,{presentacion:'granel',contenido:'1',unidad:unit||'lb'});if(mode==='porcionado')Object.assign(row,{presentacion:'porcion',contenido:'',unidad:unit||'oz'});}
+function presentation(row){const location=locations.value.find(l=>l.id===row.ubicacion);const preferred=row.presentacion==='porcion'&&location?.modalidad_stock==='mixto'?location?.unidad_porcionado_preferida:location?.unidad_pesaje_preferida;if(row.presentacion==='arroba'){row.contenido='25';row.unidad='lb'}else{row.contenido=['granel','unidad'].includes(row.presentacion)?'1':'';row.unidad=row.presentacion==='unidad'?'unidad':row.presentacion==='porcion'?(preferred||'oz'):row.presentacion==='granel'?(preferred||'lb'):''}}
+function add(mode='new'){let row=rows.value.find(r=>!r.productId&&!r.nombre.trim()&&!r.cantidad&&!r.costo&&!r.proveedor&&!r.lote);if(!row){if(rows.value.length>=30)return;row=fresh();rows.value.push(row)}row.mode=mode;if(mode==='new')row.condicion='';row.expanded=mode==='new';locationDefaults(row);snapshot.value=null}
 async function chooseExisting(r){
  const p=productOptions.value.find(p=>p.id===r.productId)
  if(!p){r.productId='';return}
- Object.assign(r,{productId:p.id,codigo:p.codigo,nombre:p.nombre,categoria:p.categoria,tipo:p.tipo,perecedero:p.perecedero,presentacion:p.presentacion_tipo||(p.unidad_base==='PORCION'?'porcion':p.unidad_base==='UNIDAD'?'unidad':'granel'),contenido:p.contenido_presentacion||'1',unidad:p.unidad_contenido?({L:'L',ML:'ml'}[p.unidad_contenido]||p.unidad_contenido.toLowerCase()):({KG:'kg',G:'g',OZ:'oz',LB:'lb',L:'L',ML:'ml',PORCION:'unidad',UNIDAD:'unidad'}[p.unidad_base]||''),minimo:'',cantidad:'',costo:'',expanded:false})
+ Object.assign(r,{productId:p.id,codigo:p.codigo,nombre:p.nombre,categoria:p.categoria,tipo:p.tipo,perecedero:p.perecedero,presentacion:p.presentacion_tipo||(p.unidad_base==='PORCION'?'porcion':p.unidad_base==='UNIDAD'?'unidad':'granel'),contenido:p.contenido_presentacion||'1',unidad:p.unidad_contenido?({L:'L',ML:'ml'}[p.unidad_contenido]||p.unidad_contenido.toLowerCase()):({KG:'kg',G:'g',OZ:'oz',LB:'lb',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'unidad',UNIDAD:'unidad'}[p.unidad_base]||''),minimo:'',cantidad:'',costo:'',expanded:false})
  await nextTick();quantityInputs.get(r.id)?.focus();quantityInputs.get(r.id)?.select()
 }
 const hasPresentation=r=>r.mode==='new'||Boolean(productOptions.value.find(p=>p.id===r.productId)?.presentacion_tipo)
 const currentVisible=r=>{const q=decimal(current(r));return q===null?'—':display(q)}
-const stockUnit=r=>r.productId?(productOptions.value.find(p=>p.id===r.productId)?.unidad_base||''):r.presentacion==='granel'?r.unidad:r.presentacion
+const stockUnit=r=>beveragePackage(r)?'UNIDAD':r.productId?(productOptions.value.find(p=>p.id===r.productId)?.unidad_base||''):r.presentacion==='granel'?r.unidad:r.presentacion
 function current(r){return r.productId?(catalog.value?.balances||[]).find(b=>b.product_id===r.productId&&b.ubicacion_id===r.ubicacion)?.cantidad||'0':'0'}
-function projected(r){let sum=decimal(current(r));if(sum===null)return '—';for(const row of rows.value){if(row.ubicacion!==r.ubicacion||(r.productId?row.productId!==r.productId:row.productId||!r.codigo||row.codigo!==r.codigo))continue;const q=decimal(row.cantidad);if(q===null)return '—';sum+=q}return display(sum)}
-function remove(id){rows.value=rows.value.filter(r=>r.id!==id);if(!rows.value.length)rows.value=[fresh()];errors.value={};snapshot.value=null}
+const beveragePackage=r=>{const p=productOptions.value.find(p=>p.id===r.productId);return p?p.unidad_base==='UNIDAD'&&p.presentacion_tipo==='caja'&&p.unidad_contenido==='UNIDAD':r.mode==='new'&&r.categoria.trim().toLowerCase()==='bebidas'&&r.presentacion==='caja'&&r.unidad==='unidad'}
+const quantityUnit=r=>String(stockUnit(r)).toUpperCase()==='UNIDAD'?'unidades':unitLabel(r)
+const incomingUnit=r=>beveragePackage(r)?'cajas/cartones':quantityUnit(r)
+function incomingQuantity(r){const q=decimal(r.cantidad),content=decimal(r.contenido);return q===null?null:beveragePackage(r)?content===null?null:q*content/1000000n:q}
+function projected(r){let sum=decimal(current(r));if(sum===null)return '—';for(const row of rows.value){if(row.ubicacion!==r.ubicacion||(r.productId?row.productId!==r.productId:row.productId||!r.codigo||row.codigo!==r.codigo))continue;const q=incomingQuantity(row);if(q===null)return '—';sum+=q}return display(sum)}
+function remove(id){if(rows.value.length<=1||!window.confirm('¿Estás seguro de eliminar esta fila del borrador? No se modificará el inventario registrado.'))return;rows.value=rows.value.filter(r=>r.id!==id);errors.value={};snapshot.value=null}
 function totalContent(r){const a=decimal(r.cantidad),b=decimal(r.contenido);return a===null||b===null?'—':display(a*b/1000000n)}
-const unitLabel=r=>({KG:'kg',G:'g',LB:'lb',OZ:'oz',L:'L',ML:'ml',PORCION:'porc.',UNIDAD:'unid.',CAJA:'cajas',SACO:'sacos',BOTE:'botes',ARROBA:'arrobas'}[String(stockUnit(r)).toUpperCase()]||stockUnit(r))
+const unitLabel=r=>({KG:'kg',G:'g',LB:'lb',OZ:'oz',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'porciones',UNIDAD:'unid.',CAJA:'cajas',SACO:'sacos',BOTE:'botes',ARROBA:'arrobas'}[String(stockUnit(r)).toUpperCase()]||stockUnit(r))
 const priceByPound=r=>r.presentacion==='granel'&&['KG','G','LB','OZ'].includes(String(stockUnit(r)).toUpperCase())
-const priceUnit=r=>priceByPound(r)?'lb':unitLabel(r)
+const priceUnit=r=>beveragePackage(r)?'caja/cartón':priceByPound(r)?'lb':unitLabel(r)
 const lineCents=r=>receiptLineCents(r.cantidad,r.costo,stockUnit(r),priceByPound(r))
+function projectedValue(r){
+ const balance=(catalog.value?.balances||[]).find(b=>b.product_id===r.productId&&b.ubicacion_id===r.ubicacion)
+ if(r.productId&&balance&&balance.valor_inventario==null)return null
+ const base=decimal(balance?.valor_inventario||'0');if(base===null)return null
+ let cents=(base+5000n)/10000n
+ for(const row of rows.value){if(row.ubicacion!==r.ubicacion||(r.productId?row.productId!==r.productId:row.productId||!r.codigo||row.codigo!==r.codigo))continue;const amount=lineCents(row);if(amount===null)return null;cents+=amount}
+ return cents
+}
 const total=computed(()=>inventoryMoney(rows.value.reduce((sum,r)=>sum+(lineCents(r)??0n),0n)))
-function review(){
+function validateRows(candidates){
  const result={},seen=new Set()
  if(!/^\d{4}-\d{2}-\d{2}$/.test(header.fecha))result.header='Indica la fecha de recepción.'
- for(const r of rows.value){const e=[],content=decimal(r.contenido),q=decimal(r.cantidad),cost=decimal(r.costo)
+ for(const r of candidates){const e=[],content=decimal(r.contenido),q=decimal(r.cantidad),cost=decimal(r.costo)
  if(r.mode==='existing'&&!r.productId)e.push('Selecciona un insumo existente o utiliza Registrar nuevo insumo.');
- if(!r.nombre.trim()||!r.categoria.trim()||!r.presentacion||!r.proveedor.trim()||!r.lote.trim()||!locations.value.some(l=>l.id===r.ubicacion))e.push('Completa nombre, categoría, presentación, ubicación, proveedor y lote.')
- if(!r.codigo.trim())e.push('Indica un código interno; el servidor verificará su disponibilidad.')
+ if(!r.nombre.trim()||!r.categoria.trim()||!r.presentacion||!r.proveedor.trim()||!locations.value.some(l=>l.id===r.ubicacion))e.push('Completa nombre, categoría, presentación, ubicación y proveedor.')
+ if(!r.codigo.trim())e.push('Selecciona la categoría para generar el código automático.')
+ if(!fixedLocation.value||r.ubicacion!==fixedLocation.value)e.push('Abre el ingreso desde la ubicación en la que deseas trabajar.')
  const key=`${r.codigo.trim().toUpperCase()}:${r.lote.trim()}:${r.ubicacion}`;if(seen.has(key))e.push('Producto, lote y ubicación repetidos; combina la cantidad en una sola fila.');seen.add(key)
  if(content===null||content<=0n||q===null||q<=0n||cost===null)e.push('Contenido y cantidad deben ser positivos; costo no negativo. Máximo 6 decimales.')
- if(['caja','bote','saco','arroba'].includes(r.presentacion)&&q!==null&&q%1000000n!==0n)e.push('Registra un número entero de empaques completos; usa granel para cantidades sueltas.')
+ if(['caja','bote','saco','arroba','porcion','unidad'].includes(r.presentacion)&&q!==null&&q%1000000n!==0n)e.push('Registra un número entero de empaques completos; usa granel para cantidades sueltas.')
  if(r.unidad==='unidad'&&content!==null&&content%1000000n!==0n)e.push('El contenido en unidades debe ser entero.')
- if(!units.some(([u])=>u===r.unidad))e.push('Selecciona la unidad del contenido.')
- if(r.minimo!==''&&decimal(r.minimo)===null)e.push('Stock mínimo debe ser no negativo.')
+ if(!units.some(([u])=>u===r.unidad)&&!(r.mode==='existing'&&productOptions.value.some(p=>p.id===r.productId&&(p.unidad_contenido||p.unidad_base).toLowerCase()===r.unidad.toLowerCase())))e.push('Selecciona la unidad del contenido.')
  if(!r.sinVencimiento&&!r.vencimiento)e.push('Indica vencimiento o justifica que no corresponde/no fue declarado.')
  if(r.sinVencimiento&&!r.motivoVencimiento.trim())e.push('Justifica la ausencia de vencimiento.')
  if(!r.sinVencimiento&&r.vencimiento&&r.vencimiento<header.fecha)e.push('El lote está vencido en la fecha de recepción; no se acepta en esta carga.')
  if(r.fabricacion&&r.fabricacion>(r.sinVencimiento?header.fecha:r.vencimiento||header.fecha))e.push('Revisa las fechas de fabricación y vencimiento.')
  if(r.temperatura!==''&&!/^-?\d{1,3}(?:\.\d{1,2})?$/.test(r.temperatura))e.push('Temperatura inválida.')
- if(r.condicion!=='integro')e.push('Confirma un empaque íntegro para continuar. Daños o incidencias requieren revisión, no aceptación automática.')
+ if(combinedObservations(r).length>500)e.push('Observaciones y conservación deben sumar como máximo 500 caracteres.');
+ if(r.condicion!=='integro')e.push('Solo se pueden ingresar productos íntegros. Los dañados o inservibles requieren revisión y no aumentan las existencias.')
  if(e.length)result[r.id]=e.join(' ')
  }
- errors.value=result;if(Object.keys(result).length){for(const r of rows.value)if(result[r.id])r.expanded=true;return}
- snapshot.value={header:{...header},rows:rows.value.map(r=>({...r,total:totalContent(r),ubicacionNombre:locations.value.find(l=>l.id===r.ubicacion).nombre})),total:total.value};const payload={header:{...header},rows:rows.value.map(r=>({...r,productId:r.mode==='existing'?r.productId:null,costoUnidad:priceByPound(r)?'lb':'base'}))};if(!requestBody||JSON.stringify({...requestBody,operation:undefined})!==JSON.stringify(payload))requestBody={...payload,operation:crypto.randomUUID()};saveError.value='';dialog.value.showModal()
+ return result
+}
+const blankRow=r=>!r.productId&&!r.nombre.trim()&&!r.categoria&&!r.cantidad&&!r.costo&&!r.proveedor&&!r.lote&&!r.observaciones
+function combinedObservations(row){return [row.observaciones,row.perecedero&&row.conservacion?'Conservación: '+row.conservacion:''].filter(Boolean).join('\n')}
+function rowSignature(row){const {expanded,preparedSignature,newRegistered,...data}=row;return JSON.stringify(data)}
+function prepared(row){return row.preparedSignature===rowSignature(row)}
+function minimum(row){return (catalog.value?.minimums||[]).find(m=>m.product_id===row.productId&&m.ubicacion_id===row.ubicacion)?.minimo??''}
+function lowStock(row){const min=decimal(minimum(row)),quantity=decimal(current(row));return Boolean(row.productId)&&min!==null&&quantity!==null&&quantity<=min}
+function minimumLabel(row){const value=minimum(row);return value===''?'Sin mínimo':new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(value))+' '+(({PORCION:'porciones',UNIDAD:'unidades'}[productOptions.value.find(p=>p.id===row.productId)?.unidad_base]||productOptions.value.find(p=>p.id===row.productId)?.unidad_base||unitLabel(row)))}
+function lookupProduct(row){const value=row.lookup.trim().toLocaleLowerCase();const product=productOptions.value.find(p=>p.nombre.toLocaleLowerCase()===value);if(product){if(product.id!==row.productId){row.productId=product.id;chooseExisting(row);row.lookup=product.nombre}}else if(row.productId){Object.assign(row,{productId:'',codigo:'',nombre:'',categoria:'',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',proveedor:'',lote:'',vencimiento:'',condicion:'',preparedSignature:''})}}
+function canEnter(row){return !saving.value&&!(row.mode==='new'&&(!row.newRegistered||row.expanded))&&!Object.keys(validateRows([row])).length}
+async function enterRow(row){if(!canEnter(row))return;const result=validateRows([row]);errors.value=result;if(Object.keys(result).length){if(row.mode==='new')row.expanded=true;return}row.expanded=false;row.preparedSignature=rowSignature(row);snapshot.value=null;let next=rows.value.find(r=>r.id!==row.id&&blankRow(r));if(!next&&rows.value.length<30){next=fresh();rows.value.push(next)}await nextTick();if(next)document.querySelector(`[aria-label="Seleccionar insumo fila ${rows.value.indexOf(next)+1}"]`)?.focus()}
+function review(){
+ if(header.fecha<minReceiptDate.value||header.fecha>maxReceiptDate.value){errors.value={header:'La fecha debe estar entre hoy y los siete días anteriores.'};return}
+
+ const candidates=rows.value.filter(r=>!blankRow(r));const result=validateRows(candidates);if(!candidates.length)result.header='Completa al menos un producto para revisar el ingreso.'
+ errors.value=result;if(Object.keys(result).length){for(const r of rows.value)if(result[r.id]&&r.mode==='new')r.expanded=true;return}
+ snapshot.value={reviewedAt:new Date().toISOString(),header:{...header},rows:candidates.map(r=>({...r,currentLabel:currentVisible(r),projectedLabel:projected(r),unitLabel:quantityUnit(r),incomingUnit:incomingUnit(r),priceUnit:priceUnit(r),lineTotal:inventoryMoney(lineCents(r)),total:totalContent(r),ubicacionNombre:locations.value.find(l=>l.id===r.ubicacion).nombre})),total:total.value};const payload={header:{...header},rows:candidates.map(r=>({...r,observaciones:combinedObservations(r),temperatura:'',productId:r.mode==='existing'?r.productId:null,minimo:'',costoUnidad:priceByPound(r)?'lb':'base'}))};if(!requestBody||JSON.stringify({...requestBody,operation:undefined})!==JSON.stringify(payload))requestBody={...payload,operation:operationUuid()};saveError.value='';persistDraft();dialog.value.showModal()
+}
+const receiptPrintError=ref('')
+const preparingReceiptPrint=ref(false)
+let printableReceipt=null
+async function printRegisteredReceipt(format='print'){
+ if(!saved.value||preparingReceiptPrint.value)return
+ preparingReceiptPrint.value=true
+ receiptPrintError.value=''
+ const id=saved.value.id
+ try{
+  printableReceipt??=await $fetch(`/api/inventario/recepciones/${encodeURIComponent(id)}`)
+  if(!successDialog.value?.open||saved.value?.id!==id)return
+  const report=receiptReport(printableReceipt,session.value.sucursal.nombre,reviewTime)
+  if(format==='pdf')await downloadReceiptPdf(report,printableReceipt.receipt.codigo)
+  else printInventoryHtml(receiptPrintHtml(report))
+ }catch{
+  receiptPrintError.value=format==='pdf'
+   ? 'No se pudo generar el PDF. Intenta nuevamente.'
+   : 'No se pudo abrir la impresión. Pulsa Imprimir comprobante para reintentar.'
+ }finally{
+  preparingReceiptPrint.value=false
+ }
 }
 async function confirm(){
  if(saving.value||saved.value||!requestBody)return
  saving.value=true;saveError.value=''
- try{saved.value=await $fetch('/api/inventario/recepciones',{method:'POST',body:requestBody,headers:{'X-FastRestaurant-Request':'1'}});dialog.value.close();emit('registered',saved.value)}
- catch(e){saveError.value=e.data?.message||e.data?.data?.message||'No se pudo confirmar el resultado. Reintenta sin modificar los datos; se reutiliza la misma clave para evitar duplicados.'}
+ try{saved.value=await $fetch('/api/inventario/recepciones',{method:'POST',body:requestBody,headers:{'X-FastRestaurant-Request':'1'}});dialog.value.close();clearStoredDraft();draftNotice.value='';emit('registered',saved.value);await nextTick();successDialog.value.showModal();void printRegisteredReceipt()}
+ catch(e){const status=e.statusCode||e.status||e.response?.status;const message=e.data?.message||e.data?.data?.message;
+ saveError.value=message||(status===401?'La sesión venció. Inicia sesión nuevamente; el borrador se conserva.':status===403?'No tienes autorización para registrar esta recepción.':status>=500?'El servidor no pudo completar la confirmación. Conserva los datos y reintenta con la misma clave para evitar duplicados.':'No se recibió una confirmación del servidor. Comprueba la conexión con el backend y reintenta sin cambiar los datos para evitar duplicados.')}
  finally{saving.value=false}
 }
-function newReceipt(){emit('draft');rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.documento='';header.observaciones='';refreshCatalog();refreshLocations()}
+function finishReceipt(){successDialog.value?.close();if(props.embedded)emit('completed');else navigateTo('/inventario')}
+function newReceipt(){printableReceipt=null;receiptPrintError.value='';clearStoredDraft();draftNotice.value='';lastEdit=0;emit('draft');rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.documento='';header.observaciones='';header.adjunto=null;refreshCatalog();refreshLocations()}
 </script>
 <template>
- <component :is="embedded?'div':EstructuraSistema" v-if="session" view="inventario"><main class="inventory-main inventory-entry-main"><header class="inventory-page-heading"><div><h1>Ingresar inventario</h1><p>Completa cada producto y el lote recibido. Agrega una fila por presentación, lote y ubicación.</p></div><NuxtLink v-if="!embedded" class="inventory-secondary-button" to="/inventario">Volver al inventario</NuxtLink></header>
+ <component :is="embedded?'div':EstructuraSistema" v-if="session" view="inventario"><main class="inventory-main inventory-entry-main"><header class="inventory-page-heading"><div><h1 class="entry-load-title"><IconoAplicacion name="list" />Inventario a cargar</h1><p>Completa cada producto y el lote recibido. Agrega una fila por presentación, lote y ubicación.</p></div><NuxtLink v-if="!embedded" class="inventory-secondary-button" to="/inventario">Volver al inventario</NuxtLink></header>
 
- <p v-if="pending||catalogPending" role="status">Consultando ubicaciones e insumos…</p><p v-if="catalogError" role="alert">{{ catalogError }} <button type="button" class="inventory-secondary-button" @click="refreshCatalog">Reintentar catálogo</button></p><p v-if="error" role="alert">{{ error }}</p>
- <section v-if="saved" class="inventory-storage-panel" role="status"><h2>Recepción registrada</h2><p>{{ saved.codigo }}</p><p>El servidor confirmó el ingreso y sus movimientos.</p><NuxtLink class="inventory-secondary-button" to="/inventario">Ver inventario actualizado</NuxtLink><button type="button" class="inventory-primary-button" @click="newReceipt">Iniciar otra recepción</button></section>
+ <p v-if="(pending&&!data)||(catalogPending&&!catalog)" role="status">Consultando ubicaciones e insumos…</p><p v-if="catalogError" role="alert">{{ catalogError }} <button type="button" class="inventory-secondary-button" @click="refreshCatalog">Reintentar catálogo</button></p><p v-if="error" role="alert">{{ error }}</p>
+ <dialog ref="leaveDialog" class="entry-success-dialog entry-leave-dialog" aria-labelledby="entry-leave-title" aria-describedby="entry-leave-description">
+  <h2 id="entry-leave-title">¿Salir del ingreso de inventario?</h2>
+  <p id="entry-leave-description">Tu borrador se conserva en este navegador durante 2 horas desde la última edición. Después se elimina.</p>
+  <div class="entry-leave-actions">
+   <button type="button" class="inventory-secondary-button" autofocus @click="leaveDialog.close()">Seguir editando</button>
+   <button type="button" class="inventory-primary-button" @click="confirmLeave">Salir del ingreso</button>
+  </div>
+ </dialog>
+ <dialog ref="successDialog" class="entry-success-dialog" aria-labelledby="entry-success-title" @cancel.prevent="finishReceipt"><template v-if="saved"><button type="button" class="dialog-close" aria-label="Cerrar recepción registrada" @click="finishReceipt"><IconoAplicacion name="close" /></button><span class="entry-success-mark"><IconoAplicacion name="check" /></span><h2 id="entry-success-title">Recepción registrada</h2><p>El servidor confirmó el ingreso y sus movimientos.</p><strong class="entry-success-code">{{ saved.codigo }}</strong><p>El inventario y el historial de recepciones se han actualizado.</p><div class="entry-success-metadata"><div><span>Registrado por</span><strong>{{ saved.responsable || session.usuario.nombre }}</strong></div><div><span>Fecha y hora del registro</span><strong>{{ saved.recibido_en ? reviewTime(saved.recibido_en) : 'No disponible' }}</strong></div></div><p>Imprime el comprobante y solicita la firma de quien registró y de quien recibe.</p><p v-if="receiptPrintError" role="alert">{{ receiptPrintError }}</p><div class="entry-success-actions"><button type="button" class="inventory-primary-button" :disabled="preparingReceiptPrint" @click="printRegisteredReceipt()">{{ preparingReceiptPrint ? 'Preparando…' : 'Imprimir comprobante' }}</button><button type="button" class="inventory-secondary-button" :disabled="preparingReceiptPrint" @click="printRegisteredReceipt('pdf')">Generar PDF</button><button type="button" class="inventory-secondary-button" @click="finishReceipt">Volver al inventario</button></div></template></dialog>
  <p v-if="!canReceive" class="inventory-validation-banner">No tienes permiso para registrar recepciones.</p>
- <form :inert="Boolean(saved)||saving" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2><p>Responsable: {{ session.usuario.nombre }} · {{ session.sucursal.nombre }} · Moneda: HNL</p></div></header>
- <div class="inventory-pack-grid"><label>Fecha de recepción *<input v-model="header.fecha" type="date" /></label><label>Factura / documento del proveedor<input v-model="header.documento" maxlength="100" /></label><label>Observaciones de la recepción<textarea v-model="header.observaciones" maxlength="1000" rows="5" /></label></div>
- <p class="inventory-preview-note">Selecciona un insumo por nombre o código para reabastecerlo; sus datos se completan y el foco pasa a A ingresar. Los 13 campos principales mantienen la secuencia; Detalles abre lote, controles y observaciones de esa misma fila. Inventario nuevo es una estimación del total final de las filas de esta recepción en la misma ubicación. El servidor confirma el saldo real.</p>
+ <p class="entry-draft-status" role="status">{{ draftNotice || 'Borrador local: se conserva dos horas desde la última edición. Solo Confirmar registra el inventario.' }}</p>
+ <dialog ref="attachmentAlert" class="entry-attachment-alert" aria-labelledby="attachment-alert-title"><h2 id="attachment-alert-title">No se pudo adjuntar el archivo</h2><p>{{ attachmentError }}</p><p v-if="header.adjunto">El documento anterior permanece adjunto.</p><footer><button type="button" class="inventory-primary-button" @click="attachmentAlert.close()">Entendido</button></footer></dialog>
+ <form @click="e=>{if(e.target.type==='date')showDate(e)}" @focusin="rememberField" @change="confirmClear" :inert="Boolean(saved)||saving" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2></div></header>
+ <div class="entry-reception-layout"><div class="entry-reception-fields"><div class="entry-reception-description"><span><strong>Usuario responsable:</strong> {{ session.usuario.nombre }}</span><span><strong>Sucursal:</strong> {{ session.sucursal.nombre }}</span><span><strong>Moneda:</strong> Lempiras (HNL)</span><span><strong>Modalidad de carga:</strong> {{ storageMode }}</span></div>
+ <div class="inventory-pack-grid"><label>Fecha de recepción *<input v-model="header.fecha" type="date" :min="minReceiptDate" :max="maxReceiptDate" /><small>Desde {{ minReceiptDate }} hasta {{ maxReceiptDate }}.</small></label><label class="entry-header-observations">Observaciones de la recepción<textarea v-model="header.observaciones" maxlength="1000" rows="5" /></label><label class="entry-header-location">Ubicación<input :value="locations.find(l=>l.id===fixedLocation)?.nombre||'Sin ubicación seleccionada'" disabled aria-label="Ubicación de la recepción" /></label><label class="entry-header-document">Número de factura / documento<input v-model="header.documento" maxlength="100" /></label><section class="entry-invoice"><label class="entry-invoice-upload">Adjuntar factura (opcional)<span class="entry-file-picker"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /><span class="entry-file-button" aria-hidden="true">Seleccionar archivo</span><span class="entry-file-name" :title="header.adjunto?.nombre||''">{{ header.adjunto?.nombre || 'Ningún archivo seleccionado' }}</span></span></label><small>PDF, JPG, PNG o HEIC · Máximo 7 MB.</small></section></div></div><aside ref="previewPane" :style="{'--preview-bottom':previewBottom+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div class="entry-invoice-preview" :class="{'is-empty': !header.adjunto}"><template v-if="header.adjunto"><div class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><img v-else-if="header.adjunto.tipo!=='image/heic'" :src="attachmentUrl" alt="Vista previa de la factura" /><p v-else>Factura HEIC adjunta. La vista previa depende de la compatibilidad del navegador.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside></div>
+ <p class="inventory-preview-note">Selecciona un insumo por nombre para reabastecerlo; sus datos se completan y el foco pasa a A ingresar. Completa los datos del producto y pulsa Ingresar para preparar la siguiente fila. Solo Confirmar registra la recepción. El total proyectado es estimado; el servidor valida el saldo al confirmar.</p>
  <p v-if="errors.header" role="alert" class="inventory-validation-banner">{{ errors.header }}</p>
- <div ref="scrollRegion" :style="{'--entry-visible-width':visibleWidth+'px'}" class="inventory-entry-scroll inventory-entry-compact" role="region" aria-label="Captura de inventario con desplazamiento horizontal" tabindex="0"><table class="inventory-entry-grid"><thead><tr><th v-for="c in columns" :key="c" scope="col">{{ c }}</th></tr></thead><tbody><template v-for="(r,index) in rows" :key="r.id"><tr>
- <td data-label="Código" class="entry-sticky-code"><input v-if="r.mode==='new'" v-model="r.codigo" :aria-label="`Código fila ${index+1}`" maxlength="40" placeholder="Código" /><strong v-else>{{ r.codigo||'—' }}</strong></td>
- <td data-label="Nombre / selección" class="entry-sticky-name"><select v-if="r.mode==='existing'" v-model="r.productId" :aria-label="`Seleccionar insumo fila ${index+1}`" @change="chooseExisting(r)"><option value="" disabled>Selecciona un producto…</option><option v-for="p in productOptions" :key="p.id" :value="p.id">{{ p.codigo }} — {{ p.nombre }}</option></select><input v-else v-model="r.nombre" :aria-label="`Nombre fila ${index+1}`" maxlength="120" placeholder="Nombre" /><span v-if="r.productId" class="entry-selected-name" :title="r.nombre">{{ r.nombre }}</span></td>
- <td data-label="Categoría"><span v-if="r.mode==='existing'">{{ r.categoria||'—' }}</span><input v-else v-model="r.categoria" :aria-label="`Categoría fila ${index+1}`" list="entry-categories" maxlength="80" /></td>
- <td data-label="Presentación"><span>{{ r.presentacion||'Sin definir' }}</span><small v-if="r.contenido&&hasPresentation(r)">{{ r.contenido }} {{ r.unidad }}</small><small v-else-if="r.productId">Unidad base: {{ stockUnit(r) }}</small><button v-if="r.mode==='new'" type="button" class="entry-detail-button" @click="r.expanded=true">Definir</button></td>
- <td data-label="Ubicación"><select v-model="r.ubicacion" :aria-label="`Ubicación fila ${index+1}`"><option value="">Selecciona…</option><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.nombre }}</option></select></td>
- <td data-label="Inventario actual"><span class="entry-inline-value"><strong>{{ currentVisible(r) }}</strong><span>{{ unitLabel(r) }}</span></span></td><td data-label="A ingresar" class="entry-incoming"><span class="entry-inline-input"><input :ref="el=>el?quantityInputs.set(r.id,el):quantityInputs.delete(r.id)" v-model="r.cantidad" :aria-label="`Cantidad fila ${index+1}`" inputmode="decimal" maxlength="16" placeholder="0" /><span>{{ unitLabel(r) }}</span></span></td><td data-label="Inventario nuevo" class="entry-projected"><span class="entry-inline-value"><strong>{{ projected(r) }}</strong><span>{{ unitLabel(r) }}</span></span></td>
- <td data-label="Costo unitario (L)"><span class="entry-inline-input"><input v-model="r.costo" :aria-label="`Costo fila ${index+1}`" inputmode="decimal" maxlength="16" /><span>/{{ priceUnit(r) }}</span></span></td><td data-label="Subtotal (L)">{{ inventoryMoney(lineCents(r)) }}</td>
- <td data-label="Proveedor"><input v-model="r.proveedor" :aria-label="`Proveedor fila ${index+1}`" maxlength="120" /></td><td data-label="Vencimiento"><input v-model="r.vencimiento" type="date" :disabled="r.sinVencimiento" :aria-label="`Vencimiento fila ${index+1}`" /><small v-if="r.sinVencimiento">Excepción justificada en Detalles</small></td>
- <td data-label="Detalles"><button type="button" class="entry-detail-button" :aria-expanded="r.expanded" :aria-label="`Detalles fila ${index+1}`" @click="r.expanded=!r.expanded">{{ r.expanded?'Ocultar':(!r.lote||!r.condicion?'Completar':'Detalles') }}</button><button type="button" class="inventory-entry-remove" :aria-label="`Quitar fila ${index+1}`" @click="remove(r.id)">Quitar</button></td>
- </tr><tr v-if="r.expanded" class="entry-expanded-row"><td :colspan="columns.length"><section class="entry-expanded-panel" :aria-label="`Datos adicionales fila ${index+1}`"><h3>Fila {{ index+1 }} · {{ r.codigo||'Nuevo insumo' }} · {{ r.nombre||'Completa el nombre' }}</h3><div class="entry-detail-fields">
- <label>Tipo de producto<select v-model="r.tipo" :disabled="r.mode==='existing'" :aria-label="`Tipo fila ${index+1}`"><option value="materia_prima">Materia prima</option><option value="preparado">Preparado recibido</option><option value="reventa">Reventa</option></select></label>
- <label>Presentación<select v-model="r.presentacion" :disabled="r.mode==='existing'" :aria-label="`Presentación fila ${index+1}`" @change="presentation(r)"><option value="">Selecciona…</option><option v-for="v in ['granel','porcion','unidad','caja','bote','saco','arroba']" :key="v" :value="v">{{ v==='arroba'?'Arroba (25 lb)':v }}</option></select></label>
- <label v-if="hasPresentation(r)">Contenido por presentación<input v-model="r.contenido" :readonly="r.mode==='existing'||r.presentacion==='arroba'" :aria-label="`Contenido fila ${index+1}`" inputmode="decimal" maxlength="16" /></label>
- <label v-if="hasPresentation(r)">Unidad del contenido<select v-model="r.unidad" :disabled="r.mode==='existing'||r.presentacion==='arroba'" :aria-label="`Unidad fila ${index+1}`"><option value="">Selecciona…</option><option v-for="[u,label] in units" :key="u" :value="u">{{ label }}</option></select></label>
- <label v-if="r.mode==='new'">Stock mínimo (unidad del contenido)<input v-model="r.minimo" :aria-label="`Mínimo fila ${index+1}`" inputmode="decimal" maxlength="16" placeholder="Opcional" /></label>
- <label>Lote del proveedor *<input v-model="r.lote" :aria-label="`Lote fila ${index+1}`" maxlength="100" /></label><label>Fecha de fabricación<input v-model="r.fabricacion" type="date" :aria-label="`Fabricación fila ${index+1}`" /></label>
- <label>Perecedero<input v-model="r.perecedero" :disabled="r.mode==='existing'" type="checkbox" :aria-label="`Perecedero fila ${index+1}`" /></label>
- <label><span>Vencimiento no aplica / no declarado</span><input v-model="r.sinVencimiento" type="checkbox" :aria-label="`Excepción vencimiento fila ${index+1}`" /></label><label v-if="r.sinVencimiento">Justificación *<textarea v-model="r.motivoVencimiento" :aria-label="`Motivo sin vencimiento fila ${index+1}`" maxlength="200" rows="3" /></label>
- <label>Temperatura recibida (°C)<input v-model="r.temperatura" :aria-label="`Temperatura fila ${index+1}`" inputmode="decimal" maxlength="8" placeholder="Cuando corresponda" /></label><label>Condición del empaque *<select v-model="r.condicion" :aria-label="`Condición fila ${index+1}`"><option value="">Selecciona…</option><option value="integro">Íntegro</option><option value="danado">Dañado / incidencia</option></select></label>
- <label class="entry-wide-observations">Observaciones / alérgenos<textarea v-model="r.observaciones" :aria-label="`Observaciones fila ${index+1}`" maxlength="500" rows="5" placeholder="Marca, alérgenos declarados, conservación, incidencias…" /></label>
- </div><p v-if="r.mode==='existing'" class="inventory-preview-note">La ficha y el mínimo existentes se conservan. Se recibe un lote nuevo en la unidad base original; no se convierte el stock histórico.</p></section></td></tr>
- <tr v-if="errors[r.id]"><td :colspan="columns.length" role="alert" class="inventory-entry-error">Fila {{ index+1 }}: {{ errors[r.id] }}</td></tr></template></tbody></table></div>
+ <div ref="scrollRegion" :style="{'--entry-visible-width':visibleWidth+'px'}" class="inventory-entry-scroll inventory-entry-compact" role="region" aria-label="Captura de inventario con desplazamiento horizontal" tabindex="0"><table class="inventory-entry-grid"><colgroup><col v-for="(width,index) in entryColumnWidths" :key="index" :style="{width:width+'%'}" /></colgroup><thead><tr><th v-for="c in columns" :key="c" scope="col" :aria-label="c||'Acciones'">{{ c }}</th></tr></thead><TransitionGroup name="receipt-row" tag="tbody"><template v-for="(r,index) in rows" :key="r.id"><tr>
+ <td data-label="#" class="entry-row-number">{{ index+1 }}</td>
+ <td data-label="Código" class="entry-sticky-code"><input :value="r.codigo||''" :aria-label="`Código automático fila ${index+1}`" disabled class="entry-code-matte" /></td>
+ <td data-label="Nombre / selección" class="entry-sticky-name"><div v-if="r.mode==='existing'" class="entry-product-search"><input v-model="r.lookup" :aria-label="`Seleccionar insumo fila ${index+1}`" placeholder="Buscar por nombre…" autocomplete="off" role="combobox" :aria-expanded="activeProduct===r.id" @focus="openProductSearch(r,$event)" @blur="blurProductSearch" @input="lookupProduct(r);activeProduct=r.id" @keydown.escape="activeProduct=null" /><div v-if="activeProduct===r.id" class="entry-product-menu" :style="productMenuStyle"><button type="button" @mousedown.prevent @click="newFromSearch(r)">+ Registrar nuevo insumo</button><button v-for="product in searchProducts(r)" :key="product.id" type="button" @mousedown.prevent @click="r.lookup=product.nombre;lookupProduct(r);activeProduct=null"><strong>{{ product.nombre }}</strong><small>{{ product.codigo }} · {{ product.categoria }} · {{ product.unidad_base === 'UNIDAD' ? 'unidades' : product.unidad_base === 'PORCION' ? 'porciones' : product.unidad_base }}</small></button></div></div><input v-else v-model="r.nombre" :aria-label="`Nombre fila ${index+1}`" maxlength="120" placeholder="Nombre" /></td>
 
+
+ <td data-label="Inventario actual"><span class="entry-inline-value"><strong>{{ currentVisible(r) }}</strong><span>{{ quantityUnit(r) }}</span></span><small v-if="r.presentacion==='porcion'">Cada porción: {{ r.contenido || '—' }} {{ r.unidad }}</small><small v-if="lowStock(r)" class="entry-stock-warning">Stock bajo</small></td>
+ <td data-label="A ingresar" class="entry-incoming"><span :class="['entry-inline-input', 'entry-unit-field', {'is-count': ['unidades','porciones','cajas/cartones'].includes(incomingUnit(r))}]"><input :ref="el=>el?quantityInputs.set(r.id,el):quantityInputs.delete(r.id)" v-model="r.cantidad" :aria-label="`Cantidad fila ${index+1}`" inputmode="decimal" maxlength="16" placeholder="0"/><span>{{ incomingUnit(r) }}</span></span><small v-if="beveragePackage(r)">{{ r.contenido }} unidades por caja/cartón</small></td>
+ <td data-label="Inventario nuevo" class="entry-projected"><span class="entry-inline-value"><strong>{{ projected(r) }}</strong><span>{{ quantityUnit(r) }}</span></span></td>
+ <td data-label="Costo unitario (L)"><span :class="['entry-inline-input', 'entry-unit-field', {'is-count': ['UNIDAD','PORCION'].includes(String(stockUnit(r)).toUpperCase())}]"><input v-model="r.costo" :aria-label="`Costo fila ${index+1}`" inputmode="decimal" maxlength="16"/><span>/{{ priceUnit(r) }}</span></span></td>
+ <td data-label="Total de ingreso (L)">{{ inventoryMoney(lineCents(r)) }}</td>
+ <td data-label="Proveedor"><input v-model="r.proveedor" list="entry-supplier-options" placeholder="Buscar proveedor…" autocomplete="off" :aria-label="`Proveedor tabla fila ${index+1}`" maxlength="120" /></td>
+
+ <td data-label="Vencimiento"><input v-model="r.vencimiento" type="date" :aria-label="`Vencimiento tabla fila ${index+1}`" :required="r.perecedero" /></td>
+
+ <td data-label="Observaciones"><input v-model="r.observaciones" :aria-label="`Observaciones tabla fila ${index+1}`" maxlength="500" placeholder="Opcional" /></td>
+ <td data-label="" class="entry-row-actions"><button v-if="rows.length>1 && !blankRow(r)" type="button" class="entry-detail-button entry-delete-row" :aria-label="`Borrar fila ${index+1}`" title="Borrar fila" @click="remove(r.id)"><IconoAplicacion name="trash" /></button><button v-if="!prepared(r)" :disabled="!canEnter(r)" type="button" class="entry-detail-button entry-insert-row" :aria-label="`Ingresar fila ${index+1}`" @click="enterRow(r)">Ingresar</button></td>
+ </tr><tr v-if="r.mode==='new'&&r.expanded" class="entry-expanded-row"><td :colspan="columns.length"><section class="entry-expanded-panel" :aria-label="`Datos adicionales fila ${index+1}`"><h3>Fila {{ index+1 }} · {{ r.codigo||'Nuevo insumo' }} · {{ r.nombre||'Completa el nombre' }}</h3><div class="entry-detail-fields">
+ <label>Nombre del producto *<input v-model="r.nombre" :readonly="r.mode==='existing'" :aria-label="`Nombre detalle fila ${index+1}`" maxlength="120" placeholder="Nombre del producto" /></label>
+ <label>Categoría<select v-model="r.categoria" :disabled="r.mode==='existing'" :aria-label="`Categoría fila ${index+1}`"><option value="">Selecciona…</option><option v-for="category in categories" :key="category" :value="category">{{ category }}</option></select></label>
+ <label>Proveedor *<input v-model="r.proveedor" :aria-label="`Proveedor fila ${index+1}`" maxlength="120" /></label><label>Fecha de vencimiento<input v-model="r.vencimiento" type="date" :aria-label="`Vencimiento fila ${index+1}`" /></label>
+ <label>Perecedero<input v-model="r.perecedero" :disabled="r.mode==='existing'" type="checkbox" :aria-label="`Perecedero fila ${index+1}`" /></label>
+ <label v-if="r.perecedero" class="entry-perishable-note">Indicaciones de conservación<textarea v-model="r.conservacion" :aria-label="`Conservación fila ${index+1}`" maxlength="300" rows="2" placeholder="Ej. Mantener refrigerado, según las indicaciones del fabricante." /><small>Registra las indicaciones del producto. El vencimiento es obligatorio para esta recepción.</small></label>
+ <label>Unidad de pesaje<select :value="measureChoice(r)" :disabled="r.mode==='existing'" :aria-label="`Pesaje fila ${index+1}`" @change="setMeasure(r,$event.target.value)"><option value="">Selecciona…</option><option v-for="[u,label] in measureOptions(r)" :key="u" :value="u">{{ label }}</option><optgroup label="Presentaciones"><option v-for="v in ['porcion','caja','bote','saco','arroba']" :key="v" :value="v">{{ v==='arroba'?'Arroba (25 lb)':v==='porcion'?'Porciones':v }}</option></optgroup></select></label>
+ <template v-if="packaging.includes(r.presentacion) && r.presentacion!=='unidad'"><label>Contenido por {{ r.presentacion }}<input v-model="r.contenido" :readonly="r.mode==='existing'||r.presentacion==='arroba'" :aria-label="`Contenido fila ${index+1}`" inputmode="decimal" maxlength="16" /></label><label>Unidad del peso o contenido<select v-model="r.unidad" :disabled="r.mode==='existing'||r.presentacion==='arroba'" :aria-label="`Unidad fila ${index+1}`"><option value="">Selecciona…</option><option v-for="[u,label] in units" :key="u" :value="u">{{ label }}</option></select></label></template>
+ <div class="entry-minimum-description"><strong>Stock mínimo</strong><p>{{ minimumLabel(r) }}</p><small>Se administra desde Insumos.</small></div>
+ <label>Lote del proveedor (opcional)<input v-model="r.lote" :aria-label="`Lote fila ${index+1}`" maxlength="100" /></label><label>Fecha de fabricación<input v-model="r.fabricacion" type="date" :aria-label="`Fabricación fila ${index+1}`" /></label>
+ <label>Estado del producto *<select v-model="r.condicion" :aria-label="`Estado fila ${index+1}`"><option value="">Selecciona…</option><option value="integro">Íntegro</option><option value="danado">Dañado</option><option value="inservible">Inservible</option></select><small v-if="r.condicion && r.condicion!=='integro'" role="status">Requiere revisión; no se registrará como existencia disponible.</small></label>
+ <label class="entry-wide-observations">Observaciones<textarea v-model="r.observaciones" :aria-label="`Observaciones fila ${index+1}`" maxlength="500" rows="5" placeholder="Comentarios sobre el producto, conservación o incidencias…" /></label>
+ <div class="entry-insumo-actions"><button v-if="r.mode==='new'" type="button" class="inventory-primary-button" @click="finishNew(r)">Registrar nuevo insumo</button><button type="button" class="inventory-secondary-button" @click="cancelDetails(r)">Cancelar</button><small v-if="r.mode==='new'">Se añade a esta recepción. El registro en inventario se realiza al confirmar el ingreso.</small></div>
+ </div><p v-if="r.mode==='existing'" class="inventory-preview-note">La ficha y el mínimo existentes se conservan. Se recibe un lote nuevo en la unidad base original; no se convierte el stock histórico.</p></section></td></tr>
+ <tr v-if="errors[r.id]"><td :colspan="columns.length" role="alert" class="inventory-entry-error">Fila {{ index+1 }}: {{ errors[r.id] }}</td></tr></template></TransitionGroup></table></div>
+
+ <datalist id="entry-supplier-options"><option v-for="p in catalog?.suppliers||[]" :key="p.id" :value="p.nombre" :label="p.codigo" /></datalist>
+ <datalist id="entry-product-options"><option v-for="p in productOptions" :key="p.id" :value="p.nombre" :label="p.codigo+' · '+p.categoria">{{ p.categoria }}</option></datalist>
  <datalist id="entry-categories"><option v-for="c in ['Carnes','Pescados','Mariscos','Granos','Condimentos','Panificación','Bebidas','Verduras','Frutas','Lácteos']" :key="c" :value="c" /></datalist>
- <div class="inventory-entry-bottom"><div class="inventory-entry-button-stack"><button type="button" class="inventory-primary-button entry-add-only" :disabled="rows.length>=30" aria-label="Ingresar nuevo producto" title="Ingresar nuevo producto" @click="add('existing')"><IconoAplicacion name="plus" /></button><button type="button" class="inventory-secondary-button" :disabled="rows.length>=30" @click="add('new')">Registrar nuevo insumo</button></div><strong class="inventory-entry-total" aria-live="polite">Total estimado: {{ total }}</strong></div>
- <footer class="management-form-footer inventory-entry-review-footer"><button type="submit" class="inventory-primary-button" :disabled="pending||catalogPending||Boolean(error)||Boolean(catalogError)||!canReceive">Revisar ingreso</button></footer>
+
+
+ <section class="entry-load-summary" aria-label="Total de la carga"><div class="entry-summary-heading"><IconoAplicacion name="cart" /><div><h3>Total de la carga</h3><p>{{ rows.filter(r=>!blankRow(r)).length }} insumos · Valor de los productos a ingresar</p></div></div><div class="entry-summary-products"><IconoAplicacion name="box" /><div><span>Productos</span><strong>{{ rows.filter(r=>!blankRow(r)).length }} <small>insumos</small></strong></div></div><div class="inventory-entry-total entry-summary-amount" aria-live="polite"><IconoAplicacion name="coins" /><div><span>Total estimado</span><strong>{{ total }}</strong></div></div></section>
+ <footer class="management-form-footer inventory-entry-review-footer"><button type="submit" class="inventory-primary-button" :disabled="pending||catalogPending||Boolean(error)||Boolean(catalogError)||!canReceive">Confirmar ingreso</button></footer>
  </form>
- <dialog ref="dialog" class="inventory-confirm-dialog" aria-labelledby="entry-review-title"><header class="inventory-dialog-heading"><h2 id="entry-review-title">Revisar y confirmar recepción</h2><button type="button" class="dialog-close" :disabled="saving" aria-label="Cerrar revisión" @click="dialog.close()">×</button></header><template v-if="snapshot"><p>{{ snapshot.header.fecha }} · {{ snapshot.rows.length }} filas · {{ snapshot.total }}</p><article v-for="r in snapshot.rows" :key="r.id" class="inventory-entry-review"><h3>{{ r.codigo }} · {{ r.nombre }}</h3><p>{{ r.cantidad }} {{ r.presentacion }} × {{ r.contenido }} {{ r.unidad }} = {{ r.total }} {{ r.unidad }} · {{ r.ubicacionNombre }}</p><p>Proveedor: {{ r.proveedor }} · Lote: {{ r.lote }} · Vencimiento: {{ r.sinVencimiento?r.motivoVencimiento:r.vencimiento }}</p><p>Costo: L {{ r.costo }} por {{ priceUnit(r) }} · {{ inventoryMoney(lineCents(r)) }}</p></article><p class="inventory-preview-note">Confirmar registrará la recepción real en test. Las presentaciones recibidas no simulan producción interna. La captura de temperatura no sustituye la inspección ni confirma inocuidad automáticamente.</p></template><p v-if="saveError" role="alert" class="inventory-validation-banner">{{ saveError }}</p><button type="button" class="inventory-secondary-button" :disabled="saving" @click="dialog.close()">Volver a editar</button><button type="button" class="inventory-primary-button" :disabled="saving||!canReceive" @click="confirm">{{ saving?'Registrando…':'Confirmar y registrar inventario' }}</button></dialog>
+ <dialog ref="dialog" class="inventory-confirm-dialog entry-review-dialog" aria-labelledby="entry-review-title"><header class="entry-review-heading"><div><h2 id="entry-review-title">Revisión y confirmación de inventario</h2><p>Comprueba los productos y valores antes de registrar la recepción.</p></div><button type="button" class="dialog-close entry-review-close" :disabled="saving" aria-label="Cerrar revisión" @click="dialog.close()"><IconoAplicacion name="close" /></button></header>
+ <div class="entry-review-content" v-if="snapshot"><section class="entry-review-metadata"><div><span>Ubicación</span><strong>{{ snapshot.rows[0]?.ubicacionNombre }}</strong></div><div><span>Usuario responsable</span><strong>{{ session.usuario.nombre }}</strong></div><div><span>Sucursal · Moneda</span><strong>{{ session.sucursal.nombre }} · HNL</strong></div><div><span>Fecha y hora de revisión</span><strong>{{ reviewTime(snapshot.reviewedAt) }}</strong></div><div><span>Fecha de recepción</span><strong>{{ snapshot.header.fecha }}</strong></div><div><span>Factura / documento</span><strong>{{ snapshot.header.documento || 'No declarado' }}</strong></div></section>
+ <p v-if="snapshot.header.observaciones" class="entry-review-notes">Observaciones de la recepción: {{ snapshot.header.observaciones }}</p>
+ <div class="entry-review-table-scroll"><table class="entry-review-table"><thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Inventario actual</th><th>A ingresar</th><th>Inventario nuevo</th><th>Costo unitario</th><th>Total de ingreso</th><th>Proveedor</th><th>Vencimiento</th><th>Observaciones</th></tr></thead><tbody><tr v-for="(r,index) in snapshot.rows" :key="r.id" class="inventory-entry-review"><td>{{ index+1 }}</td><td>{{ r.codigo }}</td><td>{{ r.nombre }}<small>{{ r.categoria }} · {{ r.presentacion }}</small></td><td>{{ r.currentLabel }} {{ r.unitLabel }}</td><td>{{ r.cantidad }} {{ r.incomingUnit }}</td><td>{{ r.projectedLabel }} {{ r.unitLabel }}</td><td>L {{ r.costo }} / {{ r.priceUnit }}</td><td>{{ r.lineTotal }}</td><td>{{ r.proveedor }}</td><td>{{ r.vencimiento || 'No declarado' }}</td><td>{{ combinedObservations(r) || 'Sin observaciones' }}<small v-if="r.lote">Lote: {{ r.lote }}</small></td></tr></tbody></table></div>
+ <div class="entry-review-total"><span>{{ snapshot.rows.length }} productos</span><strong>Total: {{ snapshot.total }}</strong></div><p class="inventory-preview-note">Al confirmar declaras que los productos recibidos están íntegros. Se registrarán en la ubicación indicada; la fecha y hora definitivas las asignará el servidor.</p></div>
+ <p v-if="saveError" role="alert" class="inventory-validation-banner">{{ saveError }}</p><footer class="entry-review-footer"><button type="button" class="inventory-secondary-button" :disabled="saving" @click="dialog.close()">Volver a editar</button><button type="button" class="inventory-primary-button" :disabled="saving||!canReceive" @click="confirm">{{ saving?'Registrando…':'Confirmar y registrar inventario' }}</button></footer></dialog>
  </main></component>
 </template>
+
+<style scoped>
+.entry-load-title{display:flex;gap:12px;align-items:center}.entry-load-title svg{width:34px;height:34px;color:#ef1028}
+.inventory-entry-main .inventory-entry-grid th:first-child{width:3%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(2){width:7%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(3){width:16%}
+.inventory-entry-main .inventory-entry-grid td.entry-row-number{text-align:center;font-weight:600}
+.inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{max-width:130px;padding:5px}
+.entry-integrity-check{display:flex;align-items:center;gap:5px;font-size:10px;margin-top:4px;color:#526174}
+.entry-integrity-check input{width:14px!important;height:14px!important;min-height:14px!important}
+.inventory-entry-main .entry-row-actions .entry-delete-row{color:#e71932;display:flex;justify-content:center;background:transparent;border:0}
+.entry-delete-row svg{width:20px;height:20px}
+.entry-load-summary{display:grid;grid-template-columns:1.6fr .65fr 1fr;gap:18px;align-items:center;border:1px solid #d9e3f0;background:#f0f5fb;border-radius:12px;padding:16px 20px;color:#334861}
+.entry-summary-heading{display:flex;align-items:center;gap:14px}.entry-summary-heading>svg{width:34px;height:34px}
+.entry-load-summary h3,.entry-load-summary p{margin:0}.entry-load-summary p,.entry-load-summary span{font-size:12px;color:#6d8098}
+.entry-load-summary>div+div{border-left:1px solid #d2dce9;padding-left:20px}
+.entry-load-summary strong{display:block;font-size:24px}.entry-load-summary small{font-size:13px;font-weight:400}
+.entry-load-summary .inventory-entry-total{color:#155de2;text-align:right}
+@media(max-width:560px){.entry-load-summary{grid-template-columns:1fr 1fr;gap:12px;padding:12px}.entry-load-summary>div:first-child{grid-column:1/-1}.entry-load-summary>div+div{padding-left:0;border:0}.entry-load-summary strong{font-size:20px}}
+
+.inventory-entry-main .inventory-entry-grid td:not([colspan]){
+ background:#f6f7f8!important;color:#26364a!important;border-color:#d0d5dc!important;
+ --entry-control:#fbfcfd;--entry-ink:#26364a;--entry-muted:#586779;--entry-lines:#d0d5dc;--entry-surface:#eef0f3;color-scheme:light;
+}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select){background:#fbfcfd!important;color:#26364a!important;border-color:#cbd2db!important;color-scheme:light}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select)::placeholder{color:#758293}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input:disabled,.entry-code-matte){background:#e9edf1!important;color:#687382!important}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(.entry-inline-value,.entry-inline-input){justify-content:center}
+.inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7){text-align:center}
+.inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7) input{text-align:center}
+.inventory-entry-main .entry-stock-warning{display:block;text-align:center;color:#b94e0c!important;font-weight:600;font-size:11px;margin-top:4px}
+.inventory-entry-main .inventory-entry-grid .entry-delete-row{background:#e9edf2;color:#536174;border-color:#cbd2db}
+
+.inventory-entry-main .entry-row-actions .entry-detail-button{display:block;width:100%;margin:0 0 5px}
+.inventory-entry-main .entry-row-actions .entry-insert-row{background:#ef1028;color:white;border:1px solid #ef1028}
+.inventory-entry-main .entry-row-actions .entry-insert-row:disabled{opacity:.45;cursor:not-allowed}
+.inventory-entry-main .inventory-entry-grid td[data-label="A ingresar"] input,.inventory-entry-main .inventory-entry-grid td[data-label="Costo unitario (L)"] input{max-width:74px}
+
+.entry-delete-row{margin-top:5px;color:var(--color-primary,#f20b26)}
+.inventory-entry-main .inventory-entry-grid{min-width:1120px;width:100%;table-layout:fixed}
+ .inventory-entry-main .inventory-entry-grid :is(th,td){min-width:0}
+.inventory-entry-main .inventory-entry-grid th:nth-child(n){width:7%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(1){width:7%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(2){width:13%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(9){width:11%}
+
+.inventory-entry-main .inventory-entry-grid :is(th,td):nth-child(2):not([colspan]){border-right:1px solid var(--entry-lines);box-shadow:none}
+.inventory-entry-main .inventory-entry-grid input:disabled{opacity:1;background:var(--entry-surface);color:var(--entry-muted);cursor:default}
+.inventory-entry-main .inventory-entry-grid .entry-code-matte{max-width:76px;background:color-mix(in srgb,var(--entry-control),#808080 20%);border-style:dashed}
+.inventory-entry-main .inventory-entry-grid td:last-child:not([colspan]) .entry-detail-button{max-width:none;padding:5px;font-size:11px}
+.entry-insumo-actions{grid-column:span 2;display:flex;flex-wrap:wrap;align-self:end;align-items:center;gap:10px;padding-bottom:4px}
+.entry-insumo-actions button{width:auto;min-height:38px;padding:9px 13px;font-size:12px}
+.entry-insumo-actions small{flex-basis:100%}
+@media(max-width:650px){.entry-insumo-actions{grid-column:1/-1}}
+.inventory-entry-main .inventory-pack-grid textarea{background:var(--entry-control);color:var(--entry-ink);border-color:var(--entry-lines)}
+.inventory-entry-main .inventory-entry-bottom{display:flex;justify-content:space-between;gap:16px;align-items:center}
+.inventory-entry-main .inventory-entry-total{margin-left:auto;text-align:right;flex-shrink:0}
+.inventory-entry-main .inventory-pack-grid input{height:36px;min-height:36px}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations{display:flex;flex-direction:column}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{flex:1;height:106px;min-height:106px;max-height:106px;margin:0;box-sizing:border-box}
+.inventory-entry-main .entry-perishable-note textarea{min-height:58px}
+.inventory-entry-main .inventory-pack-grid{gap:12px;grid-template-rows:58px 58px;grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr)}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:3;grid-row:1/3}
+.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;grid-row:2}
+.inventory-entry-main .entry-expanded-panel{position:static;max-width:100%;overflow:visible}
+.inventory-entry-main .inventory-entry-scroll{overflow-x:auto}
+@media(max-width:1000px){.inventory-entry-main .inventory-pack-grid{grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:100px;min-height:100px;flex:auto}.inventory-entry-main .inventory-entry-scroll{overflow-x:auto}.inventory-entry-main .inventory-entry-grid{min-width:1120px}.inventory-entry-main .entry-expanded-panel{position:static;max-width:var(--entry-visible-width,100%)}.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/-1;grid-row:2}}
+@media(max-width:560px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-location,.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-row:auto;grid-column:1}.inventory-entry-main .inventory-entry-bottom{flex-wrap:wrap}.inventory-entry-main .inventory-entry-total{margin-left:auto}}
+
+.inventory-entry-main .inventory-entry-grid th:nth-child(1){width:3%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(2){width:7%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(3){width:16%}
+
+/* Numbering is part of the normal grid, without legacy frozen-column offsets. */
+.inventory-entry-main .inventory-entry-grid :is(th,td):not([colspan]){position:static!important;left:auto!important;box-shadow:none!important}
+.entry-summary-products,.entry-summary-amount{display:flex;align-items:center;gap:14px}
+.entry-summary-products>svg,.entry-summary-amount>svg{width:36px;height:36px;flex-shrink:0}
+.entry-summary-amount{justify-content:flex-end}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan])){
+ background:#303545!important;color:#edf1f9!important;border-color:#ffffff2e!important;
+ --entry-control:#252b39;--entry-ink:#edf1f9;--entry-muted:#bac5d8;--entry-lines:#ffffff2e;--entry-surface:#293040;color-scheme:dark;
+}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid tr:nth-child(even) td:not([colspan])){background:#343b4d!important}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select)){
+ background:#252b39!important;color:#edf1f9!important;border-color:#66738a!important;color-scheme:dark;
+}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input:disabled,.entry-code-matte)){background:#3b4353!important;color:#bdc7d7!important}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) input::placeholder){color:#aab7cc!important}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td .entry-inline-value>span),
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td .entry-inline-input>span),
+:global(html[data-theme=dark] .inventory-entry-main .entry-integrity-check){color:#c0cbdf}
+:global(html[data-theme=dark] .inventory-entry-main .entry-stock-warning){color:#ffd075!important}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid .entry-delete-row){background:#252b39;color:#ff8b9a;border-color:#66738a}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary){background:#2b3242;border-color:#52617a;color:#edf1f9}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary span),
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary p){color:#bdc9de}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary .inventory-entry-total){color:#91b6ff}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary>div+div){border-color:#59677d}
+
+.inventory-entry-main .inventory-entry-grid td[data-label="Nombre / selección"] input{text-align:left!important}
+.inventory-entry-main .inventory-entry-grid th:nth-child(3){width:13%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(9){width:10%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(11){width:15%}
+.inventory-entry-main .entry-row-actions .entry-delete-row{background:transparent!important;border:0!important;width:32px;height:32px;margin:0 auto;display:flex;align-items:center;justify-content:center}
+.entry-identity-fields{display:grid;grid-template-columns:1.2fr 1fr .6fr;gap:12px;margin-bottom:14px}
+.entry-identity-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.entry-identity-fields input{height:36px;border:1px solid var(--entry-lines);border-radius:7px;background:var(--entry-control);color:var(--entry-muted);padding:7px}
+.entry-review-dialog{width:min(1500px,96vw);max-width:96vw;max-height:90dvh;padding:0;overflow:auto;background:var(--entry-surface,#22232e);color:var(--entry-ink,#e7ebf4);border:1px solid #657189;border-radius:18px}
+.entry-review-heading{display:flex;justify-content:space-between;gap:16px;padding:22px 24px 14px}
+.entry-review-heading .entry-review-close{position:static;display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0}
+.entry-review-close :deep(svg){width:20px;height:20px}
+.entry-review-heading h2{margin:0;font-size:24px}.entry-review-heading p{margin:8px 0 0;color:#aebbd0}
+.entry-review-content{padding:0 24px 20px}
+.entry-review-metadata{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:18px;background:#ffffff08;border:1px solid #ffffff20;border-radius:12px;margin-bottom:18px}
+.entry-review-metadata span{display:block;font-size:12px;opacity:.7;margin-bottom:6px}.entry-review-metadata strong{font-size:14px}
+.entry-review-table-scroll{overflow:auto;border:1px solid #64718a;border-radius:12px;max-height:48dvh}
+.entry-review-table{width:100%;min-width:1100px;border-collapse:collapse;font-size:13px}
+.entry-review-table :is(th,td){padding:12px 10px;border:1px solid #ffffff26;text-align:left}
+.entry-review-table th{background:#ef1028;color:white;position:sticky;top:0}
+.entry-review-table td{background:#303545;color:#edf1f9}
+.entry-review-table small{display:block;margin-top:5px;opacity:.7}
+.entry-review-total{display:flex;justify-content:space-between;gap:14px;margin-top:18px}.entry-review-total strong{font-size:22px}
+.entry-review-footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:14px;padding:18px 24px;background:#222631;border-top:1px solid #ffffff26}
+.entry-review-dialog>.inventory-validation-banner{margin:12px 24px}
+@media(max-width:650px){.entry-identity-fields{grid-template-columns:1fr}.entry-review-metadata{grid-template-columns:1fr 1fr}.entry-review-heading,.entry-review-content{padding-left:14px;padding-right:14px}.entry-review-footer button{flex:1}}
+
+:global(html:not([data-theme=dark]) .entry-review-metadata){background:#f3f6fa;border-color:#dce3ec}
+:global(html:not([data-theme=dark]) .entry-review-table td){background:#f8fafc;color:#25344b;border-color:#d5dde8}
+:global(html:not([data-theme=dark]) .entry-review-footer){background:#f3f6fa;border-color:#dce3ec}
+.entry-success-dialog{position:fixed;width:min(520px,calc(100vw - 32px));max-height:90dvh;overflow:auto;border:1px solid #63718a;border-radius:20px;padding:36px;text-align:center;background:var(--entry-surface,#fff);color:var(--entry-ink,#25344b)}
+.entry-success-dialog::backdrop{background:#080e1bb3;backdrop-filter:blur(5px)}
+.entry-leave-dialog{box-sizing:border-box;padding:clamp(18px,4vw,30px);text-align:left}
+.entry-leave-dialog h2{margin:0;font-size:1.25rem}
+.entry-leave-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+.entry-success-dialog>.dialog-close{position:absolute;right:14px;top:14px}
+.entry-success-mark{display:inline-flex;padding:18px;border-radius:50%;background:#14b88120;color:#12ad77;margin:8px 0}.entry-success-mark svg{width:36px;height:36px}
+.entry-success-dialog p{line-height:1.6;opacity:.8}.entry-success-code{display:block;overflow-wrap:anywhere;background:#7c91b415;padding:14px;border-radius:10px;margin:20px 0;font-size:14px}
+.entry-success-dialog>.inventory-primary-button{margin-top:12px}
+:global(html[data-theme=dark] .entry-success-dialog){background:#252a38;color:#edf1f9}
+.entry-success-metadata{display:grid;grid-template-columns:1fr 1fr;gap:16px;text-align:left;padding:16px 0;margin-top:18px;border-top:1px solid #8794ad33}.entry-success-metadata span{display:block;font-size:12px;opacity:.7;margin-bottom:6px}.entry-success-metadata strong{font-size:14px;overflow-wrap:anywhere}@media(max-width:450px){.entry-success-metadata{grid-template-columns:1fr}}
+.entry-reception-description{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:10px 0 20px;font-size:13px;line-height:1.6;color:var(--entry-muted)}.entry-reception-description strong{color:var(--entry-ink);font-weight:600}
+@media(min-width:1001px){.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;width:37.5%}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{width:56.25%}}
+.entry-product-search{position:relative}.entry-product-menu{position:absolute;z-index:25;top:100%;left:0;min-width:240px;max-height:260px;overflow:auto;background:var(--entry-control);color:var(--entry-ink);border:1px solid var(--entry-lines);border-radius:10px;box-shadow:0 10px 26px #0004}.entry-product-menu button{display:block;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:inherit}.entry-product-menu button:first-child{color:#ee344b;font-weight:600}.entry-product-menu button:hover{background:#8292ae22}.entry-product-menu small{display:block}
+.inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr);grid-template-rows:auto auto;align-items:start}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3;width:100%}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2;width:100%}.entry-invoice{grid-column:3;grid-row:1/3;display:grid;gap:10px}.entry-invoice label{display:grid;gap:6px}.entry-invoice-preview{display:grid;gap:8px}.entry-invoice-preview img,.entry-invoice-preview object{width:100%;max-height:200px;object-fit:contain;border-radius:8px}.entry-invoice-preview object{height:180px}
+@media(max-width:750px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.entry-invoice{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2}}
+@media(max-width:480px){.inventory-entry-main .inventory-pack-grid{display:flex;flex-direction:column}.inventory-entry-main .inventory-pack-grid>*{width:100%}}
+
+/* Keep invoice controls compact and reserve the right side for its document. */
+.entry-invoice{position:relative;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);column-gap:24px}
+.entry-invoice>label,.entry-invoice>small,.entry-invoice>p{grid-column:1;min-width:0}
+.entry-invoice input{max-width:100%;min-width:0;box-sizing:border-box}
+.entry-invoice input[type=file]{font-size:11px;overflow:hidden}
+.entry-invoice-preview{grid-column:2;grid-row:1/5;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;min-width:0;min-height:0;padding:12px;border:1px solid var(--entry-lines);border-radius:12px;background:var(--entry-control);overflow:auto}
+.entry-invoice-preview.is-empty{visibility:hidden}
+.entry-invoice-preview strong{overflow-wrap:anywhere;font-size:12px}
+.entry-invoice-preview img,.entry-invoice-preview object{width:100%;height:100%;min-height:0;object-fit:contain}
+@media(min-width:481px){
+  .inventory-entry-main .inventory-pack-grid>.entry-header-observations{align-self:stretch}
+  .inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:auto;max-height:none;min-height:0;flex:1;resize:none}
+  .inventory-entry-main .inventory-pack-grid>.entry-header-location{align-self:end}
+  .entry-invoice{align-self:stretch;align-content:start}
+  .entry-invoice-preview{position:absolute;inset:0;align-self:stretch}
+}
+@media(min-width:1001px){.entry-invoice-preview{top:-135px}}
+@media(max-width:480px){
+  .entry-invoice{display:flex;flex-direction:column}
+  .entry-invoice-preview{width:100%;height:180px;box-sizing:border-box}
+}
+
+.inventory-entry-main .entry-invoice input[type=file]{height:36px;min-height:36px;padding:6px 10px;line-height:22px;vertical-align:middle}
+.entry-invoice input[type=file]::file-selector-button{height:22px;line-height:20px;padding:0 8px;margin:0 8px 0 0;vertical-align:middle}
+@media(min-width:481px){.inventory-entry-main .inventory-pack-grid{grid-template-rows:84px auto}}
+@media(max-width:480px){.inventory-entry-main .entry-invoice{order:1}.inventory-entry-main .entry-invoice-preview{order:2}}
+.inventory-entry-main{container:entry-form / inline-size;min-width:0;width:100%;box-sizing:border-box}
+.inventory-entry-main .inventory-storage-panel{min-width:0}
+.inventory-entry-main .inventory-entry-scroll{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto}
+.inventory-entry-main .inventory-entry-grid{width:100%;min-width:0;table-layout:fixed}
+.inventory-entry-main .inventory-entry-grid th:nth-child(n){width:auto}
+.inventory-entry-main .inventory-entry-grid :is(th,td){padding-inline:clamp(3px,.35cqi,6px);overflow-wrap:anywhere}
+.inventory-entry-main .inventory-entry-grid .entry-inline-input{min-width:0;flex-wrap:wrap}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{min-width:0}
+@container entry-form (max-width:900px){
+ .inventory-entry-main .inventory-entry-grid{min-width:1120px}
+}
+
+.inventory-entry-main .inventory-entry-grid .entry-row-actions{white-space:normal}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{width:100%;max-width:100%;min-height:36px;padding:6px 8px;font-size:11px;white-space:normal}
+.inventory-entry-main .inventory-entry-grid :is(input,select){box-sizing:border-box;max-width:100%}
+.inventory-entry-main .inventory-page-heading{margin:8px 0 16px;gap:12px;flex-wrap:wrap}
+.inventory-entry-main .inventory-page-heading h1{font-size:clamp(23px,2.2vw,30px)}
+.inventory-entry-main .inventory-storage-panel{padding:clamp(12px,1.4vw,20px)}
+.inventory-entry-main .inventory-pack-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.1fr);grid-template-rows:auto auto;gap:12px 16px;margin:16px 0}
+.inventory-entry-main .inventory-pack-grid > label:first-child{display:flex;flex-direction:column;grid-column:1;grid-row:1}
+.inventory-entry-main .inventory-pack-grid > .entry-header-location{grid-column:1;grid-row:2}
+.inventory-entry-main .inventory-pack-grid > .entry-header-observations{display:flex;flex-direction:column;grid-column:2;grid-row:1/3}
+.inventory-entry-main .inventory-pack-grid > .entry-header-observations textarea{height:auto;max-height:none;min-height:120px;flex:1}
+.inventory-entry-main .inventory-pack-grid > .entry-invoice{grid-column:3;grid-row:1/3}
+.inventory-entry-main .inventory-pack-grid input{height:44px;min-height:44px}
+@container entry-form (max-width:720px){
+ .inventory-entry-main .inventory-pack-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .inventory-entry-main .inventory-pack-grid > .entry-invoice{grid-column:2;grid-row:1/3}
+ .inventory-entry-main .inventory-pack-grid > .entry-header-observations{grid-column:1/-1;grid-row:3}
+}
+@container entry-form (max-width:480px){
+ .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}
+ .inventory-entry-main .inventory-pack-grid > :is(label:first-child,.entry-header-location,.entry-header-observations,.entry-invoice){grid-column:1;grid-row:auto}
+}
+.inventory-entry-main .inventory-entry-grid tr > :is(th,td):last-child:not([colspan]){position:static!important;right:auto;left:auto!important;box-shadow:none!important}
+.inventory-entry-main .inventory-entry-grid thead tr > th:last-child{background:#ed142c!important}
+.inventory-entry-main .inventory-pack-grid > .entry-invoice{display:flex;flex-direction:column;gap:10px}
+.inventory-entry-main .entry-invoice-preview{position:static;min-height:180px;height:180px}
+.inventory-entry-main .entry-invoice-preview.is-empty{display:none}
+.entry-success-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}
+/* Receipt metadata: observations alongside date/location, invoice fields below. */
+.inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-rows:auto auto auto}
+.inventory-entry-main .inventory-pack-grid>.entry-header-document{grid-column:1;grid-row:3;align-self:start}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}
+.inventory-entry-main .inventory-pack-grid>.entry-invoice{grid-column:2;grid-row:3}
+@container entry-form (max-width:720px){.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-invoice{grid-column:2;grid-row:3}}
+@container entry-form (max-width:480px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>:is(label:first-child,.entry-header-location,.entry-header-document,.entry-header-observations,.entry-invoice){grid-column:1;grid-row:auto}}
+/* Dedicated document column keeps attachment previews out of the input grid. */
+.entry-reception-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,1fr);gap:20px;align-items:stretch}
+.entry-reception-fields{min-width:0}
+.entry-document-preview{min-width:0;min-height:360px;padding:10px;box-sizing:border-box}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview{height:auto;min-height:0;display:grid;gap:10px}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-empty{display:none}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){width:100%;max-height:none;height:440px;object-fit:contain;background:#fff}
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,.7475fr) minmax(0,.9025fr)}
+@container entry-form (max-width:900px){.entry-reception-layout{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:220px;padding:0}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:400px}}
+@container entry-form (max-width:480px){.inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:160px}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:320px}}
+.entry-document-preview{position:relative;overflow:hidden}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview{position:absolute;inset:10px;height:auto;min-height:0;grid-template-rows:auto minmax(0,1fr) auto;overflow:auto;align-content:stretch}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview>strong{overflow-wrap:anywhere;min-width:0}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:100%;min-height:0;max-height:100%;object-fit:contain}
+@container entry-form (max-width:900px){.entry-document-preview{height:360px;min-height:360px}}
+@container entry-form (max-width:480px){.entry-document-preview{height:320px;min-height:320px}}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview{bottom:var(--preview-bottom,0px);background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;overflow:hidden}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview img{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none}
+.entry-attachment-alert{box-sizing:border-box;width:min(460px,calc(100% - 28px));border:1px solid #cbd5e1;border-top:3px solid #ed142c;border-radius:15px;padding:24px;background:#fff;color:#24344b}
+.entry-attachment-alert h2{font-size:21px;margin:0 0 14px}.entry-attachment-alert p{font-size:14px;line-height:1.6}.entry-attachment-alert footer{display:flex;justify-content:center;margin-top:20px}.entry-attachment-alert::backdrop{background:#080f20a6;backdrop-filter:blur(5px)}
+:global(html[data-theme="dark"] .entry-attachment-alert){background:#22232e;color:#e4e8f0;border-color:#ffffff25;border-top-color:#ed142c}
+.entry-file-picker{position:relative;display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;box-sizing:border-box;padding:7px 10px;border:1px solid #35465e;border-radius:8px;background:var(--entry-field,#222632);overflow:hidden}.entry-file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;box-sizing:border-box;opacity:0;cursor:pointer}.entry-file-picker:focus-within{outline:2px solid #ed142c;outline-offset:2px}.entry-file-button{flex:none;border-radius:5px;padding:5px 8px;background:var(--entry-soft,#303646);font-size:12px}.entry-file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;pointer-events:none}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview{top:10px;grid-template-rows:minmax(0,1fr) auto;gap:8px}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview img{object-position:center top}
+/* Keep media and removal action inside one responsive frame. */
+.inventory-entry-main .entry-document-preview .entry-invoice-preview{box-sizing:border-box;grid-template-columns:minmax(0,1fr);align-items:stretch}
+.entry-preview-media{min-width:0;min-height:0;overflow:hidden;border:1px solid var(--entry-lines);border-radius:8px;box-sizing:border-box;background:var(--entry-control);display:flex;align-items:center;justify-content:center}
+.inventory-entry-main .entry-document-preview .entry-preview-media :is(img,object){display:block;box-sizing:border-box;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;object-fit:contain;object-position:center}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview>button{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;justify-self:stretch}
+.inventory-entry-main .inventory-entry-grid :is(th,td){text-align:center;vertical-align:middle}
+.inventory-entry-main .inventory-entry-grid td input{text-align:center;box-sizing:border-box;min-width:0;max-width:100%}
+.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]) input{width:7ch;max-width:100%;padding-inline:5px;margin-inline:auto}
+.inventory-entry-main .inventory-entry-grid .entry-inline-input{justify-content:center;align-items:center}
+.inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:100%;font-size:12px;padding-inline:5px}
+.inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:90%;margin-inline:auto}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{width:auto;min-height:30px;padding:3px 8px;margin:0 auto;white-space:nowrap}
+.inventory-entry-main .inventory-entry-grid .entry-unit-field{position:relative;display:flex;flex-direction:row;flex-wrap:nowrap;gap:3px;justify-content:center;align-items:center}
+.inventory-entry-main .inventory-entry-grid .entry-unit-field>span{order:-1;flex:none;font-size:11px;line-height:1.2}
+.inventory-entry-main .inventory-entry-grid .entry-unit-field input{margin:0;flex:0 1 7ch}
+.inventory-entry-main .inventory-entry-grid .entry-unit-field.is-count>span{position:absolute;top:calc(100% + 2px);left:0;width:100%;text-align:center;font-size:10px;overflow-wrap:anywhere}
+.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:16px}
+</style>

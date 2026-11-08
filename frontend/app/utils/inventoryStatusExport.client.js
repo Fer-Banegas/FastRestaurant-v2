@@ -1,16 +1,94 @@
-import {pdfFromImages} from './inventoryPdf.client'
+import {receiptColumns} from './inventoryReceiptReport.js'
+import {inventoryMoney} from './inventoryDecimal.js'
+import {pdfFromImages,pdfPageSize} from './inventoryPdf.client'
 import {zipWorkbook} from './inventoryXlsx'
 import {statusColumns,reportCells,logoSvg,statusReportHtml} from './inventoryStatusReport'
 export function downloadStatus(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
-export function printStatus(report){const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;left:0;border:0';frame.title='Impresión de inventario';frame.srcdoc=statusReportHtml(report);frame.onload=()=>{frame.contentWindow.focus();frame.contentWindow.print()};document.body.append(frame);setTimeout(()=>frame.remove(),120000)}
-export async function statusPdf(report){
- const W=1684,H=1190,left=48,widths=[120,280,270,200,240,240,238],images=[],pages=[];const logo=new Image();const logoUrl=URL.createObjectURL(new Blob([logoSvg],{type:'image/svg+xml'}));try{await new Promise((resolve,reject)=>{logo.onload=resolve;logo.onerror=reject;logo.src=logoUrl});let canvas,ctx,y;
+export function printStatus(report){printInventoryHtml(statusReportHtml(report))}
+export function printInventoryHtml(html){const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;left:0;border:0';frame.title='Impresión de inventario';frame.srcdoc=html;frame.onload=()=>{frame.contentWindow.focus();frame.contentWindow.print()};document.body.append(frame);setTimeout(()=>frame.remove(),120000)}
+export function statusPdf(report){
+ return inventoryTablePdf({
+  title:report.title,
+  details:[report.description,`Empresa: ${report.company} · Sucursal: ${report.branch}`,
+   `Generado por: ${report.author} · ${report.generated}`,
+   `Consulta: ${report.consulted} · Filtro: ${report.filter}`.slice(0,150),
+   `${report.rows.length} registros · Todos los resultados filtrados`],
+  columns:statusColumns,records:report.rows.map(reportCells),widths:[120,280,270,200,240,240,238],
+  footer:'Referencia de reposición; no es orden de compra. Sin cambios de inventario.'
+ });
+}
+export async function downloadReceiptPdf({title,metadata,records,signer},code){
+ const file=await inventoryTablePdf({
+  title,details:metadata.map(([label,value])=>label+' · '+value),
+  columns:receiptColumns.map(column=>column==='Costo unitario (L)'?'Costo (L)':column),
+  records,widths:[145,195,170,105,95,140,135,160,155,288],footer:'Detalle de la recepción registrada',
+  signatures:[['Firma de quien registró',signer],['Firma de quien recibe','Nombre: ______________________________']]
+ });
+ downloadStatus(file,`FastRestaurant-${code.replace(/[^a-z0-9_-]/gi,'-')}.pdf`);
+}
+export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures}){
+ const W=pdfPageSize.width*2,H=pdfPageSize.height*2,left=48,tableWidth=W-left*2,pageBottom=H-100;
+ const totalWidth=widths.reduce((sum,width)=>sum+width,0);
+ widths=widths.map(width=>width*tableWidth/totalWidth);
+ const images=[],pages=[];const logo=new Image();const logoUrl=URL.createObjectURL(new Blob([logoSvg],{type:'image/svg+xml'}));try{await new Promise((resolve,reject)=>{logo.onload=resolve;logo.onerror=reject;logo.src=logoUrl});let canvas,ctx,y,pageStart;
  function text(v,x,yy,size=19,bold=false,color='#172238'){ctx.fillStyle=color;ctx.font=`${bold?'bold ':''}${size}px Arial`;ctx.fillText(String(v??''),x,yy)}
  function wrap(v,w){ctx.font='18px Arial';const result=[];let line='';for(const word of String(v??'').split(/\s+/)){let chunk='';for(const char of word){if(ctx.measureText(chunk+char).width>w){if(line){result.push(line);line=''}result.push(chunk);chunk=''}chunk+=char}if(ctx.measureText(line+' '+chunk).width>w&&line){result.push(line);line=chunk}else line+=(line?' ':'')+chunk}if(line||!result.length)result.push(line);return result}
- function start(){canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(logo,48,35,64,64);text('FastRestaurant',130,66,28,true);text('Restaurantes y Hoteles',130,92,18);text(report.title,48,145,30,true);text(report.description,48,177,18);text(`Empresa: ${report.company} · Sucursal: ${report.branch}`,48,211,18);text(`Generado por: ${report.author} · ${report.generated}`,48,240,18);text(`Consulta: ${report.consulted} · Filtro: ${report.filter}`.slice(0,150),48,269,17);text(`${report.rows.length} registros · Todos los resultados filtrados`,48,297,17);y=321;ctx.fillStyle='#ed142c';ctx.fillRect(left,y,1588,42);let x=left;statusColumns.forEach((v,i)=>{text(v,x+8,y+27,18,true,'#fff');x+=widths[i]});y+=42;pages.push(canvas)}
- start();for(const p of report.rows){const lines=reportCells(p).map((v,i)=>wrap(v,widths[i]-16)),height=Math.max(44,...lines.map(l=>l.length*24+18));if(y+height>1090)start();let x=left;lines.forEach((values,i)=>{ctx.fillStyle='#fff';ctx.fillRect(x,y,widths[i],height);ctx.strokeStyle='#cbd5e1';ctx.strokeRect(x,y,widths[i],height);values.forEach((v,j)=>text(v,x+8,y+27+j*24,18));x+=widths[i]});y+=height}
- for(let i=0;i<pages.length;i++){const c=pages[i],cx=c.getContext('2d');cx.font='16px Arial';cx.fillStyle='#526078';cx.fillText(`Referencia de reposición; no es orden de compra. Sin cambios de inventario. · Página ${i+1} de ${pages.length}`,48,1148);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.95));if(!blob)throw Error('No se pudo generar el PDF');images.push({width:W,height:H,bytes:new Uint8Array(await blob.arrayBuffer())});c.width=1;c.height=1}return pdfFromImages(images)
+ function start(showTable=true){canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(logo,48,35,64,64);text('FastRestaurant',130,66,28,true);text('Restaurantes y Hoteles',130,92,18);text(title,48,145,30,true);y=177;for(const detail of details){for(const line of wrap(detail,tableWidth)){text(line,left,y,18);y+=24}y+=6}y+=8;pages.push(canvas);if(!showTable)return;const headings=columns.map((label,i)=>wrap(label,widths[i]-12));const height=Math.max(42,...headings.map(lines=>lines.length*24+16));
+ ctx.fillStyle='#ed142c';ctx.fillRect(left,y,tableWidth,height);
+ let x=left;headings.forEach((lines,i)=>{lines.forEach((line,j)=>text(line,x+6,y+22+j*24,18,true,'#fff'));x+=widths[i]});y+=height;pageStart=y}
+ start();
+ for(const record of records){
+  const lines=record.map((value,i)=>wrap(value,widths[i]-12));
+  const lineCount=Math.max(...lines.map(cell=>cell.length));
+  if(y+Math.max(44,lineCount*24+18)>pageBottom&&y>pageStart)start();
+  for(let offset=0;offset<lineCount;){
+   if(pageBottom-y<44)start();
+   const count=Math.min(lineCount-offset,Math.floor((pageBottom-y-18)/24));
+   const height=Math.max(44,count*24+18);
+   let x=left;
+   lines.forEach((cell,i)=>{
+    ctx.strokeStyle='#cbd5e1';ctx.strokeRect(x,y,widths[i],height);
+    cell.slice(offset,offset+count).forEach((value,j)=>text(value,x+6,y+24+j*24,18));
+    x+=widths[i];
+   });
+   y+=height;offset+=count;
+  }
+ }
+ if(signatures?.length){
+  const signingSpace=120;
+  if(y+signingSpace+60>pageBottom)start(false);
+  const signatureY=y+signingSpace, width=tableWidth/signatures.length;
+  signatures.forEach(([label,name],index)=>{
+   const x=left+index*width;
+   ctx.fillStyle='#526078';ctx.fillRect(x,signatureY,width-80,1);
+   text(label,x,signatureY+24,18,true);text(name,x,signatureY+48,17);
+  });
+ }
+ for(let i=0;i<pages.length;i++){const c=pages[i],cx=c.getContext('2d');cx.font='16px Arial';cx.fillStyle='#526078';cx.fillText(`${footer} · Página ${i+1} de ${pages.length}`,48,H-42);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.95));if(!blob)throw Error('No se pudo generar el PDF');images.push({width:W,height:H,bytes:new Uint8Array(await blob.arrayBuffer())});c.width=1;c.height=1}return pdfFromImages(images)
  }finally{URL.revokeObjectURL(logoUrl)}
 }
+export function inventoryPdf(report){
+ if(report.rows.length>250)throw Error('La exportación de prueba admite hasta 250 filas. Divide la selección.');
+ return inventoryTablePdf({
+  title:report.title,
+  details:[report.notice,report.company,`Sucursal: ${report.branch} · Usuario: ${report.user}`,
+   `Revisión: ${report.date} · Generado: ${report.generated}`,
+   `${report.rows.length} insumos · ${report.locations} ubicaciones · Total estimado: ${inventoryMoney(report.total)}`],
+  columns:['#','Categoría','Insumo','Cantidad','Costo (L)','Subtotal (L)','Stock anterior','Stock estimado','Ubicación','Proveedor'],
+  widths:[42,103,205,99,91,100,107,107,112,124],
+  records:report.rows.map(row=>[row.index,row.category,
+   [row.name,row.notes&&`Obs: ${row.notes}`,row.expiry&&`Vence: ${row.expiry}`].filter(Boolean).join(' · '),
+   `${row.quantity} ${row.unit}`,row.cost,inventoryMoney(row.cents),`${row.previous} ${row.unit}`,
+   `${row.estimated} ${row.unit}`,row.location,row.supplier]),
+  footer:'VISTA PREVIA — SIN REGISTRO REAL',
+  signatures:[['Preparado por (vista previa)',report.user],['Nombre y firma — sin registro real','']]
+ });
+}
 const xml=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
-export function statusXlsx(r){const rows=[['FastRestaurant — '+r.title],[r.description],['Empresa',r.company,'Sucursal',r.branch],['Generado por',r.author,'Fecha',r.generated],['Consulta',r.consulted,'Filtro',r.filter],['Registros',r.rows.length],statusColumns,...r.rows.map(reportCells)];const sheet=rows.map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>`<c r="${String.fromCharCode(65+j)}${i+1}" s="${i===6?1:0}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`).join('')}</row>`).join('');const ns='http://schemas.openxmlformats.org';return zipWorkbook({'[Content_Types].xml':`<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,'_rels/.rels':`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,'xl/workbook.xml':`<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/></sheets></workbook>`,'xl/_rels/workbook.xml.rels':`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,'xl/styles.xml':`<styleSheet xmlns="${ns}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFED142C"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment wrapText="1" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0"><alignment wrapText="1"/></xf></cellXfs></styleSheet>`,'xl/worksheets/sheet1.xml':`<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="7" topLeftCell="A8" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="7" width="30" customWidth="1"/></cols><sheetData>${sheet}</sheetData><autoFilter ref="A7:G${rows.length}"/><pageSetup orientation="landscape" fitToWidth="1"/></worksheet>`})}
+export function statusXlsx(r){
+ const metadata=[['FastRestaurant — '+r.title],[r.description],['Empresa',r.company,'Sucursal',r.branch],['Generado por',r.author,'Fecha',r.generated],['Consulta',r.consulted,'Filtro',r.filter],['Registros',r.rows.length]];
+ return inventoryTableXlsx(metadata,statusColumns,r.rows.map(reportCells));
+}
+export function inventoryTableXlsx(metadata,columns,records){
+ const rows=[...metadata,columns,...records],heading=metadata.length+1,lastColumn=String.fromCharCode(64+columns.length);
+ const sheet=rows.map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>`<c r="${String.fromCharCode(65+j)}${i+1}" s="${i===heading-1?1:0}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`).join('')}</row>`).join('');const ns='http://schemas.openxmlformats.org';return zipWorkbook({'[Content_Types].xml':`<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,'_rels/.rels':`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,'xl/workbook.xml':`<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/></sheets></workbook>`,'xl/_rels/workbook.xml.rels':`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,'xl/styles.xml':`<styleSheet xmlns="${ns}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFED142C"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment wrapText="1" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0"><alignment wrapText="1"/></xf></cellXfs></styleSheet>`,'xl/worksheets/sheet1.xml':`<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${heading}" topLeftCell="A${heading+1}" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="${columns.length}" width="30" customWidth="1"/></cols><sheetData>${sheet}</sheetData><autoFilter ref="A${heading}:${lastColumn}${rows.length}"/><pageSetup orientation="landscape" fitToWidth="1"/></worksheet>`})}

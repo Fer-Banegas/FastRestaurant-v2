@@ -13,23 +13,48 @@ async function authorize(c,s){
  if(!permission.rows[0].allowed)fail(403,'No tienes permiso para gestionar ubicaciones.');
 }
 async function stocks(c,s,id,lock=false){return(await c.query(`select e.id,e.insumo_id,e.lote_id,e.cantidad::text,e.cantidad_reservada::text,e.version::text,i.codigo,i.nombre,u.codigo unidad from existencias e join insumos i on i.id=e.insumo_id join unidades_medida u on u.id=i.unidad_base_id where e.empresa_id=$1 and e.sucursal_id=$2 and e.ubicacion_id=$3 order by e.id ${lock?'for update of e':''}`,[...scope(s),id])).rows}
-export async function listInventoryLocations(s,connection){const c=connection??await pool.connect();try{await authorize(c,s);const locations=(await c.query("select id,codigo,nombre,tipo,direccion_fisica,activa from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and es_hoja and tipo<>'transito' order by nombre",scope(s))).rows;for(const l of locations){const rows=await stocks(c,s,l.id);l.snapshot=fingerprint(rows);l.products=rows.filter(r=>Number(r.cantidad)>0||Number(r.cantidad_reservada)>0)}return {locations}}finally{if(!connection)c.release()}}
+export async function listInventoryLocations(s,connection){const c=connection??await pool.connect();try{await authorize(c,s);const locations=(await c.query(`select z.id,z.codigo,z.nombre,z.tipo,z.direccion_fisica,z.activa,z.clase_almacenaje,z.modalidad_stock,z.unidad_pesaje_preferida,z.unidad_porcionado_preferida,z.comentarios,z.creado_en,z.actualizado_en,
+ case when a.actor_tipo='sistema' then 'Sistema / carga inicial' else u.nombre_completo end creado_por_nombre
+ from ubicaciones_inventario z
+ left join lateral (select usuario_id,actor_tipo from auditoria_eventos where empresa_id=z.empresa_id and sucursal_id=z.sucursal_id and entidad='ubicaciones_inventario' and registro_id=z.id and accion='INSERT' order by ocurrido_en,id limit 1) a on true
+ left join usuarios u on u.empresa_id=z.empresa_id and u.id=a.usuario_id
+ where z.empresa_id=$1 and z.sucursal_id=$2 and z.es_hoja and z.tipo<>'transito' order by z.nombre`,scope(s))).rows;for(const l of locations){const rows=await stocks(c,s,l.id);l.snapshot=fingerprint(rows);l.products=rows.filter(r=>Number(r.cantidad)>0||Number(r.cantidad_reservada)>0)}return {locations}}finally{if(!connection)c.release()}}
 export async function manageInventoryLocation(s,body,connection){
- if(!body||!uuid(body.operation)||!['create','deactivate'].includes(body.action))fail(400,'Operación inválida.');
+ if(!body||!uuid(body.operation)||!['create','update','deactivate'].includes(body.action))fail(400,'Operación inválida.');
  const c=connection??await pool.connect();const insert=async(table,row)=>{const keys=Object.keys(row);return(await c.query(`insert into ${table}(${keys.join(',')}) values(${keys.map((_,i)=>'$'+(i+1)).join(',')}) returning *`,Object.values(row))).rows[0]};
  try{
  if(!connection)await c.query('begin');await c.query('set constraints all deferred');await authorize(c,s);
  // Compartido con recepciones: impide recibir en el origen durante su cierre.
  await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+s.empresa_id]);
  const reason=typeof body.reason==='string'?body.reason.trim():'';
- await c.query("select set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo',$3,true),set_config('app.clave_operacion',$4,true)",[s.usuario_id,s.id||'','Gestión de ubicaciones: '+(reason||'Alta'),body.operation]);
+ await c.query("select set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo',$3,true),set_config('app.clave_operacion',$4,true)",[s.usuario_id,s.id||'','Gestión de ubicaciones: '+(reason||(body.action==='update'?'Configuración':'Alta')),body.operation]);
  let result;
+ if(['create','update'].includes(body.action)){
+ const name=typeof body.name==='string'?body.name.trim():'';
+ const classes={almacen_seco:['almacen','AS'],freezer:['freezer','FR'],refrigerador:['otra','RF'],bodega:['almacen','BD'],camara_fria:['freezer','CF'],cocina:['cocina','CO'],estante:['estante','ES'],otra:['otra','OT']};
+ const kind=body.storageClass||({almacen:'almacen_seco',freezer:'freezer',cocina:'cocina',estante:'estante'}[body.type]||'otra');
+ const weightUnit=body.weightUnit==null||body.weightUnit===''?null:body.weightUnit;
+ const portionUnit=body.portionUnit==null||body.portionUnit===''?null:body.portionUnit;
+ const modality=body.stockMode||'mixto',comments=body.comments||'',address=body.address||'';
+ if(!name||name.length>100||/[\u0000-\u001f\u007f]/.test(name)||!(weightUnit===null||(modality==='porcionado'?['oz','g','unidad']:['lb','kg']).includes(weightUnit))||!(portionUnit===null||(modality==='mixto'&&['oz','g','unidad'].includes(portionUnit)))||!Object.hasOwn(classes,kind)||!['bruto','porcionado','mixto'].includes(modality)||typeof comments!=='string'||comments.length>1000||typeof address!=='string'||address.length>200)fail(400,'Revisa nombre, tipo, modalidad y comentarios.');
+ const [type,prefix]=classes[kind];
+ const codeFor=async()=>{const matches=(await c.query('select codigo from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2',scope(s))).rows.map(r=>new RegExp('^'+prefix+'[ -]?(\\d+)$').exec(r.codigo)).filter(Boolean);return prefix+' '+String(Math.max(0,...matches.map(m=>Number(m[1])))+1).padStart(2,'0')};
  if(body.action==='create'){
- const name=typeof body.name==='string'?body.name.trim():'';const code=typeof body.code==='string'?body.code.trim().toUpperCase():'';
- if(!name||name.length>100||!code||!/^[-A-Z0-9_]{1,40}$/.test(code)||!['almacen','cocina','freezer','estante','vinera','exhibidora','externa','otra'].includes(body.type)||typeof body.address!=='string'||body.address.length>200)fail(400,'Revisa nombre, código, tipo y descripción.');
  const existing=(await c.query('select * from ubicaciones_inventario where id=$1',[body.operation])).rows[0];
- if(existing){if(existing.empresa_id!==s.empresa_id||existing.sucursal_id!==s.sucursal_id||existing.nombre!==name||existing.codigo!==code||existing.tipo!==body.type||existing.direccion_fisica!==body.address)fail(409,'La operación ya se utilizó con otros datos.');result={id:existing.id,repeated:true}}
- else {const row=await insert('ubicaciones_inventario',{id:body.operation,empresa_id:s.empresa_id,sucursal_id:s.sucursal_id,codigo:code,nombre:name,tipo:body.type,direccion_fisica:body.address});result={id:row.id}}
+ if(existing){if(existing.empresa_id!==s.empresa_id||existing.sucursal_id!==s.sucursal_id||existing.nombre!==name||existing.clase_almacenaje!==kind||existing.modalidad_stock!==modality||existing.unidad_pesaje_preferida!==weightUnit||existing.unidad_porcionado_preferida!==portionUnit||existing.comentarios!==comments||existing.direccion_fisica!==address)fail(409,'La operación ya se utilizó con otros datos.');result={id:existing.id,repeated:true}}
+ else{const row=await insert('ubicaciones_inventario',{id:body.operation,empresa_id:s.empresa_id,sucursal_id:s.sucursal_id,codigo:await codeFor(),nombre:name,tipo:type,direccion_fisica:address,clase_almacenaje:kind,modalidad_stock:modality,unidad_pesaje_preferida:weightUnit,unidad_porcionado_preferida:portionUnit,comentarios:comments});result={id:row.id}}
+ }else{
+ if(!uuid(body.source)||typeof body.expectedUpdate!=='string')fail(400,'Actualiza y selecciona la ubicación.');
+ const old=(await c.query("select * from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and id=$3 and es_hoja and tipo<>'transito' for update",[...scope(s),body.source])).rows[0];
+ if(!old)fail(404,'Ubicación no disponible.');
+ const unchanged=old.nombre===name&&old.clase_almacenaje===kind&&old.modalidad_stock===modality&&old.unidad_pesaje_preferida===weightUnit&&old.unidad_porcionado_preferida===portionUnit&&old.comentarios===comments&&old.direccion_fisica===address;
+ if(unchanged&&new RegExp('^'+prefix+' \\d{2,}$').test(old.codigo)){result={id:old.id,repeated:true}}
+ else{
+ if(old.actualizado_en.toISOString()!==body.expectedUpdate)fail(409,'La configuración cambió. Actualiza el listado y revisa nuevamente.');
+ const code=new RegExp('^'+prefix+' \\d{2,}$').test(old.codigo)?old.codigo:await codeFor();
+ await c.query('update ubicaciones_inventario set codigo=$1,nombre=$2,tipo=$3,direccion_fisica=$4,clase_almacenaje=$5,modalidad_stock=$6,comentarios=$7,unidad_pesaje_preferida=$8,unidad_porcionado_preferida=$9 where id=$10',[code,name,type,address,kind,modality,comments,weightUnit,portionUnit,old.id]);result={id:old.id,codigo:code};
+ }
+ }
  }else{
  if(!uuid(body.source)||!reason||reason.length>300||typeof body.snapshot!=='string')fail(400,'Selecciona la ubicación, revisa sus saldos e indica el motivo.');
  const requestHash=hash({source:body.source,destination:body.destination||'',snapshot:body.snapshot,reason});

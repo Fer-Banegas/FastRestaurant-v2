@@ -9,7 +9,7 @@ app.use('/api',(_req,res,next)=>{
   res.set('X-Content-Type-Options','nosniff');
   next();
 });
-app.use('/api/inventario/recepciones',express.json({limit:'128kb'}));
+app.use('/api/inventario/recepciones',express.json({limit:'11mb'}));
 app.use(express.json({limit:'8kb'}));
 app.use('/api/auth',authRoutes);
 app.use('/api/dashboard',dashboardRoutes);

@@ -1,6 +1,9 @@
 <script setup>
 defineProps({ name: { type: String, required: true } })
 const paths = {
+ 'inventory-in': 'M3 10l7 3 7-3 M3 10v10l7 3 7-3V10 M10 13v10 M3 10l4-2 M13 8l4 2 M15 2v6 M12 5l3 3 3-3',
+ 'inventory-out': 'M3 10l7 3 7-3 M3 10v10l7 3 7-3V10 M10 13v10 M3 10l4-2 M13 8l4 2 M15 8V2 M12 5l3-3 3 3',
+ cart: 'M2 3h3l3 13h11l3-9H6 M9 20h.01 M18 20h.01',
  sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',
  moon: 'M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z',
  camera: 'M3 6h5l2-3h4l2 3h5v15H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
@@ -22,6 +25,7 @@ const paths = {
  pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
  phone: 'M22 16v3a2 2 0 0 1-2 2A19 19 0 0 1 3 4a2 2 0 0 1 2-2h3l2 6-3 2a15 15 0 0 0 7 7l2-3z',
 
+ ban: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M5.6 5.6l12.8 12.8',
  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
  minus: 'M5 12h14',
  cutlery: 'M4 3v6c0 3 6 3 6 0V3 M7 3v18 M18 3c-4 4-4 9 0 10h2V3 M20 13v8',
@@ -56,6 +60,9 @@ const paths = {
  arrow: 'M4 12h16 M14 6l6 6-6 6',
  info: 'M12 11v6 M12 7h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
  orders: 'M3 18h18 M2 22h20 M4 18v-2a8 8 0 0 1 16 0v2 M12 4V2 M10 2h4',
+ 'stock-check': 'M3 5h18v14H3z M3 9h18 M8 14l3 3 5-5',
+ 'stock-low': 'M12 3 2 21h20z M12 9v5 M12 17h.01',
+ 'stock-empty': 'M3 12l3-7h12l3 7v7H3z M3 12h6l1 2h4l1-2h6',
  box: 'M12 2l10 5v10l-10 5-10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5',
  chart: 'M3 21v-6h4v6 M10 21V9h4v12 M17 21V3h4v18',
  users: 'M16 21v-2a6 6 0 0 0-12 0v2z M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 4a4 4 0 0 1 0 8 M20 21v-2a6 6 0 0 0-2-4.5',

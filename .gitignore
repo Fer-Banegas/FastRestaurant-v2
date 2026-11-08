@@ -40,3 +40,5 @@ tmp/
 
 # Ejercicios académicos independientes
 /backend/ejercicios/
+# Registro privado de cada instalación comercial
+/ops/instalacion.local.json

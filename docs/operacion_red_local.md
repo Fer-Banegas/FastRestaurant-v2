@@ -22,3 +22,9 @@ Prueba física pendiente: desconectar únicamente el cable WAN del router o su c
 Si se pierde la LAN o se apaga el servidor, no se puede autenticar ni confirmar escrituras. Nunca presentar una operación como guardada sin respuesta del servidor. Impresoras y dispositivos siguen sin integración física operativa.
 
 El botón de login permanece deshabilitado hasta montar la interfaz y el formulario declara POST como protección adicional ante un envío nativo antes de la hidratación. Así se evita enviar campos de acceso en la URL por un arranque lento de JavaScript. La autenticación continúa pasando por la API existente.
+
+## Identificadores de operación en HTTP LAN (31/10/2026)
+
+Las acciones de ubicaciones y revisión de recepciones usan `app/utils/operationUuid.js`. Si no existe `crypto.randomUUID()`, genera UUID v4 con bytes de `crypto.getRandomValues()`, sin Math.random ni dependencias nuevas. Mantiene las claves de reintento/idempotencia existentes; no cambia sesiones, permisos ni datos. Según [MDN, randomUUID requiere contexto seguro](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID), mientras [getRandomValues está disponible en contextos inseguros](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/getRandomValues). Esta compatibilidad no habilita otras capacidades exclusivas de HTTPS.
+
+Validación: pruebas de formato/variante/unicidad sin randomUUID, rechazo si falta aleatoriedad segura, 16 pruebas web y compilación correctas. La comprobación de formularios en navegador quedó pendiente porque localhost:3000 estaba apagado; no se iniciaron servicios adicionales.

@@ -1,0 +1,40 @@
+name: Validación multiplataforma
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: validacion-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validar:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Preparar pnpm aprobado
+        run: npm install --global pnpm@11.5.2
+      - name: Instalar frontend con lockfile
+        run: pnpm --dir frontend install --frozen-lockfile
+      - name: Sintaxis backend sin conectarse a PostgreSQL
+        run: node scripts/verify-source.mjs
+      - name: Pruebas unitarias web sin bases de datos
+        run: node --test "frontend/tests/*.test.mjs"
+      - name: Compilar Nuxt
+        run: pnpm --dir frontend build
+# Este flujo valida. No conecta al restaurante, no instala servicios y no ejecuta migraciones.
+# El despliegue automático por instalación requiere el destino y supervisor verificados.

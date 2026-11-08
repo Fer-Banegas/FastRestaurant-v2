@@ -12,7 +12,7 @@ async function download(kind){
  busy.value=kind;exportError.value=''
  try{
   const data=inventoryReport(result.value)
-  const blob=kind==='pdf'?await (await import('~/utils/inventoryPdf.client')).inventoryPdf(data):(await import('~/utils/inventoryXlsx')).inventoryXlsx(data)
+  const blob=kind==='pdf'?await (await import('~/utils/inventoryStatusExport.client')).inventoryPdf(data):(await import('~/utils/inventoryXlsx')).inventoryXlsx(data)
   downloadInventoryBlob(blob,`vista_previa_inventario_${data.date}.${kind}`)
  }catch(error){exportError.value=error.message||'No se pudo generar el archivo. Intenta nuevamente.'}finally{busy.value=''}
 }

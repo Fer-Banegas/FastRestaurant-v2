@@ -89,3 +89,84 @@ Se retiró la conversión del modal a una cuadrícula de tarjetas. La tabla adap
 La pantalla principal utiliza un contenedor de ancho real para ajustar tipografía, iconos, espaciado y tarjetas. Indicadores en cuatro/dos columnas y ubicaciones en tres/dos/una según el espacio disponible; barras conservan su porcentaje real. La cabecera permite varias líneas de acciones y evita estrechar el título o recortar botones. Sidebar de escritorio adapta su ancho entre 190 y 236 px en esta pantalla, conservando ocultación/animación; no se utiliza zoom ni transform para encoger controles.
 
 Historial mantiene filas y encabezados, tamaño de texto legible y estados/importes sin fragmentación. En espacios inferiores a su ancho mínimo, el desplazamiento queda dentro del historial. Se evita dividir nombres/categorías letra por letra. Verificación de navegador en 320, 390, 600, 768, 820, 1024, 1280, 1440, 1920 y 2560 px: sin desbordamiento de página, acciones dentro de la ventana, tarjetas legibles, estados de una sola línea y proporción de barras conservada. Compilación correcta. Sin cambios de API, PostgreSQL ni datos.
+
+## Borrador y captura compacta — 30/10/2026
+
+El formulario conserva en localStorage un borrador por empresa, sucursal e identificador del usuario durante dos horas desde la última edición. Recupera cabecera, filas y clave de operación al volver a abrir o recargar; salir no renueva el vencimiento. Se elimina al confirmar correctamente, iniciar otra recepción o cerrar sesión. Al vencer con el formulario abierto se descarta; si el navegador estaba cerrado se descarta en la siguiente lectura. No se sincroniza entre dispositivos ni constituye una recepción registrada. No contiene contraseñas ni tokens; los datos comerciales quedan en ese navegador y origen. Si cambia la URL/IP, localStorage no se comparte con la dirección anterior. El servidor sigue validando permisos, saldos y transacción al confirmar.
+
+La captura usa superficies oscuras con cuadrícula tenue, controles compactos, metadatos distribuidos y transición breve al añadir filas. Las tabletas aprovechan el modal ancho; cuando el espacio resulta insuficiente se mantiene scroll contenido para conservar legibilidad. Controles táctiles y preferencia de movimiento reducido tienen adaptación propia. Esta entrega no modifica la persistencia del carrito de pedidos.
+
+
+### Captura simplificada por ubicación (01/11/2026)
+
+La tabla principal muestra código, nombre, ubicación fija, inventario actual, cantidad a ingresar, inventario nuevo, costo unitario, total del ingreso, valor total proyectado del inventario y acceso a detalles. El valor proyectado suma la valoración de los lotes actuales y los ingresos en captura, sin revalorizar el stock anterior al precio nuevo; si faltan costos se muestra sin estimación. Registrar nuevo insumo reutiliza una fila sin datos antes de añadir otra. La categoría de un producto existente se completa desde el catálogo; para productos nuevos se selecciona en Detalles y propone un código de los grupos C/S/B/V/F/L, no editable. El servidor conserva la comprobación de disponibilidad e integridad al confirmar. Presentación, categoría, proveedor, vencimiento y controles de recepción permanecen en Detalles y conservan sus validaciones. Mientras se edita un insumo nuevo se ocultan los botones inferiores. Registrar nuevo insumo valida su ficha y cierra los detalles localmente; Cancelar cierra el panel conservando lo escrito. Ninguno de esos botones registra existencias: continúa siendo necesaria la revisión y confirmación de toda la recepción. Un borrador de otra ubicación no se reasigna automáticamente a la ubicación abierta. No se registran existencias al editar.
+
+
+### Simplificación de la ficha de captura
+
+La ficha inicia con nombre, categoría, proveedor y fecha de vencimiento. Se oculta el selector del tipo de producto, conservando el valor de la ficha existente y materia prima para nuevas altas. Unidad de pesaje unifica las opciones físicas; los empaques y porciones conservan contenido y unidad propios cuando corresponde, para no perder cajas, botes, sacos o arrobas. Solo se muestra Perecedero: al desmarcarlo se registra la ausencia de vencimiento con el motivo explícito de producto no perecedero; no modifica la ficha de productos existentes. Se retira la captura de temperatura. Estado del producto ofrece íntegro, dañado e inservible; solo íntegro puede confirmarse. La validación del servidor y las restricciones de aceptación permanecen. Ambos campos de Observaciones usan el mismo fondo.
+
+
+### Captura secuencial por recepción
+
+Ubicación se muestra fija en la cabecera, debajo de fecha y documento, y se retira de las columnas. La acción Ingresar valida una fila completa antes de prepararla y ofrecer una siguiente fila vacía; no persiste existencias ni confirma la recepción por sí sola. Se retiran la X y Añadir fila. La revisión excluye filas totalmente vacías; las filas parcialmente completas siguen sujetas a validación y no se descartan. El límite operativo existente de 30 filas por recepción se conserva. Registrar nuevo insumo continúa disponible para configurar una ficha en la fila actual. El total permanece alineado a la derecha independientemente de los controles visibles. El desplazamiento horizontal se limita a pantallas con ancho insuficiente; los formularios expandidos no tienen desplazamiento lateral propio en escritorio.
+
+### Captura secuencial y vencimiento (01/11/2026)
+
+El calendario de vencimiento permanece habilitado incluso para productos no perecederos. En un perecedero se exige vencimiento y se despliega un campo opcional de indicaciones de conservación, incorporado a las observaciones de la recepción (máximo combinado de 500 caracteres). No se inventan condiciones ni temperaturas de conservación.
+
+La última columna no muestra título visible. Ingresar se habilita con los datos completos y, para nuevos insumos, después de terminar su ficha local. Al preparar una fila desaparece su botón y se abre la siguiente fila vacía; editar sus datos invalida esa preparación. Esto no registra existencias: la escritura continúa ocurriendo únicamente al confirmar la recepción. La cabecera compacta alinea ubicación y observaciones en escritorio y conserva adaptación para tabletas/teléfonos.
+
+Verificado con APIs simuladas, sin escrituras: calendario, conservación condicional, bloqueo durante edición, preparación de una fila y apertura de la siguiente, revisión sin filas vacías y tamaños 768/1280/1920 px. Compilación Nuxt satisfactoria.
+
+### Reabastecimiento sin repetir la ficha (02/11/2026)
+
+Seleccionar un insumo existente completa su ficha sin desplegar el formulario de alta y sitúa el foco en la cantidad. Stock mínimo se consulta por producto/ubicación y aparece antes del inventario actual; si no hay política, se indica Sin mínimo. El catálogo de recepción devuelve estas políticas dentro del ámbito autorizado de empresa/sucursal.
+
+Proveedor, lote, vencimiento y condición corresponden a la nueva entrega y no se reutilizan de lotes anteriores: si faltan, Ingresar abre una ventana breve para completarlos, sin volver a registrar el insumo. La ficha desplegada queda reservada a nuevos insumos.
+
+Borrar fila pide confirmación y elimina únicamente la fila del borrador; vaciar un campo previamente informado también pide confirmación al terminar la edición. Se conserva la confirmación final como única operación de registro en PostgreSQL. Verificado con respuestas simuladas: selección sin desplegar ficha, captura del lote, siguiente fila, cancelación/aceptación del borrado y adaptación 768/1280/1920 px, sin escrituras.
+
+### Datos de entrega en columnas y confirmación directa (02/11/2026)
+
+Proveedor, lote, vencimiento y estado se capturan en la tabla; se retira la ventana intermedia de datos de entrega. Los requerimientos de lote, proveedor, vencimiento en perecederos y condición íntegra siguen validados antes de registrar. Nombre del producto ofrece escritura con sugerencias del catálogo real por código/nombre, sin crear productos por texto libre.
+
+Acciones por fila apiladas: Borrar fila arriba, conservando confirmación; Ingresar rojo debajo. Cantidad y costo usan controles compactos. Stock mínimo se presenta sin decimales (solo presentación, no altera la política almacenada). El ancho de la tabla mantiene desplazamiento contenido cuando sus columnas no caben legiblemente.
+
+Confirmar ingreso (antes Revisar ingreso) recoge todas las filas informadas, estén preparadas o no, valida e inicia la revisión final; las completamente vacías se omiten. No se escribe hasta Confirmar y registrar inventario. Verificado con API simulada: búsqueda/selección, captura en columnas, revisión directa sin Ingresar, preparación secuencial y confirmación de borrado; compilación satisfactoria.
+
+### Captura simplificada y lote opcional (02/11/2026)
+
+Se retiran de la tabla Stock mínimo, Total inventario y Lote; el total de la recepción sigue al pie. La búsqueda muestra solo el nombre seleccionado, conserva el código en su columna y permite buscarlo mediante las sugerencias. Valores numéricos centrados, celdas blanco suave con cuadrícula incluso en tema oscuro; el panel conserva su tema. Inventario actual muestra Stock bajo debajo de la cantidad cuando es igual o inferior al mínimo configurado.
+
+El lote del proveedor ya no es obligatorio. Si no se declara, el backend crea un código interno INT-UUID y deja constancia de que no es un lote informado por el proveedor. No reutiliza lotes anteriores ni omite trazabilidad de recepción/existencias/movimientos. La clave de idempotencia conserva su efecto ante reintentos. No requiere migración ni modifica datos históricos.
+
+Validación: ocho pruebas de recepción satisfactorias en test con rollback, incluyendo lote omitido e idempotencia; captura y revisión con API simulada, nombres sin código y columnas retiradas; compilación Nuxt satisfactoria.
+
+### Numeración, proveedores y resumen (02/11/2026)
+
+La tabla incorpora número de fila inicial, Observaciones en lugar de la columna Estado y basurero accesible en Acciones, con confirmación antes de borrar. Se conserva Ingresar para preparar filas. La condición íntegra se confirma explícitamente mediante casilla dentro de Observaciones; no se presume aceptación de productos dañados. El vencimiento tiene ancho compacto.
+
+Proveedor ofrece sugerencias de proveedores activos de la empresa desde el catálogo autorizado de recepción, sin cargar datos de otras empresas. Se conserva la captura escrita vigente. Insumos a cargar usa el icono de listado; se elimina el rótulo superior redundante y se conserva Cerrar. El resumen inferior muestra número de filas informadas y total estimado, con adaptación móvil. Compilación y comprobación del flujo con API simulada satisfactorias, sin escrituras.
+
+### Contraste de captura en modo oscuro (02/11/2026)
+
+Se eliminan los desplazamientos heredados de columnas congeladas que dejaban una franja entre numeración y código. En modo oscuro las celdas usan azul grisáceo más claro que el panel, controles oscuros y divisiones tenues; el modo claro conserva sus colores. Productos y Total estimado incluyen iconos de caja y monedas. Verificados estilos calculados, continuidad de columnas, captura visual, flujo de revisión y compilación, sin modificar datos.
+
+### Revisión y salida del formulario — 02/11/2026
+
+La revisión presenta la recepción en una tabla desplazable con ubicación, responsable, sucursal, moneda y fecha de revisión. La fecha definitiva del registro corresponde al servidor. Los botones de edición y confirmación están separados. Responsable, sucursal y moneda se muestran como campos deshabilitados.
+
+La tabla elimina la casilla de integridad; la confirmación declara explícitamente que los productos recibidos están íntegros, conservando la validación del backend. Los errores muestran el mensaje disponible del servidor y conservan la misma clave de idempotencia para reintentar.
+
+Al cerrar el formulario con datos se avisa de la conservación local del borrador durante dos horas desde la última edición. Al cerrar o recargar la pestaña se solicita la advertencia nativa del navegador, cuyo texto no es personalizable; el borrador no registra existencias.
+
+Validación: compilación Nuxt y prueba de interfaz con API simulada, revisión, respuesta de error, ingreso secuencial y tamaños adaptables. Sin escrituras de inventario durante estas comprobaciones.
+
+### Fecha acotada, factura y buscador — 02/11/2026
+
+La fecha de recepción admite hoy y los siete días anteriores según el día de la sucursal; el backend rechaza fechas fuera de ese rango. El calendario incluye límites min/max y se solicita su apertura al pulsar el campo cuando el navegador soporta showPicker.
+
+El número de factura sigue siendo opcional. Se permite un adjunto PDF, JPG, PNG o HEIC de hasta 3 MB, validando tamaño y firma de contenido en backend. La migración aditiva 009 añade factura_adjunto a recepciones; se guarda atómicamente con el ingreso y entra en la huella idempotente. PDF e imágenes compatibles se previsualizan; HEIC depende del soporte nativo del navegador, sin conversión externa. El borrador intenta conservar el adjunto localmente; si la cuota del navegador no alcanza muestra un aviso y no promete recuperación.
+
+El buscador de productos incluye primero Registrar nuevo insumo y abre el panel sin un botón adicional debajo de la tabla. La ficha del producto existente se conserva. Comprobaciones de interfaz con API simulada, compilación y nueve pruebas de recepción con rollback satisfactorias. Migración 009 aplicada primero en test y luego dev con equivalencia verificada; no se copiaron datos.

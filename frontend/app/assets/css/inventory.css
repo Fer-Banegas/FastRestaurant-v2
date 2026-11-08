@@ -275,3 +275,10 @@
 @media(min-width:781px){.dashboard-shell:has(.inventory-home){--inventory-sidebar-width:clamp(190px,16vw,236px);grid-template-columns:var(--inventory-sidebar-width) minmax(0,1fr)}.dashboard-shell:has(.inventory-home)>.dashboard-sidebar{width:var(--inventory-sidebar-width)}.dashboard-shell.sidebar-hidden:has(.inventory-home){grid-template-columns:0px minmax(0,1fr)}.dashboard-shell:has(.inventory-home) .sidebar-brand .brand-name{font-size:clamp(14px,1.2vw,17px)}}
 @media(max-width:1100px){.dashboard-shell:has(.inventory-home) .profile-copy{display:none}}
 @media(max-width:560px){.inventory-home>.inventory-page-heading .inventory-heading-actions{width:100%;justify-content:flex-start}.inventory-home>.inventory-page-heading .inventory-heading-actions>*{flex:1 1 135px;min-height:44px}.inventory-home .inventory-history-search input{font-size:16px}.inventory-home .inventory-zone-actions>*{min-height:44px}.inventory-home .inventory-location-card .inventory-location-totals{margin-top:18px}}
+
+.receipt-grid{overflow:auto;border:1px solid #8492a6;border-radius:12px}
+.receipt-grid table{border-collapse:collapse}
+.receipt-grid table :is(th,td){border:1px solid #8290a44d}
+.receipt-grid table thead th{background:#ef1028;color:white}
+html[data-theme=dark] .receipt-grid table tbody td{background:#2e3443;color:#e8edf7}
+html[data-theme=dark] .receipt-grid table tbody tr:nth-child(even) td{background:#353c4e}

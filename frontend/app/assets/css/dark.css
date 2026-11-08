@@ -727,3 +727,41 @@ html[data-theme="dark"] .entry-expanded-panel .inventory-preview-note{color:#526
 html[data-theme="dark"] :is(dialog)::backdrop{background:#050a14bb}
 
 }
+
+/* Match the receipt review grid on the storage detail screen. */
+html[data-theme="dark"] .inventory-zone-main .inventory-white-grid.receipt-grid {
+  background: #2e3443;
+  border-color: #63718a;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid table {
+  background: #2e3443;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid thead th {
+  background: #ef1028;
+  color: #fff;
+  border-color: #ffffff29;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid .inventory-sort-button {
+  color: inherit;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid tbody td {
+  background: #2e3443;
+  color: #e8edf7;
+  border-color: #ffffff29;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid tbody tr:nth-child(even) td {
+  background: #353c4e;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid tbody tr:hover td {
+  background: #3b4458;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid td strong {
+  color: #f1f5fc;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid :is(td small,td::before) {
+  color: #c0cadb;
+}
+html[data-theme="dark"] .inventory-zone-main .receipt-grid .inventory-table-loading {
+  background: #2e3443;
+  color: #e8edf7;
+}

@@ -1,3 +1,4 @@
+import {clearInventoryDrafts} from '~/utils/inventoryDraftStore'
 export function useAuth() {
   const session=useState('auth-session',()=>null)
   const previewCart=useState('order-preview')
@@ -13,6 +14,7 @@ export function useAuth() {
   async function logout(){
     try{await $fetch('/api/auth/logout',{method:'POST',body:{},headers:{'X-FastRestaurant-Request':'1'}})}
     catch(error){if(error.statusCode!==401)throw error}
+    if(import.meta.client){try{clearInventoryDrafts(localStorage)}catch{/* Almacenamiento bloqueado por el navegador. */}}
     session.value=null
     if(previewCart.value)previewCart.value={owner:null,lines:[],nextId:1}
     if(import.meta.client)for(const product of inventoryPreview.value?.products??[])if(product.imageUrl?.startsWith('blob:'))URL.revokeObjectURL(product.imageUrl)

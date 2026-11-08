@@ -35,3 +35,11 @@ Los lineamientos académicos con otros motores no cambian el stack aprobado. La 
 - [Operación en LAN sin internet](operacion_red_local.md): arranque, alcance y verificación sin conexiones externas.
 
 - [Gestión real de ubicaciones e indicadores](gestion_ubicaciones_inventario_v2.md): altas e inactivación con traslado completo en test; listados reales por estado.
+
+- [Red estable, soporte y actualizaciones](red_soporte_actualizaciones_v2.md): reserva de IP por instalación, preparación multiplataforma y validación CI; acceso remoto y despliegue todavía sin activar.
+
+- [Reinicio del inventario ficticio de test](reinicio_inventario_test.md): respaldo y verificación del reinicio excepcional autorizado el 01/11/2026.
+
+- [Catálogo de insumos: interfaz](catalogo_insumos_visual_v2.md): categorías ilustradas, listados y formulario local sin registro real.
+
+- [Catálogo de proveedores](proveedores_visual_v2.md): integración real en test con Inventario, códigos automáticos, formulario modal y reportes A4.

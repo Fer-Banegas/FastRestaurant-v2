@@ -53,12 +53,12 @@ async function cancelOrder(){clear();cancelDialog.value?.close();await navigateT
 <template>
   <EstructuraSistema v-if="session" v-model:search="search" view="nuevo" search-placeholder="Buscar platillo, bebida, etc…" search-label="Buscar productos del menú">
     <main class="new-order-main" :class="{'local-client-step':step===2 && channel==='local'}">
-      <header class="new-order-heading"><div><h1 tabindex="-1">{{ pageTitle }}</h1><p>{{ pageSubtitle }}</p></div><span class="preview-badge">Vista previa</span></header>
+      <header class="new-order-heading"><div><h1 tabindex="-1">{{ pageTitle }}</h1><p>{{ pageSubtitle }}</p></div></header>
       <PasosPedido :step="step" :details-label="selectedChannel.details" @back="goBack" />
       <div v-if="step===1" class="order-channel-switch" role="group" aria-label="Tipo de pedido"><button v-for="item in orderChannels" :key="item.id" :aria-pressed="channel===item.id" :class="{active:channel===item.id}" @click="channel=item.id"><IconoAplicacion :name="item.icon" />{{ item.label }}</button></div>
       <div v-if="step===1" class="order-layout">
-        <section class="menu-section" aria-label="Menú de productos de ejemplo">
           <div class="menu-toolbar"><div class="menu-categories" role="group" aria-label="Categorías del menú"><button v-for="item in previewCategories" :key="item.id" :class="{active:category===item.id}" :aria-pressed="category===item.id" @click="category=item.id"><IconoAplicacion :name="item.icon" />{{ item.name }}</button></div><label class="menu-search"><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" placeholder="Buscar en el menú…" aria-label="Buscar en el menú"></label></div>
+        <section class="menu-section" aria-label="Menú de productos de ejemplo">
           <div v-if="products.length" class="product-grid"><article v-for="product in products" :key="product.id" class="product-card"><button class="product-photo-button" :aria-label="`Personalizar ${product.name}`" @click="optionsDialog.open(product)"><FotoProductoMenu :product="product" /></button><div class="product-card-copy"><h2>{{ product.name }}</h2><p>{{ product.description }}</p><div class="product-card-bottom"><strong>{{ money(product.price) }}</strong><button class="add-product-button" :aria-label="`Agregar ${product.name}`" @click="optionsDialog.open(product)"><IconoAplicacion name="plus" /></button></div></div></article></div>
           <div v-else class="menu-empty"><IconoAplicacion name="search" /><h2>No encontramos productos</h2><p>Prueba otra búsqueda o categoría.</p><button class="text-button" @click="search='';category='alimentos'">Restablecer menú</button></div>
           <p class="menu-preview-note"><IconoAplicacion name="info" />Productos, precios y opciones de ejemplo para revisar la interfaz.</p>
@@ -87,3 +87,32 @@ async function cancelOrder(){clear();cancelDialog.value?.close();await navigateT
     <dialog ref="cancelDialog" class="cart-confirm-dialog" aria-labelledby="cancel-title"><h2 id="cancel-title">¿Cancelar este pedido?</h2><p>Se vaciará el carrito y volverás al inicio. No hay un pedido guardado.</p><footer><button class="secondary-button" @click="cancelDialog.close()">Continuar editando</button><button class="primary-button" @click="cancelOrder">Cancelar pedido</button></footer></dialog>
   </EstructuraSistema>
 </template>
+
+<style scoped>
+.new-order-main{container-type:inline-size}
+.new-order-main .order-layout{grid-template-columns:minmax(0,1fr) minmax(270px,300px);align-items:start;gap:16px}
+.new-order-main .menu-toolbar{grid-column:1/-1;margin-bottom:0;flex-wrap:wrap}
+.new-order-main .menu-search{flex:1 1 260px}
+.new-order-main .product-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.new-order-main .current-order{margin-top:0}
+.new-order-main .product-card{min-width:0;padding:7px}
+.new-order-main .product-photo-button :deep(.menu-photo){height:auto;aspect-ratio:1/1}
+.new-order-main .product-card-copy{padding:10px 4px 4px}
+.new-order-main .product-card h2{font-size:13px;line-height:1.4;min-height:36px;margin-top:0}
+.new-order-main .product-card-copy>p{font-size:11px;line-height:1.5;min-height:66px}
+.new-order-main .product-card-bottom>strong{font-size:14px;white-space:nowrap}
+.new-order-main .add-product-button{min-width:40px;min-height:40px}
+@container (max-width:900px){
+ .new-order-main .product-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .new-order-main .order-layout{grid-template-columns:minmax(0,1fr) 270px}
+}
+@container (max-width:760px){
+ .new-order-main .product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:650px){
+ .new-order-main .order-layout{grid-template-columns:minmax(0,1fr)}
+ .new-order-main .menu-search{display:flex}
+ .new-order-main .current-order{position:static}
+ .new-order-main .product-card-copy>p{min-height:50px}
+}
+</style>

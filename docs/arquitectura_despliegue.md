@@ -8,10 +8,10 @@ Esta entrega establece decisiones y criterios; no instala infraestructura. Conse
 
 | Componente | Estado observado en archivos |
 | --- | --- |
-| Backend | Node.js 24, Express 5, JavaScript ES Modules, pnpm y `pg` con Pool. `src/app.js` crea Express; `src/server.js` carga entorno, valida destino/identidad/versión PostgreSQL y abre HTTP. No hay endpoints de negocio ni autenticación. |
+| Backend | Node.js 24, Express 5, JavaScript ES Modules, pnpm y `pg` con Pool. `src/app.js` crea Express; `src/server.js` carga entorno, valida destino/identidad/versión PostgreSQL y abre HTTP. Autenticación y consultas/recepciones/ubicaciones de inventario tienen integración dentro del alcance documentado, principalmente en test. |
 | Configuración backend | Variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; `HOST` y `PORT` configurables, predeterminados locales 127.0.0.1 y 3001. Carga `.env` relativo al módulo y acepta entorno externo. |
 | Ciclo de vida backend | Cierre mediante SIGINT/SIGTERM, servidor HTTP y pool, con límite de 10 segundos. `pnpm dev` observa cambios; `pnpm start` ejecuta sin observador. Ninguno instala un supervisor de producción. |
-| Frontend | Nuxt 4/Vue 3 y JavaScript. Login visual responsive en `/login`, sin llamadas al backend ni sesiones. Estilos, SVG e imagen WebP locales. Scripts de desarrollo, compilación y previsualización presentes. |
+| Frontend | Nuxt 4/Vue 3 y JavaScript. Login responsive en `/login` con autenticación real y sesiones mediante API. Estilos, SVG e imagen WebP locales. Scripts de desarrollo, compilación y previsualización presentes. |
 | Integración frontend/API | Todavía no existe; no hay dirección de API configurada en `runtimeConfig`. No es un defecto del login visual, pero queda pendiente antes de integrar. |
 | PostgreSQL | PostgreSQL 18; 92 tablas de negocio y `schema_migrations` en las dos bases autorizadas, según la validación previa. SQL 001–003 y ejecutor versionado. Esta revisión no abrió conexiones ni repitió pruebas de base. |
 | Móvil | Flutter/Dart previsto para Android/iOS, mediante la misma API; sin acceso directo a PostgreSQL. |
@@ -94,7 +94,7 @@ Preparar procedimientos para caída de proceso, reinicio de servidor, base no di
 
 ## Instalación e hitos posteriores
 
-1. Completar y aprobar una primera versión funcional antes de ofrecerla como producto operativo; el login actual aún no autentica.
+1. Completar y aprobar una primera versión funcional antes de ofrecerla como producto operativo; la autenticación ya existe, pero varios módulos siguen como vista previa.
 2. Probar portabilidad en otro Windows y después el entorno Linux seleccionado, registrando versiones, hardware y resultados.
 3. Implementar y probar Compose cuando se autorice: redes, persistencia, configuración, reinicios, salud, migraciones controladas y recuperación.
 4. Preparar procedimientos o scripts de instalación por destino que validen requisitos y no sobrescriban datos existentes.
@@ -106,8 +106,10 @@ La instalación deberá parametrizar restaurante/sucursales, red, puertos, ident
 
 - No se han probado instalación/compilación ni señales de cierre en Windows/Linux; el uso de señales deberá validarse con el supervisor elegido en cada destino.
 - Backend y migrador rechazan producción deliberadamente; rol actual propietario y configuración local del ejecutor deben adaptarse mediante otra tarea autorizada.
-- Falta integración/configuración de API Nuxt, autenticación y permisos; no hay comprobaciones HTTP de salud/preparación.
+- API Nuxt y autenticación ya integradas; falta completar y validar la operación productiva y las comprobaciones de salud por instalación.
 - No existen infraestructura Compose, supervisión productiva, proxy/HTTPS, políticas de respaldo ni procedimiento de restauración implementados.
 - Falta dimensionamiento, paquete reproducible de instalación y pruebas con impresoras reales.
 
 No se detectó una ruta absoluta del equipo de desarrollo en los archivos de arranque revisados; las rutas locales de informes históricos no son requisitos de ejecución. Esta revisión es documental y no certifica todo el árbol ni la portabilidad de dependencias transitivas.
+
+Preparación de dirección estable, soporte y CI vigente: [red y actualizaciones](red_soporte_actualizaciones_v2.md). El registro de instalación no configura la red; no hay despliegue automático ni soporte remoto activos.

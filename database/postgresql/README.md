@@ -54,3 +54,13 @@ Permiso de lectura real: el propietario autorizó exclusivamente al administrado
 ## Recepción real autorizada en test (28/10/2026)
 
 Migraciones 004/005 añaden presentación/contenido y metadatos de recepción con integridad de unidad. Aplicadas y verificadas en ambas bases, sin copiar datos. Semilla manual `007_permiso_recepcion_inventario_test.mjs` concede `inventario.recibir` solo al administrador en test. La nueva API verifica destino test y no se activa por migración en dev. Ver `docs/registro_recepciones_inventario_v2.md`. El validador histórico de base vacía ya no es ejecutable sobre el conjunto sembrado; las pruebas de recepción usan transacciones con ROLLBACK.
+
+## Configuración de ubicaciones (30/10/2026)
+
+Migración aditiva 006 aplicada en test/dev: clase de almacenaje, modalidad de captura y comentarios. No convierte cantidades ni unidades históricas. Semilla manual `009_codigos_ubicaciones_test.mjs` normaliza las cuatro ubicaciones de prueba mediante operaciones auditadas, verifica saldos iguales antes/después y no se ejecuta al arrancar ni en dev. Alcance y nomenclaturas en `docs/gestion_ubicaciones_inventario_v2.md`.
+
+Migración 007: preferencia nullable de unidad de masa por ubicación (lb/oz/kg/g), solo como valor inicial de captura. Aplicada primero en test y posteriormente en dev; equivalencia verificada. No se convierten existencias ni se cambian unidades de productos anteriores.
+
+Migración 008: segunda unidad preferida para ubicaciones mixtas y restricciones por modalidad (bruto lb/kg, porcionado oz/g/unidad). Se inspeccionaron las preferencias existentes antes de aplicar. Test y dev equivalentes; cantidades, costos y unidades base de productos sin cambios.
+
+Migración 010: clasificación nullable de insumos por modalidad bruto/porcionado/mixto. Aplicada en test y dev con el ejecutor y equivalencia verificada. No reclasifica filas históricas ni convierte existencias; la ficha del catálogo confirma la modalidad al editar.

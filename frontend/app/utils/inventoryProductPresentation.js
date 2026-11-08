@@ -12,6 +12,7 @@ const plain=value=>value===null?'Sin definir':String(value).replace(/(\.\d*?[1-9
 const normalized=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 export function inventoryProductPresentation(product){
  if(product.presentacion_tipo&&product.contenido_presentacion&&product.unidad_contenido){
+  if(product.presentacion_tipo==='caja'&&product.unidad?.toUpperCase()==='UNIDAD'&&product.unidad_contenido.toUpperCase()==='UNIDAD')return {...product,nombreVisible:product.nombre,unidadVisible:`Caja/cartón de ${plain(product.contenido_presentacion)} unidades`,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:'unidades'}
   const suffix=product.unidad_contenido.toLowerCase(),count=product.presentacion_tipo!=='granel'
   return {...product,nombreVisible:product.nombre,unidadVisible:count?`${plain(product.contenido_presentacion)} ${suffix} / ${product.presentacion_tipo}`:suffix,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:count?({caja:'cajas',bote:'botes',saco:'sacos',arroba:'arrobas',porcion:'porciones',unidad:'unidades'}[product.presentacion_tipo]):suffix}
  }

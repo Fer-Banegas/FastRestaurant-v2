@@ -6,15 +6,18 @@ const date=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.i
 export function validateReceipt(body){
  if(!body||!Array.isArray(body.rows)||!body.rows.length||body.rows.length>30||!body.header||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.operation||''))fail('Indica entre 1 y 30 filas y una clave de operación válida.');
  const header={fecha:date(body.header.fecha),documento:text(body.header.documento,100),observaciones:text(body.header.observaciones,1000)};
+ if(body.header.adjunto){const a=body.header.adjunto;if(!a||!['application/pdf','image/jpeg','image/png','image/heic'].includes(a.tipo)||typeof a.datos!=='string'||a.datos.length>9786712||!/^[A-Za-z0-9+/]*={0,2}$/.test(a.datos))fail('Adjunto inválido o mayor a 7 MB.');const bytes=Buffer.from(a.datos,'base64');const valid=a.tipo==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':a.tipo==='image/png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):a.tipo==='image/jpeg'?bytes[0]===255&&bytes[1]===216:bytes.subarray(4,8).toString()==='ftyp'&&/heic|heix|hevc|hevx|mif1|msf1/.test(bytes.subarray(8,40).toString());if(!valid||!bytes.length||bytes.length>7340032)fail('El contenido del archivo no coincide con el formato permitido.');header.adjunto={nombre:text(a.nombre,180,true),tipo:a.tipo,datos:a.datos};}
  const seen=new Set();
  const rows=body.rows.map(r=>{
   if(!r||typeof r!=='object')fail('Fila inválida');
+  if(r.minimo!==undefined&&r.minimo!=='')fail('El stock mínimo se administra exclusivamente desde Insumos.');
   const existing=Boolean(r.productId);if(existing&&!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(r.productId))fail('Producto inválido.');
-  const row={productId:existing?r.productId:null,costoUnidad:r.costoUnidad??'base'};if(!['base','lb'].includes(row.costoUnidad))fail('Unidad del costo inválida.');for(const [key,max] of Object.entries({codigo:40,nombre:120,categoria:80,proveedor:120,lote:100}))row[key]=text(existing&&['codigo','nombre','categoria'].includes(key)?String(r[key]||'Existente'):r[key],max,true);
+  const row={productId:existing?r.productId:null,costoUnidad:r.costoUnidad??'base'};if(!['base','lb'].includes(row.costoUnidad))fail('Unidad del costo inválida.');for(const [key,max] of Object.entries({codigo:40,nombre:120,categoria:80,proveedor:120}))row[key]=text(existing&&['codigo','nombre','categoria'].includes(key)?String(r[key]||'Existente'):r[key],max,true);
+  row.lote=r.lote==null?'':text(r.lote,100);
   row.codigo=row.codigo.toUpperCase();if(!/^[A-Z0-9][A-Z0-9_-]*$/.test(row.codigo))fail('Código interno inválido.');
   if(existing)r={...r,tipo:'materia_prima',presentacion:'granel',unidad:'unidad',contenido:'1',minimo:''};
   if(!['materia_prima','preparado','reventa'].includes(r.tipo)||!['granel','porcion','unidad','caja','bote','saco','arroba'].includes(r.presentacion)||!['lb','oz','kg','g','L','ml','unidad'].includes(r.unidad))fail('Tipo, presentación o unidad inválidos.');
-  Object.assign(row,{tipo:r.tipo,presentacion:r.presentacion,unidad:r.unidad,contenido:decimal(r.contenido,true),cantidad:decimal(r.cantidad,true),costo:decimal(r.costo),minimo:r.minimo===''?'':decimal(r.minimo)});
+  Object.assign(row,{tipo:r.tipo,presentacion:r.presentacion,unidad:r.unidad,contenido:decimal(r.contenido,true),cantidad:decimal(r.cantidad,true),costo:decimal(r.costo),minimo:''});
   if(['caja','bote','saco','arroba'].includes(row.presentacion)&&Number(row.cantidad)%1!==0||row.unidad==='unidad'&&Number(row.contenido)%1!==0)fail('Los empaques completos y su contenido en unidades deben ser enteros.');
   if(row.presentacion==='arroba'&&(row.unidad!=='lb'||Number(row.contenido)!==25))fail('La arroba definida corresponde a 25 lb.');
   if(row.presentacion==='granel'&&Number(row.contenido)!==1)fail('Para granel registra contenido 1 y cantidad en su unidad de medida.');

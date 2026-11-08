@@ -10,6 +10,7 @@ const isReports=computed(()=>route.path.startsWith('/reportes'))
 const isUsers=computed(()=>route.path==='/usuarios')
 const reportsOpen=ref(true)
 const isInventory=computed(()=>route.path.startsWith('/inventario'))
+const inventoryOpen=ref(true)
 const ordersOpen=ref(true)
 const discountsOpen=ref(false)
 </script>
@@ -25,7 +26,7 @@ const discountsOpen=ref(false)
         <button :class="{selected:view==='activos'}" @click="emit('select','activos')"><IconoAplicacion name="receipt" />Pedidos activos</button>
         <button :class="{selected:view==='historial'}" @click="emit('select','historial')"><IconoAplicacion name="history" />Historial de pedidos</button>
       </div>
-      <NuxtLink v-if="canReadInventory" to="/inventario" :class="['nav-item',{selected:isInventory}]" :aria-current="isInventory?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="box" />Inventario</NuxtLink>
+      <template v-if="canReadInventory"><button :class="['nav-item','nav-group',{selected:isInventory}]" :aria-expanded="inventoryOpen" @click="inventoryOpen=!inventoryOpen"><IconoAplicacion name="box" />Inventario<IconoAplicacion name="chevron" :class="{rotated:inventoryOpen}" /></button><div v-if="inventoryOpen" class="nav-children"><NuxtLink to="/inventario" :class="{selected:isInventory&&!['/inventario/insumos','/inventario/proveedores'].includes(route.path)}" :aria-current="route.path==='/inventario'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="box" />Inventario</NuxtLink><NuxtLink to="/inventario/insumos" :class="{selected:route.path==='/inventario/insumos'}" :aria-current="route.path==='/inventario/insumos'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="bag" />Insumos</NuxtLink><NuxtLink to="/inventario/proveedores" :class="{selected:route.path==='/inventario/proveedores'}" :aria-current="route.path==='/inventario/proveedores'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="truck" />Proveedores</NuxtLink></div></template>
       <button class="nav-item nav-group" :aria-expanded="discountsOpen" @click="discountsOpen=!discountsOpen"><IconoAplicacion name="tag" />Descuentos<IconoAplicacion name="chevron" :class="{rotated:discountsOpen}" /></button>
       <div v-if="discountsOpen" class="nav-children"><button disabled title="Descuentos pendientes de implementación"><IconoAplicacion name="tag" />Otorgar descuento</button></div>
       <template v-if="canPreviewInventory"><button class="nav-item nav-group" :aria-expanded="reportsOpen" @click="reportsOpen=!reportsOpen"><IconoAplicacion name="chart" />Reportes<IconoAplicacion name="chevron" :class="{rotated:reportsOpen}" /></button><div v-if="reportsOpen" class="nav-children"><NuxtLink to="/reportes/financiero" :class="{selected:route.path==='/reportes/financiero'}" @click="emit('navigate')"><IconoAplicacion name="chart" />Reporte financiero</NuxtLink><NuxtLink to="/reportes/insumos" :class="{selected:route.path==='/reportes/insumos'}" @click="emit('navigate')"><IconoAplicacion name="box" />Reporte de insumos</NuxtLink></div><NuxtLink to="/usuarios" :class="['nav-item',{selected:isUsers}]" :aria-current="isUsers?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="users" />Usuarios y roles</NuxtLink></template>
