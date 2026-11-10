@@ -64,3 +64,7 @@ Migración 007: preferencia nullable de unidad de masa por ubicación (lb/oz/kg/
 Migración 008: segunda unidad preferida para ubicaciones mixtas y restricciones por modalidad (bruto lb/kg, porcionado oz/g/unidad). Se inspeccionaron las preferencias existentes antes de aplicar. Test y dev equivalentes; cantidades, costos y unidades base de productos sin cambios.
 
 Migración 010: clasificación nullable de insumos por modalidad bruto/porcionado/mixto. Aplicada en test y dev con el ejecutor y equivalencia verificada. No reclasifica filas históricas ni convierte existencias; la ficha del catálogo confirma la modalidad al editar.
+
+## Salidas documentadas de materia prima (09/11/2026)
+
+Migraciones aditivas 012/013 aplicadas primero en test y luego en dev, con equivalencia verificada. La API de salidas permanece limitada a test. La semilla manual `013_permiso_salidas_test.mjs` asigna `inventario.salidas.registrar` solo a admin.prueba, como cuenta provisional expresamente autorizada; no se ejecuta al arrancar ni en dev. No se crean existencias en el destino. Alcance y pruebas: [salidas de materia prima](../../docs/salidas_materia_prima_v2.md).

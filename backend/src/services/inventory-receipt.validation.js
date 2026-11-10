@@ -32,3 +32,14 @@ export function validateReceipt(body){
   const key=(row.productId||row.codigo)+':'+row.lote+':'+row.ubicacion;if(seen.has(key))fail('Producto, lote y ubicación repetidos.');seen.add(key);return row;
  });return {operation:body.operation,header,rows};
 }
+
+// Current day is supplied by PostgreSQL using the branch time zone.
+export function validateReceiptDateWindow(receiptDate,currentDate){
+ const minimum=new Date(Date.parse(currentDate+'T12:00:00Z')-3*86400000).toISOString().slice(0,10);
+ if(receiptDate<minimum)fail('La fecha de recepción no puede ser anterior a tres días.');
+ if(receiptDate>currentDate)fail('La fecha de recepción no puede ser futura.');
+}
+
+export function validateReceiptStorageMode(storage,product){
+ if(!['bruto','porcionado','mixto'].includes(product)||!(storage==='mixto'||(['bruto','porcionado'].includes(storage)&&storage===product)))fail('El insumo no corresponde a la modalidad de almacenamiento de esta ubicación.');
+}

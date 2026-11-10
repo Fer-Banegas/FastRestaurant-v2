@@ -42,3 +42,6 @@ tmp/
 /backend/ejercicios/
 # Registro privado de cada instalación comercial
 /ops/instalacion.local.json
+
+/frontend/.nuxt-activity-tabs-check/
+/frontend/.nuxt-mobile-inventory-check/

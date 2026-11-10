@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {pool} from '../config/database.js';
-import {ReceiptError} from '../services/inventory-receipt.validation.js';
+import {ReceiptError,validateReceiptDateWindow,validateReceiptStorageMode} from '../services/inventory-receipt.validation.js';
 export async function receiveInventory(session,input,connection){
  if(input.rows.some(row=>row.minimo!==undefined&&row.minimo!==''))throw new ReceiptError(400,'El stock mínimo se administra exclusivamente desde Insumos.');
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El registro de inventario está habilitado únicamente en test.');
@@ -17,7 +17,7 @@ export async function receiveInventory(session,input,connection){
   const responsibleName=async id=>(await c.query('SELECT nombre_completo FROM usuarios WHERE empresa_id=$1 AND id=$2',[empresa,id])).rows[0]?.nombre_completo;
   if(existing){if(existing.sucursal_id!==sucursal||existing.hash_solicitud!==hash)throw new ReceiptError(409,'La clave de operación ya se utilizó con otros datos.');const responsable=await responsibleName(existing.recibido_por);if(!connection)await c.query('COMMIT');return {id:existing.id,codigo:existing.codigo,repetida:true,responsable,recibido_en:existing.recibido_en};}
   const branch=(await c.query('SELECT zona_horaria FROM sucursales WHERE empresa_id=$1 AND id=$2 AND activa',[empresa,sucursal])).rows[0];if(!branch)throw new ReceiptError(403,'Sucursal no disponible.');
-  const today=(await c.query('SELECT (clock_timestamp() AT TIME ZONE $1)::date::text AS fecha',[branch.zona_horaria])).rows[0].fecha;if(input.header.fecha<new Date(Date.parse(today+'T12:00:00Z')-7*86400000).toISOString().slice(0,10))throw new ReceiptError(400,'La fecha de recepción no puede ser anterior a siete días.');if(input.header.fecha>today)throw new ReceiptError(400,'La fecha de recepción no puede ser futura.');
+  const today=(await c.query('SELECT (clock_timestamp() AT TIME ZONE $1)::date::text AS fecha',[branch.zona_horaria])).rows[0].fecha;validateReceiptDateWindow(input.header.fecha,today);
   await c.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.clave_operacion',$3,true),set_config('app.sesion_id',$4,true)",[actor,'Ingreso de inventario confirmado por formulario',input.operation,session.id||'']);
   const receipt=await insert('recepciones',{empresa_id:empresa,sucursal_id:sucursal,codigo:'ENT-'+randomUUID(),recibido_por:actor,recibido_en:new Date(),fecha_recepcion:input.header.fecha,factura_adjunto:input.header.adjunto?JSON.stringify(input.header.adjunto):null,documento_proveedor:input.header.documento||null,observaciones:input.header.observaciones,clave_operacion:input.operation,hash_solicitud:hash});
   async function unit(code,name,dimension){let u=(await c.query('SELECT id,dimension,activa FROM unidades_medida WHERE empresa_id=$1 AND codigo=$2',[empresa,code])).rows[0];if(u){if(u.dimension!==dimension||!u.activa)throw new ReceiptError(409,'Unidad existente incompatible o inactiva.');return u.id}return(await insert('unidades_medida',{empresa_id:empresa,codigo:code,nombre:name,dimension})).id}
@@ -34,7 +34,7 @@ export async function receiveInventory(session,input,connection){
     if(['caja','bote','saco','arroba','unidad','porcion'].includes(r.presentacion)&&Number(r.cantidad)%1!==0)throw new ReceiptError(400,'Registra cantidades enteras para la presentación seleccionada.');
    }
    if(!selected&&['refrescos','bebidas alcohólicas'].includes(r.categoria.trim().toLowerCase()))throw new ReceiptError(400,'Registra la presentación por envase desde Insumos y selecciónala para recibir.');
-   const loc=await c.query('SELECT id FROM ubicaciones_inventario WHERE empresa_id=$1 AND sucursal_id=$2 AND id=$3 AND activa AND es_hoja',[empresa,sucursal,r.ubicacion]);if(!loc.rowCount)throw new ReceiptError(400,'Ubicación ajena, inactiva o no disponible.');
+   const loc=await c.query('SELECT id,modalidad_stock FROM ubicaciones_inventario WHERE empresa_id=$1 AND sucursal_id=$2 AND id=$3 AND activa AND es_hoja',[empresa,sucursal,r.ubicacion]);if(!loc.rowCount)throw new ReceiptError(400,'Ubicación ajena, inactiva o no disponible.');
    if(!selected&&['L','ml'].includes(r.unidad)&&r.categoria.trim().toLocaleLowerCase()!=='bebidas')throw new ReceiptError(400,'Litros y mililitros solo se permiten para Bebidas.');
    const dim=selected?.contenido_dimension||selected?.unidad_dimension||(['L','ml'].includes(r.unidad)?'volumen':r.unidad==='unidad'?'conteo':'masa'),contentUnit=await unit(r.unidad.toUpperCase(),r.unidad,dim);
    const newBeveragePack=!selected&&r.categoria.trim().toLocaleLowerCase()==='bebidas'&&r.presentacion==='caja';
@@ -46,6 +46,7 @@ export async function receiveInventory(session,input,connection){
    let product=(await c.query('SELECT *,contenido_presentacion::text AS contenido FROM insumos WHERE empresa_id=$1 AND codigo=$2 FOR UPDATE',[empresa,r.codigo])).rows[0];
    if(product&&!selected){if(!product.activo||product.nombre!==r.nombre||product.categoria_id!==category.id||product.unidad_base_id!==baseUnit||product.tipo!==r.tipo||product.perecedero!==r.perecedero||product.presentacion_tipo!==r.presentacion||product.unidad_contenido_id!==contentUnit||Number(product.contenido)!==Number(r.contenido))throw new ReceiptError(409,'El código '+r.codigo+' ya existe con otra ficha o presentación. Usa sus datos exactos o un código nuevo.');}
    else if(!product)product=await insert('insumos',{empresa_id:empresa,codigo:r.codigo,nombre:r.nombre,categoria_id:category.id,unidad_base_id:baseUnit,tipo:r.tipo,perecedero:r.perecedero,modalidad_stock:r.presentacion==='porcion'?'porcionado':'bruto',presentacion_tipo:r.presentacion,contenido_presentacion:r.contenido,unidad_contenido_id:contentUnit});
+   validateReceiptStorageMode(loc.rows[0].modalidad_stock,product.modalidad_stock||(r.presentacion==='porcion'?'porcionado':'bruto'));
    let suppliers=(await c.query('SELECT id,activo FROM proveedores WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[empresa,r.proveedor])).rows;if(suppliers.length>1||suppliers[0]?.activo===false)throw new ReceiptError(409,'Proveedor ambiguo o inactivo.');const supplier=suppliers[0]??await insert('proveedores',{empresa_id:empresa,nombre:r.proveedor});
    await c.query('INSERT INTO insumos_proveedores(empresa_id,insumo_id,proveedor_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[empresa,product.id,supplier.id]);
    const baseCode=selected?.unidad_base||(newBeveragePack?'UNIDAD':packCode)||r.unidad.toUpperCase();

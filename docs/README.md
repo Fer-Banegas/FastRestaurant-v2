@@ -43,3 +43,7 @@ Los lineamientos académicos con otros motores no cambian el stack aprobado. La 
 - [Catálogo de insumos: interfaz](catalogo_insumos_visual_v2.md): categorías ilustradas, listados y formulario local sin registro real.
 
 - [Catálogo de proveedores](proveedores_visual_v2.md): integración real en test con Inventario, códigos automáticos, formulario modal y reportes A4.
+
+- [Inventario móvil Android](inventario_movil_android_v2.md): integración del módulo web adaptable en la app Flutter, sesión compartida del mismo origen, formularios, adjuntos, reportes y límites de validación.
+
+- [Salidas documentadas de materia prima](salidas_materia_prima_v2.md): rebaja del origen en test, destino previsto y comprobante con registro manual de resultados.

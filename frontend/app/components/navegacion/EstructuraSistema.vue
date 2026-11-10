@@ -1,5 +1,5 @@
 <script setup>
-const props=defineProps({search:{type:String,default:''},searchPlaceholder:{type:String,default:'Buscar pedido, mesa…'},searchLabel:{type:String,default:'Buscar pedido, cliente o mesa'},view:{type:String,default:'todos'},activeCount:{type:Number,default:0}})
+const props=defineProps({showSearch:{type:Boolean,default:true},search:{type:String,default:''},searchPlaceholder:{type:String,default:'Buscar pedido, mesa…'},searchLabel:{type:String,default:'Buscar pedido, cliente o mesa'},view:{type:String,default:'todos'},activeCount:{type:Number,default:0}})
 const emit=defineEmits(['update:search','select'])
 const {session,logout}=useAuth()
 const route=useRoute()
@@ -39,7 +39,7 @@ async function signOut(){
       <header class="dashboard-topbar">
         <button type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @click="toggleSidebar"><IconoAplicacion name="menu" /></button>
         <button class="icon-button mobile-menu-button" aria-label="Abrir menú" aria-haspopup="dialog" aria-controls="mobile-sidebar" @click="menu.showModal()"><IconoAplicacion name="menu" /></button>
-        <label class="dashboard-search"><IconoAplicacion name="search" /><span class="sr-only">{{ searchLabel }}</span><input :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)"></label>
+        <label v-if="showSearch" class="dashboard-search"><IconoAplicacion name="search" /><span class="sr-only">{{ searchLabel }}</span><input :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)"></label>
         <div class="topbar-actions">
           <button class="icon-button notifications-button" disabled aria-label="Notificaciones pendientes de implementación" title="Notificaciones pendientes de implementación"><IconoAplicacion name="bell" /></button>
           <BotonModoOscuro />

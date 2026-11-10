@@ -7,6 +7,8 @@ definePageMeta({middleware:['auth','inventory-read'],scrollToTop:(to,from)=>!(fr
 const route=useRoute()
 const supplyReturn=useState('supply-edit-return',()=>null)
 const {session}=useAuth()
+const locationManager=ref(null)
+const canManageLocation=computed(()=>session.value?.permisos.includes('inventario.ubicaciones.gestionar'))
 const {data,pending,error,refresh}=useInventoryRead(()=>`/api/inventario/ubicaciones/${encodeURIComponent(route.params.id)}`)
 const statusList=ref(null)
 const canEdit=computed(()=>session.value?.permisos.includes('inventario.insumos.editar'))
@@ -85,11 +87,11 @@ function clear(){search.value='';category.value='';availability.value='';sortKey
   <main class="inventory-main inventory-zone-main" :aria-busy="pending"><header class="inventory-page-heading">
    <div><div class="zone-title-row"><h1>{{ location?.name||'Detalle de ubicación' }}</h1>
     <button type="button" class="inventory-secondary-button zone-refresh" :disabled="pending" :aria-busy="pending" aria-label="Actualizar inventario de la ubicación" @click="updateLocation"><IconoAplicacion name="refresh" :class="{'is-refreshing':pending}" /></button>
-   </div><p>Inventario de {{ session.sucursal.nombre }} por zona de almacenamiento.</p></div>
+   <button v-if="canManageLocation&&location" type="button" class="inventory-secondary-button zone-refresh" aria-label="Editar datos de la ubicación" title="Editar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="edit" /></button></div><p v-if="location">Modalidad de almacenamiento: {{ {bruto:'En bruto',porcionado:'Porcionado',mixto:'Híbrida'}[location.modalidad_stock]||'Sin modalidad definida' }} · {{ location.total }} insumos en esta ubicación.</p><p v-else>Inventario de {{ session.sucursal.nombre }} por zona de almacenamiento.</p></div>
    <NuxtLink class="inventory-secondary-button" to="/inventario"><IconoAplicacion name="arrow" class="inventory-back-icon" />Volver al inventario</NuxtLink>
   </header>
    <div v-if="pending&&!data" class="inventory-white-grid"><div role="status" class="inventory-table-loading"><span class="inventory-loading-spinner" aria-hidden="true" />Cargando tabla de productos…</div></div><div v-else-if="error" role="alert" class="inventory-validation-banner">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></div>
-   <template v-if="location"><AvisoStockMinimo :key="location.id" :count="Number(location.sin_minimo||0)" interactive @filter="filterState('sin_minimo')" /><AvisoStockMinimo :count="Number(location.bajo||0)" state="bajo" interactive @filter="filterState('bajo')" /><p class="inventory-preview-note">Datos de PostgreSQL. Las cargas y descuentos en vista previa no modifican estos saldos.</p><section class="inventory-stat-grid zone-summary" aria-label="Resumen de stock de esta zona">
+   <template v-if="location"><AvisoStockMinimo :key="location.id" :count="Number(location.sin_minimo||0)" interactive @filter="filterState('sin_minimo')" /><AvisoStockMinimo :count="Number(location.bajo||0)" state="bajo" interactive @filter="filterState('bajo')" /><section class="inventory-stat-grid zone-summary" aria-label="Resumen de stock de esta zona">
     <button v-for="metric in metrics" :key="metric.state" type="button" class="inventory-stat-card" @click="statusList.open(metric.state,location.id)">
      <span :class="['inventory-stat-icon',metric.tone]"><IconoAplicacion :name="metric.icon" /></span>
      <div><h2>{{ metric.name }}</h2><strong>{{ metric.value }} <span class="inventory-items-label">ítems</span></strong></div>
@@ -114,6 +116,7 @@ function clear(){search.value='';category.value='';availability.value='';sortKey
     </section>
    </template>
   </main>
+  <GestionUbicacionesInventario v-if="canManageLocation" ref="locationManager" @changed="updateLocation" />
   <ListadoEstadoInventario ref="statusList" :locations="location ? [location] : []" />
   <dialog ref="expiryDialog" class="inventory-status-dialog inventory-status-report zone-expiry-dialog" aria-labelledby="zone-expiry-title">
    <header class="inventory-dialog-heading"><div><h2 id="zone-expiry-title">Productos a vencer en {{ location?.name }}</h2><p>Lotes con existencias que vencen en los próximos 14 días.</p></div><button type="button" class="inventory-status-close" aria-label="Cerrar vencimientos" @click="expiryDialog.close()">×</button></header>

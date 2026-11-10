@@ -165,8 +165,18 @@ Validación: compilación Nuxt y prueba de interfaz con API simulada, revisión,
 
 ### Fecha acotada, factura y buscador — 02/11/2026
 
-La fecha de recepción admite hoy y los siete días anteriores según el día de la sucursal; el backend rechaza fechas fuera de ese rango. El calendario incluye límites min/max y se solicita su apertura al pulsar el campo cuando el navegador soporta showPicker.
+La fecha de recepción admite hoy y los tres días anteriores según el día de la sucursal; el backend rechaza fechas fuera de ese rango. El calendario incluye límites min/max y se solicita su apertura al pulsar el campo cuando el navegador soporta showPicker.
 
 El número de factura sigue siendo opcional. Se permite un adjunto PDF, JPG, PNG o HEIC de hasta 3 MB, validando tamaño y firma de contenido en backend. La migración aditiva 009 añade factura_adjunto a recepciones; se guarda atómicamente con el ingreso y entra en la huella idempotente. PDF e imágenes compatibles se previsualizan; HEIC depende del soporte nativo del navegador, sin conversión externa. El borrador intenta conservar el adjunto localmente; si la cuota del navegador no alcanza muestra un aviso y no promete recuperación.
 
 El buscador de productos incluye primero Registrar nuevo insumo y abre el panel sin un botón adicional debajo de la tabla. La ficha del producto existente se conserva. Comprobaciones de interfaz con API simulada, compilación y nueve pruebas de recepción con rollback satisfactorias. Migración 009 aplicada primero en test y luego dev con equivalencia verificada; no se copiaron datos.
+
+La selección de insumos en recepción se ordena alfabéticamente en español y respeta la modalidad de la ubicación: bruto admite únicamente insumos en bruto; porcionado, únicamente porcionados; mixto admite todas las modalidades, incluidos híbridos. La confirmación valida nuevamente la ficha vigente del insumo y la ubicación en el servidor, también para borradores recuperados y productos nuevos. No convierte cantidades, presentaciones ni existencias.
+
+### Captura por fichas en teléfonos — 09/11/2026
+
+En anchos de hasta 600 px, o hasta 900 px con altura máxima de 500 px (teléfono horizontal), el ingreso sustituye la tabla de captura por `CapturaRecepcionMovil.vue`: buscar insumo por nombre/código, completar cantidad/costo/proveedor/vencimiento/estado y los campos adicionales en vertical, agregar al borrador y listar tarjetas con subtotal, Editar y Quitar. Se conserva la ficha de nuevo insumo dentro de la recepción, sin registrarla antes de la confirmación final. Quitar utiliza un diálogo nativo HTML y solo modifica el borrador, incluso para el último producto.
+
+Los datos comunes de recepción y proveedor siguen compartidos con la tabla. Ambos modos usan las mismas filas, precisión decimal, validación, política de stock mínimo, borrador con caducidad, revisión e idempotencia existentes. La revisión también utiliza tarjetas en teléfono. En los demás tamaños a partir de 601 px se mantiene la tabla y su desplazamiento contenido, sin reducir tipografía ni áreas táctiles.
+
+Verificado en navegador con sesión de prueba: agregar producto, editar cantidad, subtotal actualizado, revisión sin confirmar, cancelación y aceptación de Quitar, último producto eliminado y bloqueo por campos incompletos. Comprobados anchos 320, 390, 600, 768 y 1024 px, sin desbordamiento horizontal del documento y con tabla conservada en los tamaños amplios. No se enviaron recepciones ni se modificaron existencias durante la validación. La app Android integrada recibe esta adaptación desde el servidor web; no requiere nueva APK para este cambio.

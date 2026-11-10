@@ -26,18 +26,19 @@ export async function downloadReceiptPdf({title,metadata,records,signer},code){
  });
  downloadStatus(file,`FastRestaurant-${code.replace(/[^a-z0-9_-]/gi,'-')}.pdf`);
 }
-export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures}){
+export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures,sections=[]}){
  const W=pdfPageSize.width*2,H=pdfPageSize.height*2,left=48,tableWidth=W-left*2,pageBottom=H-100;
  const totalWidth=widths.reduce((sum,width)=>sum+width,0);
  widths=widths.map(width=>width*tableWidth/totalWidth);
  const images=[],pages=[];const logo=new Image();const logoUrl=URL.createObjectURL(new Blob([logoSvg],{type:'image/svg+xml'}));try{await new Promise((resolve,reject)=>{logo.onload=resolve;logo.onerror=reject;logo.src=logoUrl});let canvas,ctx,y,pageStart;
  function text(v,x,yy,size=19,bold=false,color='#172238'){ctx.fillStyle=color;ctx.font=`${bold?'bold ':''}${size}px Arial`;ctx.fillText(String(v??''),x,yy)}
  function wrap(v,w){ctx.font='18px Arial';const result=[];let line='';for(const word of String(v??'').split(/\s+/)){let chunk='';for(const char of word){if(ctx.measureText(chunk+char).width>w){if(line){result.push(line);line=''}result.push(chunk);chunk=''}chunk+=char}if(ctx.measureText(line+' '+chunk).width>w&&line){result.push(line);line=chunk}else line+=(line?' ':'')+chunk}if(line||!result.length)result.push(line);return result}
- function start(showTable=true){canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(logo,48,35,64,64);text('FastRestaurant',130,66,28,true);text('Restaurantes y Hoteles',130,92,18);text(title,48,145,30,true);y=177;for(const detail of details){for(const line of wrap(detail,tableWidth)){text(line,left,y,18);y+=24}y+=6}y+=8;pages.push(canvas);if(!showTable)return;const headings=columns.map((label,i)=>wrap(label,widths[i]-12));const height=Math.max(42,...headings.map(lines=>lines.length*24+16));
+ function start(showTable=true){canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(logo,48,35,64,64);text('FastRestaurant',130,66,28,true);text('Restaurantes y Hoteles',130,92,18);text(title,48,145,30,true);y=177;for(const detail of details){for(const line of wrap(detail,tableWidth)){text(line,left,y,18);y+=24}y+=6}y+=8;pages.push(canvas);if(!showTable)return;heading()}
+ function heading(){const headings=columns.map((label,i)=>wrap(label,widths[i]-12));const height=Math.max(42,...headings.map(lines=>lines.length*24+16));
  ctx.fillStyle='#ed142c';ctx.fillRect(left,y,tableWidth,height);
  let x=left;headings.forEach((lines,i)=>{lines.forEach((line,j)=>text(line,x+6,y+22+j*24,18,true,'#fff'));x+=widths[i]});y+=height;pageStart=y}
  start();
- for(const record of records){
+ function drawRecords(records){for(const record of records){
   const lines=record.map((value,i)=>wrap(value,widths[i]-12));
   const lineCount=Math.max(...lines.map(cell=>cell.length));
   if(y+Math.max(44,lineCount*24+18)>pageBottom&&y>pageStart)start();
@@ -53,6 +54,14 @@ export async function inventoryTablePdf({title,details,columns,records,widths,fo
    });
    y+=height;offset+=count;
   }
+ }}
+ drawRecords(records);
+ for(const section of sections){
+  columns=section.columns;
+  const sum=section.widths.reduce((a,b)=>a+b,0);widths=section.widths.map(w=>w*tableWidth/sum);
+  if(y+220>pageBottom)start(false);
+  y+=42;text(section.title,left,y,23,true);y+=24;
+  heading();drawRecords(section.records);
  }
  if(signatures?.length){
   const signingSpace=120;
