@@ -6,6 +6,10 @@ const date=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.i
 export function validateReceipt(body){
  if(!body||!Array.isArray(body.rows)||!body.rows.length||body.rows.length>30||!body.header||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.operation||''))fail('Indica entre 1 y 30 filas y una clave de operación válida.');
  const header={fecha:date(body.header.fecha),documento:text(body.header.documento,100),observaciones:text(body.header.observaciones,1000)};
+ if(body.header.hora!==undefined){
+  if(typeof body.header.hora!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.header.hora))fail('Hora de recepción inválida.');
+  header.hora=body.header.hora;
+ }
  if(body.header.adjunto){const a=body.header.adjunto;if(!a||!['application/pdf','image/jpeg','image/png','image/heic'].includes(a.tipo)||typeof a.datos!=='string'||a.datos.length>9786712||!/^[A-Za-z0-9+/]*={0,2}$/.test(a.datos))fail('Adjunto inválido o mayor a 7 MB.');const bytes=Buffer.from(a.datos,'base64');const valid=a.tipo==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':a.tipo==='image/png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):a.tipo==='image/jpeg'?bytes[0]===255&&bytes[1]===216:bytes.subarray(4,8).toString()==='ftyp'&&/heic|heix|hevc|hevx|mif1|msf1/.test(bytes.subarray(8,40).toString());if(!valid||!bytes.length||bytes.length>7340032)fail('El contenido del archivo no coincide con el formato permitido.');header.adjunto={nombre:text(a.nombre,180,true),tipo:a.tipo,datos:a.datos};}
  const seen=new Set();
  const rows=body.rows.map(r=>{

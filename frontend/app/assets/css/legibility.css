@@ -1,0 +1,55 @@
+/* Keep the compact phone layout and raise text sizes only in the wider web layout. */
+@media screen and (min-width: 601px) and (min-height: 501px),
+       screen and (min-width: 901px) and (hover: hover) and (pointer: fine) {
+  :root {
+    --readable-copy: 15px;
+    --readable-secondary: 14px;
+  }
+
+  :is(.dashboard-main, .inventory-main, .new-order-main, .tables-main, .management-main) {
+    font-size: var(--readable-copy);
+  }
+
+  .dashboard-sidebar .nav-item,
+  .dashboard-sidebar .nav-children :is(a, button),
+  .dashboard-search input,
+  .profile-copy strong,
+  .form-options,
+  .forgot-password {
+    font-size: var(--readable-copy);
+  }
+
+  .sidebar-brand small,
+  .profile-copy small,
+  .branch-status :is(strong, small) {
+    font-size: var(--readable-secondary);
+  }
+
+  :is(.dashboard-main, .inventory-main, .new-order-main, .tables-main, .management-main)
+    :is(.dashboard-welcome, .orders-heading, .inventory-page-heading, .inventory-storage-heading,
+        .new-order-heading, .tables-page-heading, .management-heading) p,
+  .product-card .product-card-copy > p,
+  .inventory-home .inventory-location-card header p,
+  .inventory-home .inventory-location-card h4,
+  .login-header > p {
+    font-size: var(--readable-copy);
+  }
+
+  :is(.dashboard-main, .inventory-main, .new-order-main, .tables-main, .management-main)
+    :is(.filter-controls, .flow-field, .management-form-grid) :is(label, input, select, textarea),
+  :is(.dashboard-main, .inventory-main, .new-order-main, .tables-main, .management-main)
+    :is(.flow-field, .inventory-primary-button, .inventory-secondary-button, .inventory-blue-button):not(.inventory-entry-grid *),
+  .management-table :is(th, td),
+  .orders-table :is(th, td),
+  .inventory-history-table :is(th, td),
+  .inventory-history-pagination,
+  .inventory-status-report .inventory-status-description,
+  .tables-section-help {
+    font-size: var(--readable-secondary);
+  }
+
+  .dashboard-main .stat-card :is(h2, p),
+  .inventory-home .inventory-location-totals > button span {
+    font-size: var(--readable-secondary);
+  }
+}

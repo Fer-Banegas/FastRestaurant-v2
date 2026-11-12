@@ -72,3 +72,26 @@ test('excluye lotes bloqueados y vencidos de la disponibilidad',()=>fixture(asyn
  assert.equal((await outgoingCatalog(s,input.source,c)).lots.length,0);
  await assert.rejects(registerOutgoing(s,input,c),e=>e.status===409);
 }));
+
+
+test('historial clasifica salidas, traslados y bajas sin duplicar ni exponer otra sucursal',()=>fixture(async(c,s,input,catalog)=>{
+ const {inventoryActivityHistory,inventoryActivityDetail}=await import('../src/repositories/inventory-activity.repository.js');
+ const {listInventoryLocations}=await import('../src/repositories/inventory-locations.repository.js');
+ const outgoing=await registerOutgoing(s,input,c);
+ const stock=(await c.query('select version::text from existencias where id=$1',[catalog.lots[0].id])).rows[0];
+ const operation=randomUUID(),movement=randomUUID(),version=String(BigInt(stock.version)+1n);
+ await c.query(`insert into movimientos_inventario(id,empresa_id,sucursal_id,existencia_id,tipo,cantidad_delta,version_saldo,usuario_id,motivo,clave_operacion,indice_operacion,hash_solicitud) values($1,$2,$3,$4,'consumo_manual',-1,$5,$6,'Baja QA reversible',$7,1,$8)`,[movement,s.empresa_id,s.sucursal_id,catalog.lots[0].id,version,s.usuario_id,operation,'a'.repeat(64)]);
+ await c.query('update existencias set cantidad=cantidad-1,version=$1 where id=$2',[version,catalog.lots[0].id]);
+ const source=(await listInventoryLocations(s,c)).locations.find(l=>l.id===input.source);
+ const transfer=await manageInventoryLocation(s,{action:'deactivate',operation:randomUUID(),source:input.source,destination:input.destination,snapshot:source.snapshot,reason:'Traslado QA reversible',confirmReceived:true},c);
+ const {records}=await inventoryActivityHistory(s,c);
+ assert.equal(records.find(r=>r.id===outgoing.document.id).category,'transferidos');
+ assert.equal(records.find(r=>r.id===transfer.transfer).kind,'traslado');
+ assert.equal(records.find(r=>r.id===movement).category,'bajas');
+ assert.equal(records.filter(r=>r.id===outgoing.document.id).length,1);
+ const detail=await inventoryActivityDetail(s,'salida',outgoing.document.id,c);assert.equal(detail.rows[0].cantidad,'15.000000');assert.equal(detail.record.total,'1500.00');
+ assert.equal((await inventoryActivityDetail(s,'baja',movement,c)).rows[0].cantidad,'1.000000');
+ assert.equal((await inventoryActivityDetail(s,'traslado',transfer.transfer,c)).rows[0].cantidad,'14.000000');
+ const outside={...s,sucursal_id:randomUUID()};assert.deepEqual((await inventoryActivityHistory(outside,c)).records,[]);assert.equal(await inventoryActivityDetail(outside,'salida',outgoing.document.id,c),null);
+ assert.deepEqual((await inventoryActivityHistory({...s,empresa_id:randomUUID()},c)).records,[]);
+}));

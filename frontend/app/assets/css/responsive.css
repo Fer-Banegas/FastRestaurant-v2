@@ -1,6 +1,6 @@
 /* Composición fluida compartida: tabletas en ambas orientaciones, sin zoom de página. */
 .dashboard-workspace{container:sistema/inline-size;min-width:0}.dashboard-shell{--shell-sidebar-width:clamp(184px,17vw,236px)}
-@media(min-width:781px){.dashboard-shell:not(.sidebar-hidden){grid-template-columns:var(--shell-sidebar-width) minmax(0,1fr)}.dashboard-shell>.dashboard-sidebar{width:var(--shell-sidebar-width)}.sidebar-brand .brand-name{font-size:clamp(14px,1.2vw,17px)}.dashboard-shell.sidebar-hidden{grid-template-columns:0px minmax(0,1fr)}}
+@media(min-width:781px){.dashboard-shell:not(.sidebar-hidden){grid-template-columns:var(--shell-sidebar-width) minmax(0,1fr)}.dashboard-shell>.dashboard-sidebar{width:var(--shell-sidebar-width)}.sidebar-brand .brand-name{font-size:clamp(15px,1.2vw,18px)}.dashboard-shell.sidebar-hidden{grid-template-columns:0px minmax(0,1fr)}}
 :is(.dashboard-main,.new-order-main,.tables-main,.inventory-main,.management-main){min-width:0;width:100%;padding:clamp(14px,1.7vw,26px)}
 :is(.inventory-page-heading,.management-heading,.new-order-heading,.tables-heading,.dashboard-welcome){flex-wrap:wrap;gap:12px;align-items:flex-start}
 :is(.inventory-page-heading,.management-heading,.new-order-heading,.tables-heading)>div:first-child{min-width:0;flex:1 1 240px}
@@ -65,8 +65,8 @@ dialog{box-sizing:border-box;max-width:calc(100vw - 20px);max-height:calc(100dvh
 @media(min-width:768px) and (max-width:1000px){
  .login-shell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);max-width:none;min-height:0;margin:18px;overflow:hidden;border-radius:18px}
  .presentation{display:block;padding:28px 22px 180px}.presentation-copy{margin-top:30px}.presentation-copy h1{font-size:26px}.presentation-copy>p{font-size:17px}
- .presentation .brand-name{font-size:23px}.presentation .brand-mark{width:46px;height:48px}.presentation .brand-subtitle{font-size:13px}.features{gap:8px;margin-top:24px}.features li{font-size:11px}.feature-icon{width:42px;height:42px}.feature-icon svg{width:26px;height:26px}
- .form-section{padding:16px}.login-card{padding:36px 20px 24px}.login-header .brand-name{font-size:22px}.login-header .brand-mark{width:45px;height:47px}.login-header .brand-subtitle{font-size:13px}.login-header h2{font-size:25px}.login-header>p{font-size:16px}.form-options{flex-wrap:wrap;gap:12px;font-size:13px}
+ .presentation .brand-name{font-size:24px}.presentation .brand-mark{width:46px;height:48px}.presentation .brand-subtitle{font-size:13px}.features{gap:8px;margin-top:24px}.features li{font-size:11px}.feature-icon{width:42px;height:42px}.feature-icon svg{width:26px;height:26px}
+ .form-section{padding:16px}.login-card{padding:36px 20px 24px}.login-header .brand-name{font-size:23px}.login-header .brand-mark{width:45px;height:47px}.login-header .brand-subtitle{font-size:13px}.login-header h2{font-size:25px}.login-header>p{font-size:16px}.form-options{flex-wrap:wrap;gap:12px;font-size:13px}
 }
 @media(max-width:649px){:is(.inventory-heading-actions,.management-controls,.tables-heading-actions){width:100%;flex-wrap:wrap}dialog{max-width:calc(100vw - 12px)}.inventory-entry-modal{width:calc(100vw - 12px)}.inventory-entry-modal .inventory-pack-grid>label:nth-child(-n+2){display:flex}.inventory-entry-modal .inventory-pack-grid textarea{min-height:100px}}
 @media(prefers-reduced-motion:reduce){.dashboard-shell,.dashboard-sidebar{transition:none}}
@@ -74,11 +74,11 @@ dialog{box-sizing:border-box;max-width:calc(100vw - 20px);max-height:calc(100dvh
 @media(min-width:768px) and (max-height:850px){
  .login-shell{display:grid;grid-template-columns:56% 44%;max-width:1500px;min-height:calc(100svh - 24px);margin:12px auto;overflow:hidden;border-radius:20px}
  .presentation{display:block;padding:clamp(22px,3vw,40px) clamp(22px,3vw,44px) 140px}
- .presentation .brand{gap:12px}.presentation .brand-mark{width:52px;height:54px}.presentation .brand-mark svg{width:40px;height:40px}.presentation .brand-name{font-size:clamp(23px,2.5vw,32px)}.presentation .brand-subtitle{font-size:clamp(13px,1.4vw,18px)}
+ .presentation .brand{gap:12px}.presentation .brand-mark{width:52px;height:54px}.presentation .brand-mark svg{width:40px;height:40px}.presentation .brand-name{font-size:clamp(24px,2.5vw,33px)}.presentation .brand-subtitle{font-size:clamp(13px,1.4vw,18px)}
  .presentation-copy{margin-top:clamp(24px,5vh,44px)}.red-rule{margin-bottom:22px}.presentation-copy h1{font-size:clamp(24px,2.6vw,36px);margin-bottom:16px}.presentation-copy>p{font-size:clamp(15px,1.65vw,21px)}
  .features{margin-top:24px;gap:10px}.features li{font-size:clamp(10px,1.1vw,14px)}.feature-icon{width:44px;height:44px;margin-bottom:8px}.feature-icon svg{width:28px;height:28px}
  .form-section{padding:48px 18px 18px;align-items:center}.login-card{padding:24px 22px}
- .login-header{margin-bottom:22px}.login-header .brand{gap:10px;margin-bottom:22px}.login-header .brand-mark{width:44px;height:46px}.login-header .brand-mark svg{width:34px;height:34px}.login-header .brand-name{font-size:clamp(20px,2.1vw,27px)}.login-header .brand-subtitle{font-size:12px}.login-header h2{font-size:clamp(23px,2.3vw,30px)}.login-header>p{font-size:15px}
+ .login-header{margin-bottom:22px}.login-header .brand{gap:10px;margin-bottom:22px}.login-header .brand-mark{width:44px;height:46px}.login-header .brand-mark svg{width:34px;height:34px}.login-header .brand-name{font-size:clamp(21px,2.1vw,28px)}.login-header .brand-subtitle{font-size:12px}.login-header h2{font-size:clamp(23px,2.3vw,30px)}.login-header>p{font-size:15px}
  .form-field{margin-bottom:18px}.form-field>label{font-size:14px}.input-wrap{min-height:44px;padding:0 12px;gap:8px}.input-wrap input{padding:12px 0;font-size:14px}.password-toggle{min-width:32px}.form-options{margin:0 0 20px;gap:10px;flex-wrap:wrap;font-size:12px}.forgot-password{font-size:11px}.submit-button{min-height:46px;padding:12px;font-size:16px}
 }
 @media(min-width:768px) and (max-width:1548px) and (max-height:850px){.login-shell{margin:12px}}

@@ -2,6 +2,7 @@ package com.example.mobile
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -11,6 +12,8 @@ import android.provider.MediaStore
 import android.view.View
 import android.webkit.*
 import android.widget.*
+import androidx.core.content.FileProvider
+import java.io.File
 import org.json.JSONObject
 import android.util.Base64
 
@@ -183,7 +186,13 @@ class InventarioActivity : Activity() {
     }
     @Deprecated("Back compatible con Android anterior")
     override fun onBackPressed() { retroceder() }
-    private fun retroceder() { if (web.canGoBack()) web.goBack() else confirmarSalida() }
+    private fun retroceder() {
+        web.evaluateJavascript("Boolean(document.querySelector('.entry-registered-dialog[open]'))") { confirmacionAbierta ->
+            if (confirmacionAbierta != "true" && !isFinishing && !isDestroyed) {
+                if (web.canGoBack()) web.goBack() else confirmarSalida()
+            }
+        }
+    }
     private fun descargar(url: String, nombre: String) {
         if (!(url.startsWith("blob:$origen/") || mismoOrigen(url))) return
         permiteDescarga = true
@@ -214,6 +223,38 @@ class InventarioActivity : Activity() {
             } catch (_: Exception) { falloDescarga() }
         }
         @JavascriptInterface fun falloDescarga() { permiteDescarga = false; mostrarError("No se pudo preparar la descarga. Vuelve a intentarlo desde el reporte.") }
+        private fun avisarErrorAlCompartir(mensaje: String) {
+            runOnUiThread { Toast.makeText(this@InventarioActivity, mensaje, Toast.LENGTH_LONG).show() }
+        }
+        @JavascriptInterface fun compartirPdf(nombre: String, datos: String) {
+            if (!nombre.matches(Regex("^FastRestaurant-[a-zA-Z0-9_-]{1,120}\\.pdf$")) ||
+                datos.length > 32000000) {
+                avisarErrorAlCompartir("El comprobante no se pudo compartir o es demasiado grande.")
+                return
+            }
+            runOnUiThread {
+                if (!cargado || !pantallaPermitida(web.url ?: "")) return@runOnUiThread
+                try {
+                    val bytes = Base64.decode(datos, Base64.DEFAULT)
+                    require(bytes.size >= 5 && bytes.copyOfRange(0, 5).contentEquals("%PDF-".toByteArray()))
+                    val carpeta = File(cacheDir, "comprobantes")
+                    carpeta.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }
+                        ?.forEach { it.delete() }
+                    check(carpeta.isDirectory || carpeta.mkdirs())
+                    val archivo = File(carpeta, nombre).apply { writeBytes(bytes) }
+                    val uri = FileProvider.getUriForFile(this@InventarioActivity, "$packageName.comprobantes", archivo)
+                    val compartir = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri(nombre, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(compartir, "Compartir comprobante"))
+                } catch (_: Exception) {
+                    avisarErrorAlCompartir("No se pudo compartir el comprobante. Vuelve a intentarlo.")
+                }
+            }
+        }
         @JavascriptInterface fun imprimir(html: String) {
             if (html.length > 4000000) return
             runOnUiThread {

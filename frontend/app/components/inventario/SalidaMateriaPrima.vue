@@ -19,7 +19,8 @@ let request=0
 const number=v=>new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(v))
 const products=computed(()=>{
  const groups=new Map()
- for(const lot of catalog.value?.lots||[]){let row=groups.get(lot.insumo_id);if(!row){row={id:lot.insumo_id,name:lot.nombre,code:lot.codigo,unit:lot.unidad,count:lot.unidad_dimension==='conteo',available:0n,unknownCost:false};groups.set(row.id,row)}row.available+=units(lot.disponible);row.unknownCost||=lot.costo_unitario===null}
+ const minimums=new Map((catalog.value?.minimums||[]).map(item=>[item.insumo_id,item.minimo]))
+ for(const lot of catalog.value?.lots||[]){let row=groups.get(lot.insumo_id);if(!row){row={id:lot.insumo_id,name:lot.nombre,code:lot.codigo,unit:lot.unidad,count:lot.unidad_dimension==='conteo',available:0n,minimum:minimums.get(lot.insumo_id)??null,unknownCost:false};groups.set(row.id,row)}row.available+=units(lot.disponible);row.unknownCost||=lot.costo_unitario===null}
  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'es',{sensitivity:'base'}))
 })
 const visibleProducts=computed(()=>products.value.filter(p=>(p.name+' '+p.code).toLocaleLowerCase().includes(search.value.toLocaleLowerCase())))
@@ -47,6 +48,14 @@ function quantityError(product){
  return ''
 }
 const quantityAlerts=computed(()=>products.value.map(product=>({id:product.id,name:product.name,message:quantityError(product)})).filter(item=>item.message))
+const minimumAlerts=computed(()=>products.value.flatMap(product=>{
+ const value=quantities[product.id]
+ if(!selected[product.id]||!value||product.minimum===null||quantityError(product))return []
+ const remaining=product.available-units(value)
+ const minimum=units(product.minimum)
+ if(remaining>minimum)return []
+ return [{id:product.id,name:product.name,remaining:number(Number(remaining)/1000000),unit:product.unit,atMinimum:remaining===minimum}]
+}))
 const detailQuantityTotals=computed(()=>outgoingQuantityTotals(displayDetail.value?.rows||[]))
 const estimated=computed(()=>{
  let total=0n
@@ -111,7 +120,6 @@ defineExpose({open})
     <form @submit.prevent="continueReview">
      <fieldset :disabled="saving||loading||!canRegister" class="outgoing-fields">
       <label class="outgoing-destination">Destino previsto<select v-model="destination" required><option value="">Seleccionar ubicación…</option><option v-for="place in catalog.destinations" :key="place.id" :value="place.id">{{ place.nombre }} · {{ place.modalidad_stock==='mixto'?'Mixto':'Porcionado' }}</option></select></label>
-      <label class="outgoing-reason">Motivo de la salida<textarea v-model="reason" required maxlength="500" rows="1" /></label>
   <Transition name="outgoing-reveal">
    <div v-if="destination" class="outgoing-flow-reveal"><div class="outgoing-flow-clip">
   <figure class="outgoing-flow" aria-label="Origen y destino previsto de la salida">
@@ -125,9 +133,16 @@ defineExpose({open})
   </figure>
    </div></div>
   </Transition>
+      <label v-if="destination" class="outgoing-reason">Motivo de la salida<textarea v-model="reason" required maxlength="500" rows="5" /></label>
       <label class="outgoing-search-field">Buscar insumo<input v-model="search" type="search" placeholder="Nombre o código" /></label>
       <div v-if="quantityAlerts.length" class="outgoing-quantity-alert" role="alert"><strong>Corrige las cantidades para continuar.</strong><ul><li v-for="alert in quantityAlerts" :key="alert.id">{{ alert.name }}: {{ alert.message }}</li></ul></div>
-      <div class="outgoing-table"><table><thead><tr><th>Seleccionar</th><th>Insumo</th><th>Disponible</th><th>Cantidad a retirar</th></tr></thead><tbody><tr v-for="p in pageProducts" :key="p.id"><td><input v-model="selected[p.id]" type="checkbox" :disabled="p.unknownCost" :aria-label="`Seleccionar ${p.name}`" /></td><td><strong>{{ p.name }}</strong><small>{{ p.code }}<span v-if="p.unknownCost"> · Requiere revisión de costo</span></small></td><td>{{ number(Number(p.available)/1000000) }} {{ p.unit }}</td><td><div class="outgoing-quantity"><input v-model="quantities[p.id]" :aria-invalid="quantityError(p)?'true':undefined" :aria-describedby="quantityError(p)?'outgoing-quantity-error-'+p.id:undefined" :disabled="!selected[p.id]" type="text" inputmode="decimal" maxlength="16" :aria-label="`Cantidad de ${p.name}`" placeholder="0" /><span>{{ p.unit }}</span></div><small v-if="quantityError(p)" :id="'outgoing-quantity-error-'+p.id" class="outgoing-field-error">{{ quantityError(p) }}</small></td></tr><tr v-if="!visibleProducts.length"><td colspan="4">No hay insumos disponibles para esta salida.</td></tr></tbody></table></div>
+      <div class="outgoing-table"><table><thead><tr><th>Seleccionar</th><th>Insumo</th><th>Stock mínimo</th><th>Stock disponible</th><th>Cantidad a retirar</th></tr></thead><tbody><tr v-for="p in pageProducts" :key="p.id"><td><input v-model="selected[p.id]" type="checkbox" :disabled="p.unknownCost" :aria-label="`Seleccionar ${p.name}`" /></td><td><strong>{{ p.name }}</strong><small>{{ p.code }}<span v-if="p.unknownCost"> · Requiere revisión de costo</span></small></td><td>{{ p.minimum===null ? 'Sin mínimo' : `${number(p.minimum)} ${p.unit}` }}</td><td>{{ number(Number(p.available)/1000000) }} {{ p.unit }}</td><td><div class="outgoing-quantity"><input v-model="quantities[p.id]" :aria-invalid="quantityError(p)?'true':undefined" :aria-describedby="quantityError(p)?'outgoing-quantity-error-'+p.id:undefined" :disabled="!selected[p.id]" type="text" inputmode="decimal" maxlength="16" :aria-label="`Cantidad de ${p.name}`" placeholder="0" /><span>{{ p.unit }}</span></div><small v-if="quantityError(p)" :id="'outgoing-quantity-error-'+p.id" class="outgoing-field-error">{{ quantityError(p) }}</small></td></tr><tr v-if="!visibleProducts.length"><td colspan="5">No hay insumos disponibles para esta salida.</td></tr></tbody></table></div>
+      <div v-if="minimumAlerts.length" class="outgoing-minimum-alert" role="status">
+       <strong>Stock proyectado después de la transferencia</strong>
+       <ul><li v-for="alert in minimumAlerts" :key="alert.id">
+        {{ alert.name }}: el stock quedará {{ alert.atMinimum ? 'en el mínimo' : 'por debajo del mínimo' }} ({{ alert.remaining }} {{ alert.unit }} disponibles).
+       </li></ul>
+      </div>
       <PaginacionSistema v-if="productPages>1" v-model="productPage" :pages="productPages" :busy="saving||loading" label="Páginas de insumos" class="outgoing-pagination">{{ visibleProducts.length }} insumos · 10 por página</PaginacionSistema>
       <p class="outgoing-search">Se seleccionan lotes por vencimiento más próximo sin usar cantidades reservadas, bloqueadas ni vencidas.</p>
       <div class="outgoing-table outgoing-summary"><table aria-label="Resumen de la salida"><thead><tr><th>Insumos seleccionados</th><th>Costo estimado de salida</th></tr></thead><tbody><tr><td>{{ rows.length }}</td><td><strong>{{ outgoingMoney(estimated) }}</strong></td></tr></tbody></table></div>
@@ -177,7 +192,7 @@ defineExpose({open})
 :global(html[data-theme="dark"] .outgoing-field-error){color:#ff9aa8}
 .outgoing-flow-reveal{grid-column:1/-1;display:grid;grid-template-rows:1fr;opacity:1;transform:translateY(0)}.outgoing-flow-clip{min-height:0;overflow:hidden}.outgoing-flow-clip>.outgoing-flow{margin:0}.outgoing-reveal-enter-active{transition:grid-template-rows 280ms cubic-bezier(.2,.7,.2,1),opacity 240ms ease,transform 280ms cubic-bezier(.2,.7,.2,1)}.outgoing-reveal-leave-active{transition:grid-template-rows 180ms ease,opacity 150ms ease,transform 180ms ease}.outgoing-reveal-enter-from,.outgoing-reveal-leave-to{grid-template-rows:0fr;opacity:0;transform:translateY(-8px)}
 @media(prefers-reduced-motion:reduce){.outgoing-reveal-enter-active,.outgoing-reveal-leave-active{transition:none}.outgoing-reveal-enter-from,.outgoing-reveal-leave-to{transform:none}}.outgoing-flow .outgoing-notice{margin-top:12px;padding:0;border:0;line-height:1.5;font-size:13px}.outgoing-pagination,.outgoing-summary{grid-column:1/-1}.outgoing-summary table{min-width:0!important}.outgoing-summary td:last-child{text-align:right}.outgoing-confirm-dialog{box-sizing:border-box;width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:24px;border:1px solid var(--border-color);border-radius:14px;background:var(--bg-card);color:var(--text-primary)}.outgoing-confirm-dialog::backdrop{background:#101827aa}.outgoing-confirm-dialog h2{font-size:22px;margin:0 0 16px}.outgoing-confirm-dialog p{line-height:1.6}.outgoing-confirm-dialog button{min-height:42px}.outgoing-confirm-dialog .outgoing-buttons{justify-content:center;gap:24px;margin-top:24px}
-.outgoing-destination{width:min(100%,260px)}.outgoing-reason{width:min(100%,340px)}.outgoing-fields .outgoing-destination select,.outgoing-fields .outgoing-reason textarea{height:44px;min-height:44px;line-height:24px;padding-block:9px}.outgoing-fields .outgoing-destination select{appearance:auto}.outgoing-fields .outgoing-reason textarea{resize:vertical}.outgoing-search-field{grid-column:1;width:100%}
+.outgoing-destination{width:min(100%,260px)}.outgoing-reason{grid-column:1/-1;width:min(100%,326px)}.outgoing-fields .outgoing-destination select{height:44px;min-height:44px;line-height:24px;padding-block:9px}.outgoing-fields .outgoing-destination select{appearance:auto}.outgoing-fields .outgoing-reason textarea{box-sizing:border-box;height:132px;min-height:132px;resize:vertical}.outgoing-minimum-alert{grid-column:1/-1;padding:12px;border-inline-start:4px solid #c88721;border-radius:8px;background:#c887211c}.outgoing-minimum-alert ul{margin:6px 0 0;padding-inline-start:20px}.outgoing-search-field{grid-column:1;width:100%}
 .outgoing-flow{margin:18px 0;padding:16px 18px;border:1px solid var(--border-color,#d8e1ef);border-radius:12px}.outgoing-flow-route{display:flex;align-items:center;gap:24px;max-width:760px}.outgoing-flow-place{display:flex;align-items:center;gap:12px;flex:1;min-width:0}.outgoing-flow-place>div{display:flex;flex-direction:column;gap:5px;min-width:0}.outgoing-flow-place strong{overflow-wrap:anywhere}.outgoing-flow-place small{font-size:12px;opacity:.8}.outgoing-flow-icon{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:10px;background:var(--bg-input,#f5f6fa);color:#ed142c}.outgoing-flow-icon :deep(svg){width:29px;height:29px}.outgoing-flow-arrow{width:60px!important;height:24px!important;flex:none;color:#ed142c}.outgoing-flow figcaption{font-size:13px;margin-top:14px;line-height:1.5}
 :global(html[data-theme="dark"] .outgoing-dialog){--outgoing-cell:#303646;--bg-card:#22222d;--bg-input:#252936;--text-primary:#e6edf8;--border-color:#35445a}
 @media(max-width:650px){.outgoing-dialog{padding:16px}.outgoing-fields{grid-template-columns:1fr}.outgoing-heading{flex-wrap:wrap}.outgoing-heading-actions{width:100%;justify-content:flex-start}.outgoing-user{gap:8px 16px}.outgoing-user>div{flex-wrap:wrap}.outgoing-table table{min-width:500px}.outgoing-heading h2{font-size:22px}.outgoing-destination,.outgoing-reason{width:100%}.outgoing-flow{padding:14px}.outgoing-flow-route{gap:10px}.outgoing-flow-place{gap:8px}.outgoing-flow-icon{width:34px;height:38px}.outgoing-flow-arrow{width:30px!important}.outgoing-flow-place small{font-size:11px}}

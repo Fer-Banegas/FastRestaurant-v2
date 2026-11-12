@@ -1,0 +1,1 @@
+ALTER TABLE recepciones ADD COLUMN hora_recepcion TIME(0) WITHOUT TIME ZONE;

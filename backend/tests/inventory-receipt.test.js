@@ -16,7 +16,7 @@ test('Validación: empaques fraccionados, caducidad, contenidos y cantidades inv
 test('La transacción propia revierte altas si una fila posterior apunta fuera del ámbito',()=>fixture(async(c,s,body)=>{const before=(await c.query('select count(*)::int n from insumos')).rows[0].n;body.rows.push({...body.rows[0],codigo:'QA-'+randomUUID().slice(0,8),ubicacion:randomUUID()});await assert.rejects(receiveInventory(s,validateReceipt(body)),e=>e.status===400);assert.equal((await c.query('select count(*)::int n from insumos')).rows[0].n,before)}));
 
 test('Reabastece un producto existente sin duplicar ficha ni cambiar su unidad; nuevo lote y saldo agregado',()=>fixture(async(c,s,body)=>{
- await receiveInventory(s,validateReceipt({...body,operation:randomUUID()}),c);await c.query('SET CONSTRAINTS ALL DEFERRED');
+ const firstReceipt=await receiveInventory(s,validateReceipt({...body,operation:randomUUID()}),c);await c.query('SET CONSTRAINTS ALL DEFERRED');
  const original=(await c.query(`select i.id,i.codigo,i.unidad_base_id,i.presentacion_tipo,sum(e.cantidad)::text as saldo from insumos i join existencias e on e.insumo_id=i.id and e.empresa_id=i.empresa_id where i.empresa_id=$1 and e.sucursal_id=$2 and e.ubicacion_id=$3 and i.codigo=$4 group by i.id order by i.codigo limit 1`,[s.empresa_id,s.sucursal_id,body.rows[0].ubicacion,body.rows[0].codigo.toUpperCase()])).rows[0];
  const before=(await c.query('select count(*)::int n from insumos')).rows[0].n;
  body.rows[0]={...body.rows[0],productId:original.id,nombre:'No debe sobrescribir',codigo:'NO-SOBRESCRIBIR',cantidad:'3',costo:'10',lote:'REAB-'+randomUUID()};
@@ -24,6 +24,11 @@ test('Reabastece un producto existente sin duplicar ficha ni cambiar su unidad; 
  assert.equal((await c.query('select count(*)::int n from insumos')).rows[0].n,before);
  const after=(await c.query('select codigo,unidad_base_id,presentacion_tipo from insumos where id=$1',[original.id])).rows[0];assert.equal(after.codigo,original.codigo);assert.equal(after.unidad_base_id,original.unidad_base_id);assert.equal(after.presentacion_tipo,original.presentacion_tipo);
  const delta=(await c.query('select (sum(cantidad)-$1::numeric)::text n from existencias where insumo_id=$2 and ubicacion_id=$3 and sucursal_id=$4',[original.saldo,original.id,body.rows[0].ubicacion,s.sucursal_id])).rows[0].n;assert.equal(Number(delta),3);assert.equal(result.productos,1);
+ const {inventoryReceiptDetail}=await import('../src/repositories/inventory.repository.js');
+ const first=(await inventoryReceiptDetail(s,firstReceipt.id,c)).rows[0];
+ const second=(await inventoryReceiptDetail(s,result.id,c)).rows[0];
+ assert.deepEqual([first.stock_anterior,first.stock_nuevo],['0','2.000000']);
+ assert.deepEqual([second.stock_anterior,second.stock_nuevo],['2.000000','5.000000']);
 }));
 
 test('Precio por libra se convierte a costo base KG sin cambiar cantidades históricas',()=>fixture(async(c,s,body)=>{
@@ -68,4 +73,16 @@ test('Recepción rechaza mínimos enviados por clientes anteriores o peticiones 
   assert.throws(()=>validateReceipt({...body,rows:[{...body.rows[0],minimo}]}),e=>e.status===400);
   await assert.rejects(receiveInventory(s,{...validateReceipt(body),rows:[{...validateReceipt(body).rows[0],minimo}]},c),e=>e.status===400);
  }
+}));
+
+test('La hora de recepción se valida y se guarda separada de la hora de registro',()=>fixture(async(c,s,body)=>{
+ body.header.hora='24:00';
+ assert.throws(()=>validateReceipt(body),/Hora de recepción inválida/);
+ body.header.hora='07:35';
+ const result=await receiveInventory(s,validateReceipt(body),c);
+ const {rows:[receipt]}=await c.query(
+  'SELECT hora_recepcion::text AS hora, recibido_en FROM recepciones WHERE id=$1',[result.id]
+ );
+ assert.equal(receipt.hora,'07:35:00');
+ assert.deepEqual(receipt.recibido_en,result.recibido_en);
 }));

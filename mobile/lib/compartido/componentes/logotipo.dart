@@ -18,38 +18,26 @@ class Logotipo extends StatelessWidget {
           child: const Icon(Icons.restaurant, color: Colors.white, size: 30),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text.rich(
+        Text.rich(
+          TextSpan(
+            children: [
               TextSpan(
-                children: [
-                  TextSpan(
-                    text: 'Fast',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                  const TextSpan(
-                    text: 'Restaurant',
-                    style: TextStyle(color: Color(0xfff07883)),
-                  ),
-                ],
+                text: 'Fast',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
               ),
-              style: const TextStyle(
-                fontSize: 27,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1,
+              const TextSpan(
+                text: 'Restaurant',
+                style: TextStyle(color: Color(0xfff07883)),
               ),
-            ),
-            Text(
-              'Restaurantes y Hoteles',
-              style: TextStyle(
-                fontSize: 13,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+            ],
+          ),
+          style: const TextStyle(
+            fontSize: 29,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1,
+          ),
         ),
       ],
     ),

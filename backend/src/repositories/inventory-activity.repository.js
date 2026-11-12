@@ -31,7 +31,7 @@ export const inventoryActivityHistory=(s,connection)=>read(s,async(c,scope)=>{
  AND NOT EXISTS(SELECT 1 FROM salidas_materia_prima_detalle sd WHERE (sd.empresa_id,sd.sucursal_id,sd.movimiento_id)=(m.empresa_id,m.sucursal_id,m.id))`,scope)).rows;
  return {records:[...outgoing,...transfers,...losses].sort((a,b)=>new Date(b.fecha)-new Date(a.fecha)||a.id.localeCompare(b.id))};
 },connection);
-export const inventoryActivityDetail=(s,kind,id)=>read(s,async(c,scope)=>{
+export const inventoryActivityDetail=(s,kind,id,connection)=>read(s,async(c,scope)=>{
  const history=await inventoryActivityHistory(s,c);const record=history.records.find(r=>r.id===id&&r.kind===kind);if(!record)return null;
  const params=[...scope,id];let rows;
  if(kind==='salida')rows=(await c.query(`SELECT nombre_insumo nombre,lote,cantidad::text,unidad,costo_unitario::text,round(cantidad*costo_unitario,2)::text subtotal FROM salidas_materia_prima_detalle WHERE empresa_id=$1 AND sucursal_id=$2 AND salida_id=$3 ORDER BY nombre_insumo,lote,id`,params)).rows;
@@ -47,4 +47,4 @@ export const inventoryActivityDetail=(s,kind,id)=>read(s,async(c,scope)=>{
  LEFT JOIN lotes_insumos l ON (l.empresa_id,l.insumo_id,l.id)=(e.empresa_id,e.insumo_id,e.lote_id)
  WHERE d.empresa_id=$1 AND d.traslado_id=$3 ORDER BY i.nombre,l.codigo,d.id`,params)).rows;
  return {record,rows};
-});
+},connection);

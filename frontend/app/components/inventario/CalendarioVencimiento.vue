@@ -1,0 +1,272 @@
+<script setup>
+const props = defineProps({
+  min: { type: String, required: true },
+  max: { type: String, default: '' },
+  label: { type: String, default: 'Vencimiento' },
+  required: Boolean,
+})
+const emit = defineEmits(['opening'])
+const fecha = defineModel({ type: String, default: '' })
+const hora = defineModel('hora', { type: String })
+const incluyeHora = computed(() => hora.value !== undefined)
+const fechaPendiente = ref('')
+const horas = ref('')
+const minutos = ref('')
+const periodo = ref('AM')
+const dosDigitos = valor => String(valor).padStart(2, '0')
+const horasValidas = computed(() => /^(?:[01]?\d|2[0-3])$/.test(horas.value))
+const minutosValidos = computed(() => /^[0-5]?\d$/.test(minutos.value))
+const horaValida = computed(() => horasValidas.value && minutosValidos.value)
+
+function normalizarHoras() {
+  if (!horasValidas.value) return
+  const valor = Number(horas.value)
+  if (valor === 0) periodo.value = 'AM'
+  else if (valor > 12) periodo.value = 'PM'
+  horas.value = dosDigitos(valor % 12 || 12)
+}
+
+function normalizarMinutos() {
+  if (minutosValidos.value) minutos.value = dosDigitos(minutos.value)
+}
+
+const valorVisible = computed(() => {
+  if (!fecha.value) return incluyeHora.value ? 'Seleccionar fecha y hora' : 'Seleccionar fecha'
+  const fechaVisible = fecha.value.split('-').reverse().join('/')
+  return hora.value ? fechaVisible + ' · ' + hora.value : fechaVisible
+})
+const dialogo = ref(null)
+const mes = ref(null)
+const hoy = ref(props.min)
+const tituloId = useId()
+const fechaMinima = computed(() => !props.max && hoy.value > props.min ? hoy.value : props.min)
+const formatoMes = new Intl.DateTimeFormat('es-HN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const formatoDia = new Intl.DateTimeFormat('es-HN', { dateStyle: 'full', timeZone: 'UTC' })
+const diasSemana = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
+
+const mesVisible = computed(() => mes.value?.toISOString().slice(0, 7))
+const fechaInicial = computed(() => {
+  if (fecha.value && !fueraDeRango(fecha.value)) return fecha.value
+  return props.max || fechaMinima.value
+})
+
+function fueraDeRango(valor) {
+  return valor < fechaMinima.value || Boolean(props.max && valor > props.max)
+}
+
+function volverAlMesActual() {
+  const valor = fueraDeRango(hoy.value) ? props.max || fechaMinima.value : hoy.value
+  mes.value = new Date(valor.slice(0, 7) + '-01T00:00:00Z')
+}
+
+async function abrir() {
+  emit('opening')
+  await nextTick()
+  hoy.value = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Tegucigalpa' }).format(new Date())
+  mes.value = new Date(fechaInicial.value.slice(0, 7) + '-01T00:00:00Z')
+  fechaPendiente.value = fechaInicial.value
+  const [horaInicial, minutoInicial = '00'] = (hora.value || '00:00').split(':')
+  horas.value = dosDigitos(Number(horaInicial) % 12 || 12)
+  periodo.value = Number(horaInicial) >= 12 ? 'PM' : 'AM'
+  minutos.value = minutoInicial
+  dialogo.value.showModal()
+}
+
+function moverMes(paso) {
+  const siguiente = new Date(mes.value)
+  siguiente.setUTCMonth(siguiente.getUTCMonth() + paso)
+  mes.value = siguiente
+}
+
+const dias = computed(() => {
+  if (!mes.value) return []
+  const fin = new Date(mes.value)
+  fin.setUTCMonth(fin.getUTCMonth() + 1, 0)
+  return Array.from({ length: 42 }, (_, indice) => {
+    const dia = new Date(mes.value)
+    dia.setUTCDate(indice - mes.value.getUTCDay() + 1)
+    const iso = dia.toISOString().slice(0, 10)
+    return { iso, dia, fueraDelMes: dia < mes.value || dia > fin }
+  })
+})
+
+function seleccionar(valor) {
+  if (valor && fueraDeRango(valor)) return
+  if (incluyeHora.value) {
+    fechaPendiente.value = valor
+    return
+  }
+  fecha.value = valor
+  dialogo.value.close()
+}
+function manejarEnterHora(evento) {
+  if (evento.target.tagName !== 'INPUT') return
+  evento.preventDefault()
+  aplicarFechaYHora()
+}
+
+function aplicarFechaYHora() {
+  if (!horaValida.value || fueraDeRango(fechaPendiente.value)) return
+  normalizarHoras()
+  normalizarMinutos()
+  fecha.value = fechaPendiente.value
+  const hora24 = Number(horas.value) % 12 + (periodo.value === 'PM' ? 12 : 0)
+  hora.value = dosDigitos(hora24) + ':' + dosDigitos(minutos.value)
+  dialogo.value.close()
+}
+</script>
+
+<template>
+  <div class="calendario-campo">
+    <span>{{ label }}{{ required ? ' *' : '' }}</span>
+    <button type="button" class="calendario-entrada" aria-haspopup="dialog"
+      :aria-label="label + ': ' + valorVisible"
+      @click="abrir">
+      <span>{{ valorVisible }}</span>
+      <IconoAplicacion name="calendar" />
+    </button>
+    <slot />
+    <dialog ref="dialogo" class="calendario-dialogo" :aria-labelledby="tituloId">
+      <template v-if="mes">
+        <header>
+          <h4 :id="tituloId" aria-live="polite">{{ formatoMes.format(mes) }}</h4>
+          <button type="button" aria-label="Mes anterior" :disabled="mesVisible <= fechaMinima.slice(0, 7)" @click="moverMes(-1)">‹</button>
+          <button type="button" aria-label="Volver al mes actual" @click="volverAlMesActual">•</button>
+          <button type="button" aria-label="Mes siguiente" :disabled="mesVisible >= (max ? max.slice(0, 7) : '9999-12')" @click="moverMes(1)">›</button>
+        </header>
+        <div class="calendario-cuadricula">
+          <span v-for="(dia, indice) in diasSemana" :key="indice" aria-hidden="true">{{ dia }}</span>
+          <button v-for="dia in dias" :key="dia.dia.toISOString()" type="button"
+            :aria-label="formatoDia.format(dia.dia)" :aria-pressed="dia.iso === (incluyeHora ? fechaPendiente : fecha)"
+            :class="{ 'dia-actual': dia.iso===hoy }" :disabled="dia.fueraDelMes || fueraDeRango(dia.iso)"
+            @click="seleccionar(dia.iso)">{{ dia.dia.getUTCDate() }}</button>
+        </div>
+        <fieldset v-if="incluyeHora" class="calendario-hora" @change.stop @keydown.enter="manejarEnterHora">
+          <legend>Hora de recepción</legend>
+          <div class="calendario-control-hora">
+            <input v-model="horas" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
+              aria-label="Horas" :aria-invalid="!horasValidas" @blur="normalizarHoras" />
+            <span aria-hidden="true">:</span>
+            <input v-model="minutos" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
+              aria-label="Minutos" :aria-invalid="!minutosValidos" @blur="normalizarMinutos" />
+            <div class="calendario-periodos" role="group" aria-label="Periodo de la hora">
+              <button v-for="opcion in ['AM', 'PM']" :key="opcion" type="button"
+                :aria-pressed="periodo === opcion" @click="periodo = opcion">{{ opcion }}</button>
+            </div>
+          </div>
+          <small v-if="!horaValida" class="calendario-hora-error" role="status">
+            Escribe una hora de 00 a 23 y minutos de 00 a 59.
+          </small>
+        </fieldset>
+        <footer>
+          <button v-if="fecha && !max && !incluyeHora" type="button" @click="seleccionar('')">Borrar</button>
+          <button type="button" @click="dialogo.close()">{{ incluyeHora ? 'Cancelar' : 'Cerrar' }}</button>
+          <button v-if="incluyeHora" type="button" :disabled="!horaValida" @click="aplicarFechaYHora">Aceptar</button>
+        </footer>
+      </template>
+    </dialog>
+  </div>
+</template>
+
+<style scoped>
+.calendario-campo{display:grid;gap:8px;min-width:0;font-weight:600}
+.calendario-campo .calendario-entrada{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:10px 12px;border:1px solid #667085;border-radius:12px;
+  background:var(--entry-control,transparent);color:inherit;font:inherit;text-align:start
+}
+.calendario-entrada svg{width:18px;height:18px;flex:none}
+.calendario-dialogo{
+  box-sizing:border-box;width:min(360px,calc(100% - 20px));max-height:calc(100dvh - 24px);
+  padding:12px;border:1px solid var(--entry-lines,#667085);border-radius:16px;
+  color:var(--entry-ink,CanvasText);background:var(--entry-control,Canvas);overflow:auto
+}
+.calendario-dialogo::backdrop{background:#0009}
+.calendario-dialogo header,.calendario-dialogo footer{display:flex;align-items:center;gap:4px}
+.calendario-dialogo h4{flex:1;margin:0;font-size:18px;text-transform:capitalize}
+.calendario-cuadricula{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.calendario-cuadricula span{padding:6px 0;border-bottom:1px solid var(--entry-lines,#667085);font-size:12px}
+.calendario-dialogo button{
+  width:auto;min-width:0;min-height:42px;padding:4px;border:0;border-radius:8px;
+  background:transparent;color:inherit;font:inherit;cursor:pointer
+}
+.calendario-dialogo header button{width:42px;font-size:20px}
+.calendario-dialogo button:disabled{opacity:.36;cursor:default}
+.calendario-dialogo button:focus-visible{outline:2px solid #538dff;outline-offset:-2px}
+.calendario-dialogo button.dia-actual{box-shadow:inset 0 0 0 1px #538dff}
+.calendario-dialogo button[aria-pressed=true]{background:#2563cf;color:#fff}
+.calendario-hora{
+  min-width:0;
+  border:0;
+  padding:8px 0 0;
+  margin:12px 0 0;
+}
+.calendario-control-hora{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+}
+.calendario-hora{
+  --hora-fondo:#e5dfed;
+  --hora-texto:#29213a;
+  --hora-foco:#ddd0f6;
+  --hora-texto-foco:#332063;
+  --hora-periodo:#efc5f1;
+}
+:global(html[data-theme="dark"]) .calendario-hora{
+  --hora-fondo:#332d44;
+  --hora-texto:#f0eafa;
+  --hora-foco:#50406e;
+  --hora-texto-foco:#f0eafa;
+  --hora-periodo:#624269;
+}
+.calendario-dialogo .calendario-control-hora .calendario-numero{
+  box-sizing:border-box;
+  flex:0 1 56px;
+  width:56px;
+  min-width:0;
+  min-height:44px;
+  padding:4px 0;
+  border:1px solid transparent;
+  border-radius:8px;
+  text-align:center;
+  font:inherit;
+  font-size:24px;
+  font-weight:500;
+  font-variant-numeric:tabular-nums;
+  background:var(--hora-fondo);
+  color:var(--hora-texto);
+}
+.calendario-dialogo .calendario-control-hora .calendario-numero:focus{
+  background:var(--hora-foco);
+  color:var(--hora-texto-foco);
+}
+.calendario-control-hora > span{font-size:20px}
+.calendario-periodos{
+  display:grid;
+  flex:none;
+  min-width:48px;
+  margin-inline-start:4px;
+  border:1px solid var(--entry-lines,#667085);
+  border-radius:8px;
+  overflow:hidden;
+}
+.calendario-dialogo .calendario-periodos button{
+  min-height:32px;
+  border-radius:0;
+  padding-inline:6px;
+  font-size:13px;
+}
+.calendario-periodos button + button{border-top:1px solid var(--entry-lines,#667085)}
+.calendario-dialogo .calendario-periodos button[aria-pressed=true]{
+  background:var(--hora-periodo);
+  color:var(--hora-texto);
+}
+.calendario-hora-error{
+  display:block;
+  margin-top:6px;
+}
+.calendario-dialogo footer{justify-content:flex-end;margin-top:6px}
+.calendario-dialogo footer button{padding-inline:12px}
+</style>

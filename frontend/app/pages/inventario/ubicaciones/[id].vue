@@ -1,8 +1,10 @@
 <script setup>
-import AvisoStockMinimo from '~/components/inventario/AvisoStockMinimo.vue'
+import SalidaMateriaPrima from '~/components/inventario/SalidaMateriaPrima.vue'
 import ListadoEstadoInventario from '~/components/inventario/ListadoEstadoInventario.vue'
 import {inventoryLocationPresentation} from '~/utils/inventoryLocationPresentation'
 import {inventoryProductPresentation} from '~/utils/inventoryProductPresentation'
+import { statusReportHtml } from '~/utils/inventoryStatusReport'
+
 definePageMeta({middleware:['auth','inventory-read'],scrollToTop:(to,from)=>!(from.path==='/inventario/insumos' && from.query.editar)})
 const route=useRoute()
 const supplyReturn=useState('supply-edit-return',()=>null)
@@ -13,6 +15,7 @@ const {data,pending,error,refresh}=useInventoryRead(()=>`/api/inventario/ubicaci
 const statusList=ref(null)
 const canEdit=computed(()=>session.value?.permisos.includes('inventario.insumos.editar'))
 const productPanel=ref(null)
+const nativeInventory=ref(false)
 async function filterState(state){clear();availability.value=state;await nextTick();productPanel.value?.scrollIntoView({behavior:'smooth',block:'start'})}
 const canReceive=computed(()=>session.value?.permisos.includes('inventario.recibir'))
 const {data:expiry,pending:expiryPending,error:expiryError,refresh:refreshExpiry}=useInventoryRead('/api/inventario/insumos/vencimientos')
@@ -33,12 +36,12 @@ const metrics=computed(()=>[
 ])
 const location=computed(()=>data.value?inventoryLocationPresentation(data.value.location):null)
 useHead({title:()=>`${location.value?.name||'Detalle de ubicación'} | Inventario`})
-const search=ref(''),category=ref(''),availability=ref('')
+const search=ref(''),availability=ref('')
 const sortKey=ref('nombreVisible'),sortDirection=ref('asc')
 const restore=supplyReturn.value?.returning&&supplyReturn.value.path===route.fullPath?supplyReturn.value:null
 if(restore?.snapshot)data.value=restore.snapshot
-if(restore){search.value=restore.search;category.value=restore.category;availability.value=restore.availability;sortKey.value=restore.sortKey;sortDirection.value=restore.sortDirection}
-function rememberSupplyOrigin(){supplyReturn.value={path:route.fullPath,locationId:route.params.id,rows:filtered.value.map(p=>p.id),search:search.value,category:category.value,availability:availability.value,sortKey:sortKey.value,sortDirection:sortDirection.value,scrollY:window.scrollY,returning:false}}
+if(restore){search.value=restore.search;availability.value=restore.availability;sortKey.value=restore.sortKey;sortDirection.value=restore.sortDirection}
+function rememberSupplyOrigin(){supplyReturn.value={path:route.fullPath,locationId:route.params.id,search:search.value,availability:availability.value,sortKey:sortKey.value,sortDirection:sortDirection.value,scrollY:window.scrollY,returning:false}}
 
 const columns=[['codigo','Código'],['nombreVisible','Nombre'],['unidadVisible','Peso / presentación'],['categoria','Categoría'],['fisico','Inventario actual'],['costo_unitario','Costo unitario'],['valor_inventario','Valor en inventario'],['minimo','Stock mínimo'],['ultima_edicion','Última edición'],['estado','Estado']].map(([key,label])=>({key,label}))
 const productColumnWidths=[8,13,9,8,10,15,11,8,9,9]
@@ -49,25 +52,8 @@ function toggleSort(key){sortDirection.value=sortKey.value===key&&sortDirection.
 const sorted=computed(()=>[...filtered.value].sort((a,b)=>{const key=sortKey.value,x=a[key],y=b[key];if(x==null||y==null)return x==null?(y==null?0:1):-1;const order=numericFields.has(key)?compareDecimal(x,y):collator.compare(key==='estado'?stateLabel[x]:x,key==='estado'?stateLabel[y]:y);return order*(sortDirection.value==='asc'?1:-1)||collator.compare(a.codigo,b.codigo)}))
 const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const products=computed(()=>(data.value?.products??[]).map(inventoryProductPresentation))
-const categories=computed(()=>[...new Set(products.value.map(p=>p.categoria))])
-const filtered=shallowRef([]),filtering=ref(false)
-let filterVersion=0
-watch([products,search,category,availability],async(_value,_old,onCleanup)=>{
- const version=++filterVersion;let cancelled=false;onCleanup(()=>{cancelled=true})
- filtering.value=true
- await nextTick()
- await new Promise(resolve=>setTimeout(resolve,0))
- const terms=normalize(search.value.trim()).split(/\s+/).filter(Boolean),result=[]
- for(let i=0;i<products.value.length;i++){
-  const p=products.value[i]
-  const text=normalize([p.codigo,p.nombreVisible,p.unidadVisible,p.categoria,quantity(p,p.fisicoVisible),money(p.costo_unitario),p.costo_unitario,money(p.valor_inventario),p.valor_inventario,p.minimoVisible,edited(p.ultima_edicion),stateLabel[p.estado]].join(' '))
-  if((!category.value||p.categoria===category.value)&&(!availability.value||p.estado===availability.value)&&terms.every(term=>text.includes(term)))result.push(p)
-  if(i%300===299){await new Promise(resolve=>setTimeout(resolve,0));if(cancelled)return}
- }
- if(!cancelled&&version===filterVersion){filtered.value=result;filtering.value=false}
-},{immediate:false})
 onMounted(async()=>{
- filtered.value=restore?products.value.filter(p=>restore.rows.includes(p.id)):products.value
+ nativeInventory.value=Boolean(window.FastRestaurantAndroid)
  if(restore){
   await nextTick()
   window.scrollTo({top:restore.scrollY,behavior:'instant'})
@@ -75,24 +61,148 @@ onMounted(async()=>{
  }
 })
 const money=value=>value==null?'Sin costo definido':new Intl.NumberFormat('es-HN',{style:'currency',currency:'HNL',minimumFractionDigits:2,maximumFractionDigits:2}).format(value)
-const quantity=(p,value)=>`${value} ${p.etiquetaCantidad||(p.esConteo?'porciones':p.unidadVisible)}`
+const inventoryValueFormat = new Intl.NumberFormat('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const inventoryValueMoney = value => value == null ? 'Sin costo definido' : `L\u00a0${inventoryValueFormat.format(value)}`
+const quantityUnit=p=>p.etiquetaCantidad||(p.esConteo?'porciones':p.unidadVisible)
+const quantity=(p,value)=>`${value} ${quantityUnit(p)}`
+const stackQuantity=p=>/^(porciones?|porción|unidades|unidad)$/i.test(quantityUnit(p))
 const costUnit=p=>({CAJA:'caja',BOTE:'bote',SACO:'saco',ARROBA:'arroba',PORCION:'porción',KG:'kg',G:'g',OZ:'oz',LB:'lb',UNIDAD:'unidad',L:'litro'}[p.unidad.toUpperCase()]||p.unidad)
 const edited=value=>value?new Intl.DateTimeFormat('es-HN',{dateStyle:'short',timeStyle:'short',timeZone:'America/Tegucigalpa'}).format(new Date(value)):'Sin fecha registrada'
 const stateLabel={normal:'Normal',bajo:'Stock bajo',sin_stock:'Sin stock',sin_minimo:'Sin Stock Minimo'}
-watch(()=>route.params.id,clear)
-function clear(){search.value='';category.value='';availability.value='';sortKey.value='nombreVisible';sortDirection.value='asc'}
+const searchableProducts = computed(() => products.value.map(product => ({
+ product,
+ content: normalize([
+  product.codigo,
+  product.nombreVisible,
+  product.unidadVisible,
+  product.categoria,
+  quantity(product, product.fisicoVisible),
+  product.costo_unitario == null ? money(null) : `${money(product.costo_unitario)} por ${costUnit(product)}`,
+  inventoryValueMoney(product.valor_inventario),
+  product.sin_costo ? 'Costo incompleto' : '',
+  product.minimo == null ? 'Sin definir Sin mínimo' : quantity(product, product.minimoVisible),
+  edited(product.ultima_edicion),
+  stateLabel[product.estado],
+  product.costo_unitario,
+  product.valor_inventario
+ ].join(' '))
+})))
+const filtered = computed(() => {
+ const terms = normalize(search.value.trim()).split(/\s+/).filter(Boolean)
+ return searchableProducts.value
+  .filter(({ product, content }) =>
+   (!availability.value || product.estado === availability.value) &&
+   terms.every(term => content.includes(term)))
+  .map(({ product }) => product)
+})
+const exportPending=ref(false)
+const exportError=ref('')
+const outgoingForm=ref(null)
+const canTransfer=computed(()=>location.value?.modalidad_stock==='bruto' && session.value?.permisos?.includes('inventario.salidas.registrar'))
+const dismissedAlerts=ref([])
+const stockAlerts=computed(()=>[
+ {state:'sin_minimo',count:Number(location.value?.sin_minimo||0),label:'sin stock mínimo'},
+ {state:'bajo',count:Number(location.value?.bajo||0),label:'con stock bajo'}
+].filter(alert=>alert.count&&!dismissedAlerts.value.includes(alert.state)))
+function isStockAlert(state){return state==='sin_minimo'||state==='bajo'}
+const totals=computed(()=>{
+ const cents=sorted.value.reduce((sum,p)=>{
+  if(p.valor_inventario==null)return sum
+  const [whole,fraction='']=String(p.valor_inventario).split('.')
+  return sum+BigInt(whole)*100n+BigInt(fraction.padEnd(2,'0').slice(0,2))
+ },0n)
+ const amount=inventoryValueMoney(Number(cents)/100)
+ return {
+  count:sorted.value.length,
+  amount,
+  incomplete:sorted.value.some(p=>Number(p.sin_costo)>0)
+ }
+})
+async function exportLocation(action){
+ const print=action==='print'
+ if(exportPending.value||!sorted.value.length)return
+ exportPending.value=true
+ exportError.value=''
+ try{
+  const title=`Inventario en ${location.value.name}`
+  const rows=sorted.value
+  const cols=['#',...columns.map(column=>column.label)]
+  const records=rows.map((p,i)=>[
+   i+1,p.codigo,p.nombreVisible,p.unidadVisible,p.categoria,quantity(p,p.fisicoVisible),
+   p.costo_unitario==null?'Sin costo definido':inventoryValueMoney(p.costo_unitario)+' / '+costUnit(p),
+   inventoryValueMoney(p.valor_inventario),p.minimo===null?'Sin definir':quantity(p,p.minimoVisible),
+   edited(p.ultima_edicion),stateLabel[p.estado]
+  ])
+  const summary=[`Insumos: ${totals.value.count}`,`Valor en inventario: ${totals.value.amount}`]
+  const footer=totals.value.incomplete
+   ?'Valor parcial: no incluye insumos con costo incompleto.'
+   :'Incluye todos los resultados del listado filtrado.'
+  const branch=session.value.sucursal.nombre
+  const author=session.value.usuario?.nombre||'—'
+  const generated=edited(Date.now())
+  const filter=[search.value.trim(),stateLabel[availability.value]].filter(Boolean).join(' · ')||'Todos'
+  const name=`FastRestaurant-inventario-${String(location.value.id).replace(/[^a-z0-9_-]/gi,'-')}.pdf`
+  const {inventoryTablePdf,printInventoryHtml,downloadStatus}=await import('~/utils/inventoryStatusExport.client')
+  const android=window.FastRestaurantAndroid
+  if(print){
+   const html=statusReportHtml({title,description:'Listado de productos de la ubicación',company:session.value.empresa||'FastRestaurant',branch,author,generated,consulted:generated,filter,rows},{columns:cols,records,summary,footer})
+   if(typeof android?.imprimir==='function')android.imprimir(html)
+   else printInventoryHtml(html)
+  }else{
+   const pdf=await inventoryTablePdf({title,details:[`Sucursal: ${branch}`,`Fecha y hora de generación: ${generated}`,`Filtro: ${filter}`],columns:cols,records,widths:[28,75,132,89,78,104,104,106,86,110,88],compactReceipt:true,wrapAllCells:true,summary,footer,signatures:[['Generado por',author]]})
+   if(action==='share'){
+    if(typeof android?.compartirPdf==='function'){
+     const reader=new FileReader()
+     const data=await new Promise((resolve,reject)=>{
+      reader.onload=()=>resolve(String(reader.result).split(',')[1])
+      reader.onerror=reject
+      reader.readAsDataURL(pdf)
+     })
+     android.compartirPdf(name,data)
+    }else{
+     if(window.isSecureContext&&typeof navigator.share==='function'&&typeof File==='function'){
+      const file=new File([pdf],name,{type:'application/pdf'})
+      try{
+       if(navigator.canShare?.({files:[file]})){
+        await navigator.share({title,files:[file]})
+        return
+       }
+      }catch(error){
+       if(error.name==='AbortError')return
+      }
+     }
+     downloadStatus(pdf,name)
+     exportError.value='Se inició la descarga del PDF. Ábrelo desde Descargas y usa Compartir para enviarlo.'
+    }
+   }else downloadStatus(pdf,name)
+  }
+ }catch(error){
+  if(error.name==='AbortError')return
+  exportError.value=action==='share'?'No se pudo compartir el PDF.':print?'No se pudo abrir la impresión.':'No se pudo generar el PDF.'
+ }finally{exportPending.value=false}
+}
+watch(()=>route.params.id,()=>{clear();dismissedAlerts.value=[]})
+function clear(){search.value='';availability.value='';sortKey.value='nombreVisible';sortDirection.value='asc'}
 </script>
 <template>
- <EstructuraSistema v-if="session" v-model:search="search" view="inventario" search-label="Buscar insumos en esta ubicación" search-placeholder="Buscar insumo, código o categoría…">
-  <main class="inventory-main inventory-zone-main" :aria-busy="pending"><header class="inventory-page-heading">
-   <div><div class="zone-title-row"><h1>{{ location?.name||'Detalle de ubicación' }}</h1>
+ <EstructuraSistema v-if="session" v-model:search="search" view="inventario" search-label="Buscar insumos en esta ubicación" search-placeholder="Buscar en el listado…">
+  <main class="inventory-main inventory-zone-main" :class="{'zone-native-inventory':nativeInventory}" :aria-busy="pending"><header class="inventory-page-heading zone-heading">
+   <div class="zone-title-row"><h1>{{ location?.name||'Detalle de ubicación' }}</h1>
     <button type="button" class="inventory-secondary-button zone-refresh" :disabled="pending" :aria-busy="pending" aria-label="Actualizar inventario de la ubicación" @click="updateLocation"><IconoAplicacion name="refresh" :class="{'is-refreshing':pending}" /></button>
-   <button v-if="canManageLocation&&location" type="button" class="inventory-secondary-button zone-refresh" aria-label="Editar datos de la ubicación" title="Editar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="edit" /></button></div><p v-if="location">Modalidad de almacenamiento: {{ {bruto:'En bruto',porcionado:'Porcionado',mixto:'Híbrida'}[location.modalidad_stock]||'Sin modalidad definida' }} · {{ location.total }} insumos en esta ubicación.</p><p v-else>Inventario de {{ session.sucursal.nombre }} por zona de almacenamiento.</p></div>
-   <NuxtLink class="inventory-secondary-button" to="/inventario"><IconoAplicacion name="arrow" class="inventory-back-icon" />Volver al inventario</NuxtLink>
+   <button v-if="canManageLocation&&location" type="button" class="inventory-secondary-button zone-refresh" aria-label="Editar datos de la ubicación" title="Editar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="settings" /></button></div>
+   <NuxtLink class="inventory-secondary-button zone-back" to="/inventario">Regresar</NuxtLink>
   </header>
    <div v-if="pending&&!data" class="inventory-white-grid"><div role="status" class="inventory-table-loading"><span class="inventory-loading-spinner" aria-hidden="true" />Cargando tabla de productos…</div></div><div v-else-if="error" role="alert" class="inventory-validation-banner">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></div>
-   <template v-if="location"><AvisoStockMinimo :key="location.id" :count="Number(location.sin_minimo||0)" interactive @filter="filterState('sin_minimo')" /><AvisoStockMinimo :count="Number(location.bajo||0)" state="bajo" interactive @filter="filterState('bajo')" /><section class="inventory-stat-grid zone-summary" aria-label="Resumen de stock de esta zona">
-    <button v-for="metric in metrics" :key="metric.state" type="button" class="inventory-stat-card" @click="statusList.open(metric.state,location.id)">
+   <template v-if="location">
+    <ul v-if="stockAlerts.length" class="zone-stock-alerts" aria-label="Avisos de stock">
+     <li v-for="alert in stockAlerts" :key="alert.state">
+      <IconoAplicacion name="warning" aria-hidden="true" />
+      <span>{{ alert.count }} {{ alert.count===1?'insumo':'insumos' }} {{ alert.label }}</span>
+      <button type="button" :aria-label="'Cerrar aviso '+alert.label" @click="dismissedAlerts.push(alert.state)">×</button>
+     </li>
+    </ul>
+    <section class="inventory-stat-grid zone-summary" aria-label="Resumen de stock de esta zona">
+    <button v-for="metric in metrics" :key="metric.state" type="button" class="inventory-stat-card" :class="{'zone-no-stock':metric.state==='sin_stock'}" @click="statusList.open(metric.state,location.id)">
      <span :class="['inventory-stat-icon',metric.tone]"><IconoAplicacion :name="metric.icon" /></span>
      <div><h2>{{ metric.name }}</h2><strong>{{ metric.value }} <span class="inventory-items-label">ítems</span></strong></div>
     </button>
@@ -101,21 +211,71 @@ function clear(){search.value='';category.value='';availability.value='';sortKey
      <div><h2>Productos a vencer</h2><strong>{{ expiry ? expiringLots.length : '—' }} <span class="inventory-items-label">ítems</span></strong></div>
     </button>
    </section>
-    <section id="zone-products" ref="productPanel" class="inventory-storage-panel"><header class="inventory-storage-heading"><div><h2>Productos en {{ location.name }}</h2><p>Cantidades por producto, valoración estimada y disponibilidad de esta ubicación.</p></div>
-     <div class="inventory-heading-actions zone-product-actions">
+     <div class="inventory-heading-actions zone-product-actions zone-compact-actions">
       <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
       <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
+      <button v-if="canTransfer" type="button" class="inventory-secondary-button zone-blue-action" :disabled="location.activa===false" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
      </div>
-    </header><div class="inventory-zone-filters inventory-zone-toolbar"><label class="inventory-zone-search">Buscar<input v-model="search" type="search" placeholder="Buscar por código/nombre/cualquier campo…" aria-label="Buscar por código, nombre o cualquier campo de la tabla" /></label><label>Categoría<select v-model="category" aria-label="Categoría de insumos"><option value="">Todas las categorías</option><option v-for="c in categories" :key="c">{{ c }}</option></select></label><label>Estado<select v-model="availability" aria-label="Disponibilidad"><option value="">Todos</option><option value="normal">Stock normal</option><option value="bajo">Stock bajo</option><option value="sin_stock">Sin stock</option><option value="sin_minimo">Sin Stock Minimo</option></select></label><button class="inventory-secondary-button" @click="clear">Limpiar filtros</button></div>
-     <div class="management-table inventory-zone-table inventory-white-grid receipt-grid" :aria-busy="filtering||pending"><div v-if="filtering" class="inventory-table-loading" role="status"><span class="inventory-loading-spinner" aria-hidden="true" />Filtrando productos…</div><table><colgroup><col v-for="(width,index) in productColumnWidths" :key="index" :style="{width:width+'%'}" /></colgroup><thead><tr><th v-for="column in columns" :key="column.key" :aria-sort="sortKey===column.key?(sortDirection==='asc'?'ascending':'descending'):'none'"><button class="inventory-sort-button" :aria-label="`Ordenar por ${column.label}`" @click="toggleSort(column.key)">{{ column.label }}<span aria-hidden="true">{{ sortKey===column.key?(sortDirection==='asc'?'↑':'↓'):'↕' }}</span></button></th></tr></thead><tbody><tr v-for="p in sorted" :key="p.id">
+    <section id="zone-products" ref="productPanel" class="inventory-storage-panel"><header class="inventory-storage-heading"><div><h2 class="zone-section-title">Productos en {{ location.name }}</h2><p>Cantidades por producto, valoración estimada y disponibilidad de esta ubicación.</p></div>
+     <div class="inventory-heading-actions zone-product-actions zone-desktop-actions">
+      <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
+      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
+      <button v-if="canTransfer" type="button" class="inventory-secondary-button zone-blue-action" :disabled="location.activa===false" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
+     </div>
+    </header>
+    <div class="inventory-zone-filters zone-product-filters">
+     <label>Buscar<input :value="search" type="search" @input="search = $event.target.value" @compositionend="search = $event.target.value" placeholder="Buscar en el listado…" /></label>
+     <label>Estado<select v-model="availability">
+      <option value="">Todos</option>
+      <option value="normal">Normal</option>
+      <option value="bajo">Stock bajo</option>
+      <option value="sin_stock">Sin stock</option>
+      <option value="sin_minimo">Sin mínimo</option>
+     </select></label>
+    </div>
+     <div class="management-table inventory-zone-table inventory-white-grid receipt-grid zone-desktop-list" :aria-busy="pending"><table><colgroup><col v-for="(column,index) in columns" :key="column.key" :style="{width:productColumnWidths[index]+'%'}" /></colgroup><thead><tr><th v-for="column in columns" :key="column.key" scope="col" :aria-sort="sortKey===column.key?(sortDirection==='asc'?'ascending':'descending'):'none'"><button class="inventory-sort-button" :aria-label="`Ordenar por ${column.label}`" @click="toggleSort(column.key)">{{ column.label }}<span aria-hidden="true">{{ sortKey===column.key?(sortDirection==='asc'?'↑':'↓'):'↕' }}</span></button></th></tr></thead><tbody><tr v-for="p in sorted" :key="p.id">
 <td data-label="Código">{{ p.codigo }}</td><td data-label="Nombre">{{ p.nombreVisible }}</td><td data-label="Peso / presentación">{{ p.unidadVisible }}</td><td data-label="Categoría">{{ p.categoria }}</td>
-<td class="zone-amount" data-label="Inventario actual"><strong>{{ quantity(p,p.fisicoVisible) }}</strong></td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ money(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
+<td class="zone-amount" data-label="Inventario actual"><strong>{{ quantity(p,p.fisicoVisible) }}</strong></td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ inventoryValueMoney(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
 <td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="rememberSupplyOrigin" :to="{path:'/inventario/insumos',query:{editar:p.id,campo:'minimo'}}">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
-<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado">{{ stateLabel[p.estado] }}</td></tr></tbody></table><div v-if="!filtered.length&&!filtering" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta zona' }}</h3><button v-if="products.length" class="text-button" @click="clear">Limpiar búsqueda y filtros</button></div></div>
+<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><a v-if="isStockAlert(p.estado)" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta zona' }}</h3></div></div>
+     <section class="zone-compact-list" aria-labelledby="zone-compact-list-title" :aria-busy="pending">
+      <h2 id="zone-compact-list-title" class="zone-section-title">Listado de productos</h2>
+      <table class="zone-compact-table" aria-labelledby="zone-compact-list-title">
+       <colgroup><col class="zone-compact-index"><col class="zone-compact-name"><col><col class="zone-compact-value"><col></colgroup>
+       <thead><tr><th scope="col">#</th><th scope="col">Nombre</th><th scope="col">Inventario actual</th><th scope="col">Valor en inventario</th><th scope="col">Estado</th></tr></thead>
+       <tbody>
+        <tr v-for="(p,index) in sorted" :key="p.id">
+         <td>{{ index+1 }}</td>
+         <th scope="row">{{ p.nombreVisible }}</th>
+         <td class="zone-compact-stock">
+          <template v-if="stackQuantity(p)"><span>{{ p.fisicoVisible }}</span> <span>{{ quantityUnit(p) }}</span></template>
+          <template v-else>{{ quantity(p,p.fisicoVisible) }}</template>
+         </td>
+         <td>{{ inventoryValueMoney(p.valor_inventario) }}</td>
+         <td><a v-if="isStockAlert(p.estado)" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
+        </tr>
+        <tr v-if="!sorted.length">
+         <td colspan="5">{{ products.length ? 'Sin coincidencias para estos filtros' : 'Sin insumos en esta zona' }}</td>
+        </tr>
+       </tbody>
+      </table>
+     </section>
+     <div class="zone-report-summary" aria-label="Totales del listado">
+      <strong>Insumos: {{ totals.count }}</strong>
+      <strong>Valor en inventario: {{ totals.amount }}</strong>
+     </div>
+     <p v-if="totals.incomplete" class="zone-report-note">Valor parcial: no incluye insumos con costo incompleto.</p>
+     <div class="zone-report-actions">
+      <button type="button" class="inventory-secondary-button" :disabled="exportPending || !totals.count" @click="exportLocation('pdf')">Generar PDF</button>
+      <button type="button" class="inventory-secondary-button" :disabled="exportPending || !totals.count" @click="exportLocation('print')">Imprimir</button>
+      <button type="button" class="inventory-secondary-button zone-blue-action" :disabled="exportPending || !totals.count" @click="exportLocation('share')">Compartir</button>
+     </div>
+     <p v-if="exportError" role="alert">{{ exportError }}</p>
      <p class="inventory-preview-note">Mostrando {{ filtered.length }} de {{ products.length }} productos. Valor estimado del saldo físico según los costos registrados en sus lotes; incluye cantidades reservadas, bloqueadas o vencidas. El costo se expresa por la unidad base indicada, que puede diferir de la unidad de peso mostrada. Si falta el costo de un lote con saldo, no se presenta una valoración incompleta. Última edición corresponde a los datos del producto (hora de Honduras), no al último movimiento de inventario. Stock bajo: disponible positivo menor o igual al mínimo.</p>
     </section>
    </template>
   </main>
+  <SalidaMateriaPrima v-if="canTransfer" ref="outgoingForm" @registered="updateLocation" />
   <GestionUbicacionesInventario v-if="canManageLocation" ref="locationManager" @changed="updateLocation" />
   <ListadoEstadoInventario ref="statusList" :locations="location ? [location] : []" />
   <dialog ref="expiryDialog" class="inventory-status-dialog inventory-status-report zone-expiry-dialog" aria-labelledby="zone-expiry-title">
@@ -129,6 +289,39 @@ function clear(){search.value='';category.value='';availability.value='';sortKey
 
 
 <style scoped>
+.inventory-zone-main .zone-product-filters {
+ display: grid;
+ grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+ gap: 8px;
+ margin-top: 18px;
+}
+.zone-product-filters :is(input, select) {
+ box-sizing: border-box;
+ width: 100%;
+ min-width: 0;
+ min-height: 44px;
+ padding: 6px;
+ border: 1px solid #cbd7e6;
+ border-radius: 7px;
+ background: #f3f6fb;
+ color: #24354b;
+ font-size: clamp(13px, 1.5vw, 16px);
+}
+.inventory-zone-main .zone-product-filters input[type="search"] {
+ background-color: var(--zone-search-bg, #eaf1fa);
+ color: var(--zone-search-text, #24354b);
+ border-color: var(--zone-search-border, #cbd7e6);
+ color-scheme: var(--zone-search-scheme, light);
+}
+:global(html[data-theme="dark"] .inventory-zone-main) {
+ --zone-search-bg: #242c3b;
+ --zone-search-text: #e0e8f4;
+ --zone-search-border: #35445a;
+ --zone-search-scheme: dark;
+}
+.zone-product-filters input::placeholder { color: inherit; opacity: .72 }
+
+
 .inventory-zone-main{container:zone-detail / inline-size;min-width:0;box-sizing:border-box}
 .inventory-zone-main .inventory-storage-panel{min-width:0}
 .inventory-zone-main .inventory-zone-table{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:auto}
@@ -140,28 +333,102 @@ function clear(){search.value='';category.value='';availability.value='';sortKey
 .inventory-zone-main .inventory-zone-table .management-tag{display:inline-block;box-sizing:border-box;max-width:100%;height:auto;white-space:normal;overflow-wrap:normal;line-height:1.4;padding:5px 7px}
 @container zone-detail (max-width:700px){.inventory-zone-main .inventory-zone-table table{min-width:760px}}
 
-.zone-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-.zone-title-row h1{margin:0}
-.zone-refresh{width:36px;min-height:36px;padding:0;justify-content:center;flex:none}
+.inventory-zone-main .zone-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
+.zone-stock-alerts{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 12px;padding:0}
+.zone-stock-alerts li{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 4px 0 10px;border:1px solid #b7784055;border-radius:9px;background:#d995251a;color:inherit;font-size:.875rem;font-weight:600}
+.zone-stock-alerts svg{width:16px;height:16px;flex:none;color:#b67520}
+.zone-stock-alerts button{width:38px;height:38px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:20px;cursor:pointer}
+.inventory-zone-main .zone-blue-action{background:#155acb;border-color:#155acb;color:#fff}
+.inventory-zone-main .zone-blue-action:enabled:hover{background:#114ba9;border-color:#114ba9}
+.zone-heading :is(.zone-back,.zone-refresh){box-sizing:border-box;min-height:32px;height:32px;border-radius:8px;line-height:1.15}
+.zone-heading .zone-back{grid-column:2;grid-row:1;padding:3px 8px;white-space:nowrap}
+.zone-title-row{display:flex;align-items:center;gap:clamp(4px,1cqi,12px);min-width:0}
+.zone-title-row h1{margin:0;font-size:clamp(26px,4cqi,42px);min-width:0;overflow-wrap:anywhere}
+.zone-heading .zone-refresh{width:32px;min-width:32px;padding:0;justify-content:center;flex:none}
+.zone-report-summary{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin-top:10px;padding:10px 12px;border-radius:8px;background:#7c91b415}
+.zone-report-note{margin:6px 0;font-size:.875rem}
+.zone-report-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:10px}
+.zone-report-actions button{min-height:44px}
+@container zone-detail (max-width:480px){
+ .zone-title-row h1{font-size:clamp(24px,7.5cqi,34px)}
+ .zone-heading .zone-back{font-size:12px}
+}
 .zone-refresh :deep(svg){width:17px;height:17px}
 .zone-summary .inventory-stat-card{min-height:76px;padding:12px 14px;text-align:center;cursor:pointer;flex-direction:row;gap:12px}
 .zone-summary .inventory-stat-card > div{display:grid;gap:5px;min-width:0;flex:1}
 .zone-summary .inventory-stat-card h2{margin:0;min-height:0;font-size:clamp(13px,1.2vw,16px);font-weight:700}
 .zone-summary .inventory-stat-card strong{font-size:clamp(20px,1.6vw,24px)}
 .zone-summary .inventory-items-label{font-size:12px;font-weight:400}
-.zone-summary .inventory-stat-icon{background:transparent;flex:none;width:34px;height:34px}
-.zone-summary .inventory-stat-icon :deep(svg){width:30px;height:30px}
-.zone-summary .zone-expiry h2{font-size:clamp(12px,1.1vw,15px)}
+.zone-summary .inventory-stat-icon{background:transparent;flex:none;width:44px;height:44px}
+.zone-summary .inventory-stat-icon :deep(svg){width:100%;height:100%}
+.zone-summary :is(.zone-no-stock,.zone-expiry){min-height:68px;padding-block:8px}
+.zone-summary .zone-expiry > div{container-type:inline-size}
+.zone-summary .zone-expiry h2{white-space:nowrap;font-size:clamp(11px,10cqi,15px)}
+@container zone-detail (max-width:480px){
+ .zone-summary .inventory-stat-card{padding-inline:7px;gap:5px}
+ .zone-summary .inventory-stat-icon{width:clamp(32px,10cqi,44px);height:clamp(36px,11cqi,44px)}
+}
 .zone-product-actions{display:flex;flex-wrap:wrap;gap:10px}
+.inventory-zone-main .inventory-storage-heading{flex-wrap:wrap}
+.inventory-zone-main .inventory-storage-heading > div:first-child{flex:1 1 260px;min-width:0}
+.zone-desktop-actions{flex:0 0 auto;flex-wrap:nowrap;max-width:100%}
+.inventory-zone-main .zone-desktop-actions > :is(a,button){white-space:nowrap}
+@container zone-detail (max-width:700px){
+ .zone-desktop-actions{gap:6px}
+ .inventory-zone-main .zone-desktop-actions > :is(a,button){padding-inline:8px;font-size:12px}
+ .zone-desktop-actions svg{width:16px;height:16px}
+}
+.zone-compact-actions{display:none;margin:0 0 16px}
+.zone-compact-actions > :is(a,button){flex:1 1 0;min-width:0;min-height:44px;padding-inline:4px;justify-content:center;text-align:center;white-space:normal;line-height:1.2}
+@media(max-width:560px){.zone-compact-actions > :is(a,button){font-size:12px}.zone-compact-actions > :is(a,button) svg{display:none}}
 .zone-expiry-dialog .inventory-dialog-heading{display:flex;justify-content:space-between;gap:12px}
 .zone-refresh .is-refreshing{animation:zone-refresh-spin .85s linear infinite}
 @keyframes zone-refresh-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.zone-refresh .is-refreshing{animation:none}}
-@media(max-width:560px){.zone-product-actions{width:100%}.zone-product-actions > a{flex:1 1 160px}}
+@media(max-width:560px){
+ .zone-product-actions{width:100%}
+ .inventory-zone-main .zone-compact-actions{gap:clamp(4px,1.5vw,8px);flex-wrap:nowrap}
+ .inventory-zone-main .zone-compact-actions > :is(a,button){padding-inline:2px;font-size:clamp(9px,3vw,12px);white-space:nowrap}
+}
 .inventory-zone-main .inventory-zone-table .zone-amount{text-align:center}
 .inventory-zone-main .inventory-zone-table .zone-cost{text-align:left;font-size:clamp(11px,.95cqi,14px)}
 .zone-cost > span{white-space:nowrap;overflow-wrap:normal}
 .zone-minimum-link{color:#68aaff;text-decoration:underline;text-underline-offset:3px}
 #zone-products{scroll-margin-top:20px}
 @container zone-detail (max-width:1000px){.inventory-zone-main .inventory-zone-table table{min-width:1000px}}
+
+/* The compact list is independent of the desktop grid and its striped rows. */
+.zone-compact-list{
+ display:none;
+ padding:clamp(10px,2cqi,18px);
+ border:1px solid var(--border-color,var(--border,#d9e3f1));
+ border-radius:18px;
+}
+.inventory-zone-main .zone-section-title{font-size:clamp(18px,2.5cqi,24px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
+.zone-compact-list .zone-section-title{margin:0 0 10px}
+.zone-compact-table{width:100%;table-layout:fixed;border-collapse:collapse}
+.zone-compact-index{width:8%}
+.zone-compact-name,.zone-compact-value{width:25%}
+.zone-compact-table :is(th,td){
+ text-align:start;
+ padding:9px 3px;
+ overflow-wrap:anywhere;
+ font-size:clamp(12px,1.8cqi,16px);
+ line-height:1.35;
+}
+.zone-compact-table tr{border-bottom:1px solid var(--border-color,var(--border,#d9e3f1))}
+.zone-compact-table :is(th:nth-child(3), .zone-compact-stock){text-align:center}
+.zone-compact-stock > span{display:block}
+.zone-compact-table tbody tr:last-child{border-bottom:0}
+.zone-compact-table td:nth-child(4){font-variant-numeric:tabular-nums}
+.zone-native-inventory .zone-compact-list{display:block}
+.zone-native-inventory :is(.zone-desktop-list,.zone-desktop-actions){display:none}
+.zone-native-inventory .zone-compact-actions{display:flex}
+.inventory-zone-main.zone-native-inventory .inventory-storage-heading > div:first-child{flex:0 1 auto}
+@media (max-width:800px), (max-width:900px) and (max-height:500px), (any-pointer:coarse) and (max-width:1366px) {
+ .inventory-zone-main .inventory-storage-heading > div:first-child{flex:0 1 auto}
+ .zone-compact-list{display:block}
+ :is(.zone-desktop-list,.zone-desktop-actions){display:none}
+ .zone-compact-actions{display:flex}
+}
 </style>

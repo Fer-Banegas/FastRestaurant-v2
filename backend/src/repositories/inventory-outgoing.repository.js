@@ -33,7 +33,9 @@ export async function outgoingCatalog(s,id,connection){const c=connection??await
  await authorize(c,s,true);const source=await sourceLocation(c,s,id);
  const lots=await stock(c,s,id);
  const destinations=(await c.query("select id,nombre,modalidad_stock from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and activa and es_hoja and tipo<>'transito' and modalidad_stock in('porcionado','mixto') order by nombre,id",scope(s))).rows;
- return {source,destinations,lots,snapshot:digest(lots)};
+ const minimums=(await c.query(`SELECT insumo_id,stock_minimo::text AS minimo FROM politicas_stock
+  WHERE empresa_id=$1 AND sucursal_id=$2 AND ubicacion_id=$3 AND activa`,[...scope(s),id])).rows;
+ return {source,destinations,lots,minimums,snapshot:digest(lots)};
  }finally{if(!connection)c.release()}}
 async function detail(c,s,id){
  if(!isUuid(id))fail(400,'Comprobante inválido.');

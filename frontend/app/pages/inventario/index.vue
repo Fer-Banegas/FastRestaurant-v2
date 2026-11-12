@@ -122,13 +122,16 @@ const activityTab=ref('ingresados')
 const activityTabs=[{id:'ingresados',label:'Ingresados'},{id:'transferidos',label:'Transferidos'},{id:'bajas',label:'Dadas de baja'}]
 function moveActivityTab(event,index){const keys={ArrowRight:1,ArrowLeft:-1};let next;if(event.key in keys)next=(index+keys[event.key]+activityTabs.length)%activityTabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=activityTabs.length-1;else return;event.preventDefault();activityTab.value=activityTabs[next].id;event.currentTarget.parentElement.querySelectorAll('[role=tab]')[next].focus()}
 const historyDialog=ref(null)
+const historyOpen=ref(false)
+async function showHistory(){historyOpen.value=true;await nextTick();historyDialog.value?.focus({preventScroll:true})}
+function closeHistory(){historyOpen.value=false}
 const historyFrom=ref(''),historyTo=ref(''),historyExportError=ref(''),historyExportBusy=ref(false)
 const historySearch=ref('')
 const historyPage=ref(1)
 const historyTable=ref(null)
 const historyTableHeight=ref(0)
 async function changeHistoryPage(page){
- const scrollRoot=historyDialog.value?.open?historyDialog.value:document.scrollingElement
+ const scrollRoot=historyOpen.value?historyDialog.value:document.scrollingElement
  const scrollTop=scrollRoot?.scrollTop
  const table=historyTable.value
  if(table){
@@ -200,7 +203,7 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
 </script>
 <template>
  <EstructuraSistema v-if="session" :show-search="false" view="inventario">
-  <main class="inventory-main inventory-home" :aria-busy="pending">
+  <main v-show="!historyOpen" class="inventory-main inventory-home" :aria-busy="pending">
    <header class="inventory-page-heading"><div><div class="inventory-title-row"><h1>Inventario</h1><button class="inventory-secondary-button inventory-refresh-button" :disabled="refreshing" :aria-busy="refreshing" :aria-label="refreshing?'Actualizando inventario':'Actualizar inventario'" @click="updateAll"><IconoAplicacion name="refresh" :class="{'is-refreshing':refreshing}" /></button></div><p>Resumen de existencias de {{ session.sucursal.nombre }}.</p></div></header>
    <p v-if="pending && !data" role="status" class="management-feedback">Consultando inventario…</p><div v-else-if="error" role="alert" class="inventory-validation-banner">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></div>
    <template v-if="data">
@@ -210,11 +213,16 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
       <div><h2>Productos a vencer</h2><strong>{{ expiry ? expiringLots.length : '—' }} <span v-if="expiry" class="inventory-items-label">{{ expiringLots.length===1 ? 'ítem' : 'ítems' }}</span></strong></div>
      </button>
     </section>
-    <AvisoStockMinimo :count="Number(data.summary.sin_minimo||0)" interactive count-link @filter="openMinimumList" /><section class="inventory-storage-panel"><header class="inventory-storage-heading inventory-locations-heading"><div class="inventory-storage-heading-copy"><h2 class="inventory-storage-title"><IconoAplicacion name="fridge" class="inventory-storage-fridge" /><span>Ubicaciones de almacenamiento</span></h2><p>Insumos y disponibilidad por modalidad de almacenamiento.</p></div><div class="inventory-location-actions"><button type="button" class="inventory-secondary-button" aria-label="Últimos ingresos" title="Últimos ingresos" @click="historyDialog.showModal()"><IconoAplicacion name="list" /><span>Últimos ingresos</span></button><button v-if="canManageLocations" type="button" class="inventory-secondary-button inventory-manage-locations" aria-label="Gestionar ubicaciones" title="Gestionar ubicaciones" @click="locationManager.open()"><IconoAplicacion name="settings" /><span>Gestionar ubicaciones</span></button></div></header>
+    <AvisoStockMinimo :count="Number(data.summary.sin_minimo||0)" interactive count-link @filter="openMinimumList" /><section class="inventory-storage-panel"><header class="inventory-storage-heading inventory-locations-heading"><div class="inventory-storage-heading-copy"><h2 class="inventory-storage-title"><IconoAplicacion name="fridge" class="inventory-storage-fridge" /><span>Ubicaciones de almacenamiento</span></h2><p>Insumos y disponibilidad por modalidad de almacenamiento.</p></div><div class="inventory-location-actions"><button type="button" class="inventory-secondary-button" aria-label="Últimos ingresos" title="Últimos ingresos" @click="showHistory"><IconoAplicacion name="list" /><span>Últimos ingresos</span></button><button v-if="canManageLocations" type="button" class="inventory-secondary-button inventory-manage-locations" aria-label="Gestionar ubicaciones" title="Gestionar ubicaciones" @click="locationManager.open()"><IconoAplicacion name="settings" /><span>Gestionar ubicaciones</span></button></div></header>
      <section v-for="section in locationSections.filter(group=>group.total)" :key="section.id" class="inventory-location-section" :aria-labelledby="'storage-mode-'+section.id">
       <h3 :id="'storage-mode-'+section.id">{{ section.title }}</h3>
       <div class="inventory-location-grid">
-      <article v-for="location in section.visible" :key="location.id" class="inventory-location-card"><header><span :class="['inventory-location-icon',location.tone]"><IconoAplicacion :name="location.icon" /></span><div class="inventory-location-heading-copy"><div class="location-name-state"><h3>{{ location.name }}</h3><span class="inventory-active-tag" :class="{'location-inactive':location.activa===false}">{{ location.activa===false?'Inactivo':'Activo' }}</span></div><p>{{ location.total }} insumos en esta ubicación</p><p class="inventory-location-mode"><strong>Modalidad:</strong> {{ {bruto:'En bruto',porcionado:'Porcionado',mixto:'Híbrida'}[location.modalidad_stock] || 'Sin modalidad definida' }}</p></div><div class="location-card-controls"><button v-if="canManageLocations" type="button" class="inventory-secondary-button location-config-button" :aria-label="`Configurar ${location.name}`" title="Configurar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="settings" /></button></div></header><div class="location-stock-heading"><h4>Insumos con stock normal</h4><AvisoStockMinimo :count="Number(location.sin_minimo||0)" compact /></div><div class="inventory-capacity-row"><div class="inventory-capacity-bar" role="progressbar" :aria-label="`Productos con stock normal en ${location.name}`" :aria-valuenow="location.percent" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`${location.normal} de ${location.total} productos con stock normal`"><span :class="location.tone" :style="{width:location.percent+'%'}" /></div><strong>{{ location.percent }}%</strong></div><p class="inventory-capacity-description">{{ location.normal }} de {{ location.total }} insumos con stock normal. La barra depende del stock mínimo, no de la capacidad física.</p><div class="inventory-location-totals"><button @click="statusList.open('normal',location.id)"><span>Stock normal</span><strong>{{ location.normal }}</strong></button><button @click="statusList.open('bajo',location.id)"><span>Stock bajo</span><strong class="inventory-amber-text">{{ location.bajo }}</strong></button><button @click="statusList.open('sin_stock',location.id)"><span>Sin stock</span><strong class="inventory-red-text">{{ location.sin_stock }}</strong></button></div><footer class="inventory-zone-actions"><NuxtLink class="inventory-secondary-button inventory-location-details" :to="`/inventario/ubicaciones/${location.id}`" :aria-label="`Ver detalles de ${location.name}`">Ver detalles</NuxtLink><NuxtLink v-if="canReceive" class="inventory-outline-button" :aria-label="`Ingresar inventario en ${location.name}`" :to="{path:'/inventario/cargar-zona',query:{ubicacion:location.id}}">Ingresar inventario</NuxtLink><NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:location.id}}" :aria-label="`Descontar inventario de ${location.name}`">Descontar inventario</NuxtLink><button v-if="location.modalidad_stock==='bruto'&&canRegisterOutgoing" type="button" class="inventory-secondary-button location-outgoing-button" :disabled="location.activa===false" @click="outgoingForm.open(location.id)">Transferir inventario</button></footer></article>
+      <article v-for="location in section.visible" :key="location.id" class="inventory-location-card"><header><span :class="['inventory-location-icon',location.tone]"><IconoAplicacion :name="location.icon" /></span><div class="inventory-location-heading-copy"><div class="location-name-state"><h3>{{ location.name }}</h3><span class="inventory-active-tag" :class="{'location-inactive':location.activa===false}">{{ location.activa===false?'Inactivo':'Activo' }}</span></div><p>{{ location.total }} insumos en esta ubicación</p><p class="inventory-location-mode"><strong>Modalidad:</strong> {{ {bruto:'En bruto',porcionado:'Porcionado',mixto:'Híbrida'}[location.modalidad_stock] || 'Sin modalidad definida' }}</p></div><div class="location-card-controls"><button v-if="canManageLocations" type="button" class="inventory-secondary-button location-config-button" :aria-label="`Configurar ${location.name}`" title="Configurar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="settings" /></button></div></header><div class="location-stock-heading"><h4>Insumos con stock normal</h4><AvisoStockMinimo :count="Number(location.sin_minimo||0)" compact /></div><div class="inventory-capacity-row"><div class="inventory-capacity-bar" role="progressbar" :aria-label="`Productos con stock normal en ${location.name}`" :aria-valuenow="location.percent" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`${location.normal} de ${location.total} productos con stock normal`"><span :class="location.tone" :style="{width:location.percent+'%'}" /></div><strong>{{ location.percent }}%</strong></div><p class="inventory-capacity-description">{{ location.normal }} de {{ location.total }} insumos con stock normal. La barra depende del stock mínimo, no de la capacidad física.</p><div class="inventory-location-totals"><button @click="statusList.open('normal',location.id)"><span>Stock normal</span><strong>{{ location.normal }}</strong></button><button @click="statusList.open('bajo',location.id)"><span>Stock bajo</span><strong class="inventory-amber-text">{{ location.bajo }}</strong></button><button @click="statusList.open('sin_stock',location.id)"><span>Sin stock</span><strong class="inventory-red-text">{{ location.sin_stock }}</strong></button></div><footer class="inventory-zone-actions" :class="{'has-receive':canReceive,'has-transfer':location.modalidad_stock==='bruto'&&canRegisterOutgoing}">
+       <NuxtLink class="inventory-secondary-button inventory-location-details" :to="`/inventario/ubicaciones/${location.id}`" :aria-label="`Ver detalles de ${location.name}`"><IconoAplicacion name="eye" aria-hidden="true" /><span>Ver detalles</span></NuxtLink>
+       <NuxtLink v-if="canReceive" class="inventory-primary-button" :aria-label="`Ingresar inventario en ${location.name}`" :to="{path:'/inventario/cargar-zona',query:{ubicacion:location.id}}"><IconoAplicacion name="plus" aria-hidden="true" /><span>Ingresar inventario</span></NuxtLink>
+       <NuxtLink class="inventory-secondary-button location-discount-button" :to="{path:'/inventario/descontar',query:{ubicacion:location.id}}" :aria-label="`Descontar inventario de ${location.name}`"><IconoAplicacion name="minus" aria-hidden="true" /><span>Descontar inventario</span></NuxtLink>
+       <button v-if="location.modalidad_stock==='bruto'&&canRegisterOutgoing" type="button" class="inventory-secondary-button" :disabled="location.activa===false" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" aria-hidden="true" /><span>Transferir inventario</span></button>
+      </footer></article>
       </div>
       <PaginacionSistema v-if="section.pages>1" class="inventory-location-pagination" v-model="locationPage[section.id]" :pages="section.pages" :label="'Paginación de '+section.title.toLowerCase()" />
      </section>
@@ -225,8 +233,8 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
    </template>
 
   </main>
-  <dialog ref="historyDialog" class="inventory-status-dialog inventory-history-browser" aria-labelledby="inventory-history-title"><div class="inventory-history-close-row"><button type="button" class="inventory-status-close" aria-label="Cerrar últimos ingresos" @click="historyDialog.close()"><IconoAplicacion name="close" /></button></div>
-   <section class="inventory-storage-panel inventory-history-panel"><header class="inventory-storage-heading"><div><h2 id="inventory-history-title">Historial de inventario</h2><p>Ingresos, transferencias y bajas de esta sucursal · 10 por página.</p></div></header>
+  <main v-show="historyOpen" class="inventory-main inventory-history-main"><section ref="historyDialog" tabindex="-1" class="inventory-status-dialog inventory-history-browser" aria-labelledby="inventory-history-title">
+   <section class="inventory-storage-panel inventory-history-panel"><header class="inventory-storage-heading"><div><h2 id="inventory-history-title">Historial de inventario</h2><p>Ingresos, transferencias y bajas de esta sucursal · 10 por página.</p></div><button type="button" class="inventory-secondary-button history-back-button" @click="closeHistory">Volver al inventario</button></header>
     <div class="inventory-activity-tabs" role="tablist" aria-label="Categorías del historial"><button v-for="(item,index) in activityTabs" :id="'inventory-tab-'+item.id" :key="item.id" type="button" role="tab" :aria-selected="activityTab===item.id" :aria-controls="'inventory-panel-'+item.id" :tabindex="activityTab===item.id?0:-1" @click="activityTab=item.id" @keydown="moveActivityTab($event,index)">{{ item.label }}</button></div>
     <div :id="'inventory-panel-'+activityTab" role="tabpanel" :aria-labelledby="'inventory-tab-'+activityTab">
     <template v-if="activityTab==='ingresados'">
@@ -234,10 +242,10 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
     <p v-if="historyPending && !history" role="status">Consultando historial…</p><p v-else-if="historyError" role="alert">{{ historyError }} <button class="inventory-secondary-button" @click="refreshHistory">Reintentar</button></p>
     <div v-else ref="historyTable" class="management-table inventory-history-table" :style="{minHeight:historyTableHeight ? historyTableHeight+'px' : undefined}"><table><thead><tr><th>Recepción</th><th>Fecha y hora</th><th>Responsable</th><th>Ubicaciones</th><th>Productos</th><th>Total recibido</th><th>Estado</th><th>Ver</th></tr></thead><tbody :key="historyPage" class="inventory-history-rows"><tr v-for="r in visibleReceipts" :key="r.id"><td data-label="Recepción">{{ r.codigo }}<small v-if="r.documento_proveedor">{{ r.documento_proveedor }}</small></td><td data-label="Fecha y hora">{{ receiptDate(r.recibido_en) }}</td><td data-label="Responsable">{{ r.responsable }}</td><td data-label="Ubicaciones">{{ r.ubicaciones||'Sin detalle' }}</td><td data-label="Productos">{{ r.productos }}</td><td data-label="Total recibido">{{ money(r.total) }}</td><td data-label="Estado"><span class="management-tag">{{ {confirmada:'Confirmada',borrador:'Borrador',cancelada:'Cancelada'}[r.estado]||r.estado }}</span></td><td data-label="Ver"><button type="button" class="inventory-secondary-button inventory-receipt-view" :aria-label="`Ver recepción ${r.codigo}`" @click="viewReceipt(r.id)"><IconoAplicacion name="eye" /></button></td></tr></tbody></table><p v-if="!recentReceipts.length" class="inventory-preview-note">{{ historySearch?'No hay coincidencias.':'Todavía no hay recepciones registradas en esta sucursal.' }}</p></div>
     <PaginacionSistema v-if="historyPages>1" :model-value="historyPage" @update:model-value="changeHistoryPage" :pages="historyPages" label="Paginación del historial">{{ recentReceipts.length }} recepciones</PaginacionSistema>
-    </template><HistorialActividadInventario v-else :category="activityTab" />
+    </template><HistorialActividadInventario v-show="activityTab!=='ingresados'" :category="activityTab" />
     </div>
    </section>
-  </dialog>
+  </section></main>
   <GestionUbicacionesInventario v-if="canManageLocations" ref="locationManager" @changed="updateAll" @receive="openEntry" />
  <dialog ref="expiryDialog" class="inventory-status-dialog inventory-status-report inventory-expiry-dialog" aria-labelledby="expiry-title">
   <header class="inventory-dialog-heading">
@@ -342,7 +350,33 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
 .inventory-home .inventory-stat-grid .inventory-stat-card h2{min-height:0;margin:0}
 .inventory-home .inventory-stat-grid .inventory-expiry-card h2{font-size:clamp(14px,1.3vw,17px)}
 .inventory-history-table{overflow-anchor:none}
-.inventory-history-rows{animation:inventory-history-enter .18s ease-out}
+.inventory-history-panel :deep(.management-table > table > thead > tr > th) {
+  background: #ef1028;
+  color: #fff;
+}
+
+html:not([data-theme="dark"]) .inventory-history-panel :deep(:is(
+  .inventory-storage-heading p,
+  .activity-note,
+  .management-table td,
+  .history-toolbar label,
+  .activity-toolbar label,
+  .history-toolbar input,
+  .activity-toolbar input,
+  .inventory-secondary-button:not(:disabled)
+)) {
+  color: #202b3b;
+}
+
+html:not([data-theme="dark"]) .inventory-history-panel :deep(input::placeholder) {
+  color: #49586b;
+  opacity: 1;
+}
+
+html:not([data-theme="dark"]) .inventory-history-panel :deep(table > thead > tr > th) {
+  font-weight: 700;
+}
+.inventory-history-rows{animation:none}
 @keyframes inventory-history-enter{from{opacity:.45}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.inventory-history-table{overflow-anchor:none}
 .inventory-history-rows{animation:none}}
@@ -351,9 +385,30 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
 .location-stock-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;height:44px;min-height:44px;margin:8px 0}.inventory-home .inventory-location-card .location-stock-heading h4{margin:0;min-width:0;font-size:13px;line-height:1.35;text-align:left}
 .inventory-home .inventory-location-section .inventory-location-card > header{padding-top:0}
 .inventory-home .inventory-location-section .inventory-location-card .inventory-active-tag{position:static;margin-inline-start:auto}
-.inventory-home .inventory-location-section .inventory-location-card > .inventory-zone-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
-.inventory-home .inventory-location-section .inventory-zone-actions > a.inventory-location-details{grid-column:1/-1}
-.inventory-home .inventory-location-section .inventory-zone-actions > *{white-space:normal}
+.inventory-home .inventory-location-section .inventory-location-card > .inventory-zone-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+}
+.inventory-home .inventory-location-section .inventory-location-card > .inventory-zone-actions > * {
+  display: flex;
+  grid-column: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  text-align: center;
+  white-space: normal;
+}
+.inventory-home .inventory-location-section .inventory-zone-actions:not(.has-receive) > .inventory-location-details,
+.inventory-home .inventory-location-section .inventory-zone-actions:not(.has-transfer) > .location-discount-button {
+  grid-column: 1 / -1;
+}
+.inventory-home .inventory-location-section .inventory-zone-actions :deep(svg) {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .inventory-history-table .inventory-receipt-view{width:34px;height:34px;min-height:34px;padding:0;justify-content:center}
 .inventory-history-table .inventory-receipt-view :deep(svg){width:16px;height:16px}
 @media(pointer:coarse){.inventory-history-table .inventory-receipt-view{width:44px;height:44px}}
@@ -416,12 +471,11 @@ const metrics=computed(()=>{const s=data.value?.summary;return [
 </style>
 
 <style scoped>
-.location-outgoing-button{grid-column:1/-1}
 .inventory-location-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .inventory-location-actions button{white-space:nowrap}
-.inventory-history-browser{box-sizing:border-box;width:min(1450px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:14px;overflow:auto}
-.inventory-history-close-row{display:flex;justify-content:flex-end;margin-bottom:4px}.inventory-history-close-row svg{width:20px;height:20px}
-.inventory-history-browser .inventory-history-panel{margin:0}
+.inventory-history-main{box-sizing:border-box;min-width:0;width:100%;max-width:none;margin:0;padding:12px}.inventory-history-browser{position:relative;box-sizing:border-box;width:100%;max-width:100%;height:calc(100dvh - 96px);min-height:320px;margin:0;padding:14px;overflow:auto;scrollbar-gutter:stable}
+.history-back-button{flex:none;white-space:nowrap;min-height:42px}.inventory-history-browser .inventory-storage-heading{align-items:flex-start;gap:12px;flex-wrap:wrap}
+.inventory-history-browser .inventory-history-panel{margin:0}.inventory-history-browser .inventory-history-panel>.inventory-storage-heading{padding-right:0;margin-top:0}.inventory-history-browser .inventory-history-panel h2{margin-top:0}
 .inventory-history-browser .inventory-history-panel h2{font-size:clamp(23px,2.5vw,30px);line-height:1.3}
 @media(max-width:600px){.inventory-history-browser{padding:8px}}
 @media(max-width:600px),(max-width:900px) and (max-height:500px){

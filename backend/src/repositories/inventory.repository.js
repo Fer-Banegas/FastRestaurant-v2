@@ -87,7 +87,7 @@ export async function inventoryReceiptCatalog(session,connection){
 }
 
 export async function inventoryReceiptHistory(session,connection){
- return read(session,async(c,scope)=>({receipts:(await c.query(`SELECT r.id,r.codigo,r.recibido_en,r.fecha_recepcion,r.estado,r.documento_proveedor,u.nombre_completo AS responsable,
+ return read(session,async(c,scope)=>({receipts:(await c.query(`SELECT r.id,r.codigo,r.recibido_en,r.fecha_recepcion,r.hora_recepcion,r.estado,r.documento_proveedor,u.nombre_completo AS responsable,
  count(d.id)::int AS filas,count(DISTINCT e.insumo_id)::int AS productos,
  coalesce(round(sum(d.cantidad*d.costo_unitario),2),0)::text AS total,
  coalesce(string_agg(DISTINCT z.nombre,', '),'') AS ubicaciones
@@ -98,16 +98,17 @@ export async function inventoryReceiptHistory(session,connection){
  WHERE r.empresa_id=$1 AND r.sucursal_id=$2 GROUP BY r.id,u.nombre_completo ORDER BY r.recibido_en DESC,r.id DESC`,scope)).rows}),connection);
 }
 
-export async function inventoryReceiptDetail(session,id){
+export async function inventoryReceiptDetail(session,id,connection){
  return read(session,async(c,scope)=>{
   const params=[...scope,id];
-  const {rows:[receipt]}=await c.query(`SELECT r.id,r.codigo,r.recibido_en,r.fecha_recepcion,r.estado,r.documento_proveedor,u.nombre_completo AS responsable
+  const {rows:[receipt]}=await c.query(`SELECT r.id,r.codigo,r.recibido_en,r.fecha_recepcion,r.hora_recepcion,r.estado,r.documento_proveedor,u.nombre_completo AS responsable
    FROM recepciones r JOIN usuarios u ON u.empresa_id=r.empresa_id AND u.id=r.recibido_por
    WHERE r.empresa_id=$1 AND r.sucursal_id=$2 AND r.id=$3`,params);
   if(!receipt)return null;
-  const {rows}=await c.query(`SELECT i.codigo,i.nombre,z.nombre AS ubicacion,p.nombre AS proveedor,um.codigo AS unidad,
+  const {rows}=await c.query(`SELECT i.codigo,i.nombre,z.nombre AS ubicacion,z.modalidad_stock,p.nombre AS proveedor,um.codigo AS unidad,
    d.cantidad::text,d.costo_unitario::text,round(d.cantidad*d.costo_unitario,2)::text AS subtotal,
-   l.fecha_vencimiento::text AS fecha_vencimiento,d.observaciones
+   l.fecha_vencimiento::text AS fecha_vencimiento,d.observaciones,
+   saldos.anterior::text AS stock_anterior,(saldos.anterior+ingreso.cantidad)::text AS stock_nuevo
    FROM recepciones_detalle d
    JOIN existencias e ON (e.empresa_id,e.sucursal_id,e.id)=(d.empresa_id,d.sucursal_id,d.existencia_id)
    JOIN insumos i ON (i.empresa_id,i.id)=(e.empresa_id,e.insumo_id)
@@ -115,9 +116,26 @@ export async function inventoryReceiptDetail(session,id){
    JOIN proveedores p ON (p.empresa_id,p.id)=(d.empresa_id,d.proveedor_id)
    JOIN unidades_medida um ON (um.empresa_id,um.id)=(d.empresa_id,d.unidad_id)
    LEFT JOIN lotes_insumos l ON (l.empresa_id,l.id)=(e.empresa_id,e.lote_id)
-   WHERE d.empresa_id=$1 AND d.sucursal_id=$2 AND d.recepcion_id=$3 ORDER BY d.creado_en,d.id`,params);
+   LEFT JOIN movimientos_inventario linea ON (linea.empresa_id,linea.sucursal_id,linea.recepcion_detalle_id)=(d.empresa_id,d.sucursal_id,d.id)
+   LEFT JOIN LATERAL (
+    SELECT min(m.ocurrido_en) AS corte,sum(m.cantidad_delta) AS cantidad
+    FROM recepciones_detalle rd
+    JOIN existencias re ON (re.empresa_id,re.sucursal_id,re.id)=(rd.empresa_id,rd.sucursal_id,rd.existencia_id)
+    JOIN movimientos_inventario m ON (m.empresa_id,m.sucursal_id,m.recepcion_detalle_id)=(rd.empresa_id,rd.sucursal_id,rd.id)
+    WHERE (rd.empresa_id,rd.sucursal_id,rd.recepcion_id)=(d.empresa_id,d.sucursal_id,d.recepcion_id)
+      AND (re.insumo_id,re.ubicacion_id)=(e.insumo_id,e.ubicacion_id)
+   ) ingreso ON linea.id IS NOT NULL
+   LEFT JOIN LATERAL (
+    SELECT coalesce(sum(m.cantidad_delta),0) AS anterior
+    FROM existencias ex
+    JOIN movimientos_inventario m ON (m.empresa_id,m.sucursal_id,m.existencia_id)=(ex.empresa_id,ex.sucursal_id,ex.id)
+    WHERE (ex.empresa_id,ex.sucursal_id,ex.insumo_id,ex.ubicacion_id)=(e.empresa_id,e.sucursal_id,e.insumo_id,e.ubicacion_id)
+      AND m.ocurrido_en<ingreso.corte
+   ) saldos ON ingreso.corte IS NOT NULL
+   WHERE d.empresa_id=$1 AND d.sucursal_id=$2 AND d.recepcion_id=$3
+   ORDER BY linea.indice_operacion NULLS LAST,d.creado_en,d.id`,params);
   return {receipt,rows};
- });
+ },connection);
 }
 
 export function inventoryExpiringSupplies(session) {

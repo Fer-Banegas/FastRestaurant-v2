@@ -5,7 +5,7 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   // Los módulos organizan los archivos; los nombres de componentes no llevan prefijo de carpeta.
   components: [{ path: '~/components', pathPrefix: false }],
-  css: ['~/assets/css/main.css', '~/assets/css/dashboard.css', '~/assets/css/order.css', '~/assets/css/order-flow.css', '~/assets/css/tables.css', '~/assets/css/inventory.css', '~/assets/css/management.css', '~/assets/css/dark.css', '~/assets/css/responsive.css'],
+  css: ['~/assets/css/main.css', '~/assets/css/dashboard.css', '~/assets/css/order.css', '~/assets/css/order-flow.css', '~/assets/css/tables.css', '~/assets/css/inventory.css', '~/assets/css/management.css', '~/assets/css/dark.css', '~/assets/css/responsive.css', '~/assets/css/legibility.css'],
   runtimeConfig: {
     apiBase: 'http://127.0.0.1:3001'
   },
