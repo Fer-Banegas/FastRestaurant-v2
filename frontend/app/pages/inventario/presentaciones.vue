@@ -1,9 +1,10 @@
 <script setup>
+import { vInventoryNumber } from '~/utils/inventoryNumericInput'
 import {parseInventoryDecimal,displayInventoryDecimal} from '~/utils/inventoryDecimal'
 definePageMeta({middleware:['auth','inventory-read']})
 useHead({title:'Presentaciones de inventario | FastRestaurant'})
 const {session}=useAuth(),route=useRoute()
-const {data,pending,error}=useInventoryRead('/api/inventario')
+const {data,pending,error,initialRead}=useInventoryRead('/api/inventario')
 const form=reactive({nombre:'',tipo:'caja',contenido:'24',unidad:'unidad',empaques:'1',origen:String(route.query.ubicacion||'')})
 const message=ref(''),review=ref(null)
 const kitchens=computed(()=>(data.value?.locations||[]).filter(l=>l.tipo==='cocina'))
@@ -18,6 +19,7 @@ function prepare(){
  if(!origin||origin.tipo==='cocina'){message.value='Selecciona una ubicación de origen distinta de cocina.';return}
  review.value={nombre:form.nombre.trim(),tipo:form.tipo,contenido:displayInventoryDecimal(content),unidad:form.unidad,empaques:displayInventoryDecimal(packages),total:displayInventoryDecimal(content*(packages/1000000n)),origen:origin.nombre,destino:kitchens.value[0].nombre}
 }
+await initialRead
 </script>
 <template>
  <EstructuraSistema v-if="session" view="inventario"><main class="inventory-main">
@@ -27,9 +29,9 @@ function prepare(){
  <form class="inventory-storage-panel" @submit.prevent="prepare"><h2>Contenido de cada empaque</h2><div class="inventory-pack-grid">
  <label>Nombre del producto<input v-model="form.nombre" required maxlength="100" placeholder="Ej. Arroz, cerveza, ketchup…" /></label>
  <label>Presentación<select v-model="form.tipo"><option value="caja">Caja</option><option value="saco">Saco</option><option value="bote">Bote</option></select></label>
- <label>Contenido por empaque<input v-model="form.contenido" type="number" :min="form.tipo==='caja'?1:0.000001" :step="form.tipo==='caja'?'1':'0.000001'" required /></label>
+ <label>Contenido por empaque<input v-inventory-number v-model="form.contenido" type="text" :inputmode="form.tipo==='caja'?'numeric':'decimal'" maxlength="16" required /></label>
  <label>Unidad del contenido<select v-model="form.unidad"><option v-for="u in allowedUnits" :key="u" :value="u">{{ {unidad:'Unidades',lb:'Libras',kg:'Kilogramos',L:'Litros',ml:'Mililitros'}[u] }}</option></select></label>
- <label>Empaques completos a trasladar<input v-model="form.empaques" type="number" min="1" step="1" required /></label>
+ <label>Empaques completos a trasladar<input v-inventory-number v-model="form.empaques" type="text" inputmode="numeric" maxlength="9" required /></label>
  <label>Ubicación de origen<select v-model="form.origen" required><option value="" disabled>Selecciona una ubicación</option><option v-for="l in (data?.locations||[]).filter(l=>l.tipo!=='cocina')" :key="l.id" :value="l.id">{{ l.nombre }}</option></select></label>
  </div><p class="inventory-preview-note">Arroz: un saco de 25 lb. Cerveza: indica 24, 30 u otra cantidad por caja según la presentación. Ketchup y mayonesa: indica el contenido real del bote en L o ml. Presentaciones distintas deben identificarse por separado; no cambian el contenido de registros históricos.</p>
  <p v-if="message" class="inventory-validation-banner" role="alert">{{ message }}</p><button class="inventory-primary-button" :disabled="pending||Boolean(error)" type="submit">Revisar traslado de prueba</button>

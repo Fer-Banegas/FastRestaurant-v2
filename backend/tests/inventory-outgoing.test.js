@@ -14,19 +14,21 @@ after(()=>pool.end());
 async function fixture(fn){const c=await pool.connect();try{
  await c.query('begin');const identity=(await c.query('select current_database() db,current_user usuario')).rows[0];assert.deepEqual(identity,{db:'fastrestaurant_v2_test',usuario:'fastrestaurant_v2_app'});
  const s=(await c.query("select u.id usuario_id,u.empresa_id,a.sucursal_id from usuarios u join usuarios_sucursales_roles a on a.usuario_id=u.id and a.empresa_id=u.empresa_id where u.nombre_usuario='admin.prueba' and a.activo limit 1")).rows[0];
- const create=stockMode=>manageInventoryLocation(s,{action:'create',operation:randomUUID(),name:'QA salida '+randomUUID(),storageClass:'freezer',stockMode,weightUnit:stockMode==='bruto'?'lb':'oz'},c);
+ const create=stockMode=>manageInventoryLocation(s,{action:'create',operation:randomUUID(),name:'QA salida '+randomUUID(),storageClass:'freezer',conservationType:'congelado',stockMode,weightUnit:stockMode==='bruto'?'lb':'oz'},c);
  const source=(await create('bruto')).id,destination=(await create('porcionado')).id;
  await c.query('set constraints all deferred');
  const today=(await c.query("select (clock_timestamp() at time zone 'America/Tegucigalpa')::date::text fecha")).rows[0].fecha;
  const code='QA-'+randomUUID().slice(0,8);
  await receiveInventory(s,validateReceipt({operation:randomUUID(),header:{fecha:today,documento:'123',observaciones:''},rows:[{codigo:code,nombre:'Materia prima QA',categoria:'Granos',tipo:'materia_prima',presentacion:'granel',contenido:'1',unidad:'lb',cantidad:'30',costo:'100',minimo:'',ubicacion:source,proveedor:'Proveedor QA '+randomUUID().slice(0,8),lote:'QA-'+randomUUID(),perecedero:false,fabricacion:'',vencimiento:'2099-12-31',sinVencimiento:false,motivoVencimiento:'',temperatura:'',condicion:'integro',observaciones:''}]}),c);
  const catalog=await outgoingCatalog(s,source,c);assert.equal(catalog.lots.length,1);
- const input=validateOutgoing({operation:randomUUID(),source,destination,snapshot:catalog.snapshot,reason:'Entrega física para preparación manual',confirm:true,rows:[{productId:catalog.lots[0].insumo_id,quantity:'15'}]});
+ const input=validateOutgoing({operation:randomUUID(),source,destination,snapshot:catalog.snapshot,reasonCode:'porciones',comments:'Entrega física para preparación manual',confirm:true,rows:[{productId:catalog.lots[0].insumo_id,quantity:'15'}]});
  await fn(c,s,input,catalog);
  }finally{await c.query('rollback');c.release()}}
 test('salida real: solo rebaja origen, costo histórico, conciliación e idempotencia',()=>fixture(async(c,s,input,catalog)=>{
  const destinationBefore=(await c.query('select * from existencias where ubicacion_id=$1',[input.destination])).rows;
  const result=await registerOutgoing(s,input,c);assert.equal(result.total,'1500.00');assert.equal(result.rows[0].cantidad,'15.000000');
+ assert.match(result.document.codigo,/^SAL-[A-Z0-9]{8}-[A-Z0-9]{4}$/);
+ assert.equal(result.document.motivo,'Para conversión a porciones · Entrega física para preparación manual');
  assert.equal((await c.query('select cantidad::text from existencias where id=$1',[catalog.lots[0].id])).rows[0].cantidad,'15.000000');
  assert.deepEqual((await c.query('select * from existencias where ubicacion_id=$1',[input.destination])).rows,destinationBefore);
  assert.equal((await registerOutgoing(s,input,c)).repeated,true);
@@ -65,6 +67,22 @@ test('validación exacta y asignación FEFO sin redondear unidades',()=>{
  assert.throws(()=>validateOutgoing({}),{status:400});
 });
 
+test('valida el motivo de salida y exige comentarios solo para Otros',()=>{
+ const input={operation:randomUUID(),source:randomUUID(),destination:randomUUID(),snapshot:'a'.repeat(64),confirm:true,rows:[{productId:randomUUID(),quantity:'1'}]};
+ for(const [reasonCode,label] of [
+  ['porciones','Para conversión a porciones'],
+  ['almacenamiento','Para cambiar almacenamiento'],
+  ['catering','Para atender catering'],
+ ]){
+  assert.equal(validateOutgoing({...input,reasonCode}).reason,label);
+  assert.equal(validateOutgoing({...input,reasonCode,comments:' Nota '}).reason,label+' · Nota');
+ }
+ assert.throws(()=>validateOutgoing({...input,reasonCode:'desconocido'}),{status:400});
+ assert.throws(()=>validateOutgoing({...input,reasonCode:'otros',comments:'  '}),{status:400});
+ assert.throws(()=>validateOutgoing({...input,reasonCode:'otros',comments:'x'.repeat(500)}),{status:400});
+ assert.equal(validateOutgoing({...input,reasonCode:'otros',comments:' Entrega especial '}).reason,'Otros (especifique) · Entrega especial');
+});
+
 test('excluye lotes bloqueados y vencidos de la disponibilidad',()=>fixture(async(c,s,input,catalog)=>{
  await c.query('update lotes_insumos set bloqueado=true where id=$1',[catalog.lots[0].lote_id]);
  assert.equal((await outgoingCatalog(s,input.source,c)).lots.length,0);
@@ -94,4 +112,62 @@ test('historial clasifica salidas, traslados y bajas sin duplicar ni exponer otr
  assert.equal((await inventoryActivityDetail(s,'traslado',transfer.transfer,c)).rows[0].cantidad,'14.000000');
  const outside={...s,sucursal_id:randomUUID()};assert.deepEqual((await inventoryActivityHistory(outside,c)).records,[]);assert.equal(await inventoryActivityDetail(outside,'salida',outgoing.document.id,c),null);
  assert.deepEqual((await inventoryActivityHistory({...s,empresa_id:randomUUID()},c)).records,[]);
+}));
+
+test('baja parcial por lote queda pendiente y solo otro supervisor puede aplicarla una vez',()=>fixture(async(c,s,input,catalog)=>{
+ const {lossCatalog,requestLoss,reviewLoss,validateLoss}=await import('../src/repositories/inventory-loss.repository.js');
+ const {rows:[approver]}=await c.query(`INSERT INTO usuarios(empresa_id,nombre_usuario,nombre_completo,hash_contrasena)
+  VALUES($1,$2,'Supervisor QA temporal',$3) RETURNING id`,[s.empresa_id,'qa-'+randomUUID(),randomUUID()]);
+ const {rows:[role]}=await c.query("INSERT INTO roles(empresa_id,codigo,nombre) VALUES($1,$2,'Aprobación QA temporal') RETURNING id",[s.empresa_id,'qa-'+randomUUID()]);
+ await c.query("INSERT INTO permisos(empresa_id,codigo,descripcion) VALUES($1,'inventario.ajustes.aprobar','QA temporal') ON CONFLICT DO NOTHING",[s.empresa_id]);
+ await c.query("INSERT INTO roles_permisos(empresa_id,rol_id,permiso_id) SELECT empresa_id,$2,id FROM permisos WHERE empresa_id=$1 AND codigo IN('inventario.ver','inventario.ajustes.aprobar')",[s.empresa_id,role.id]);
+ await c.query("INSERT INTO usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)",[s.empresa_id,s.sucursal_id,approver.id,role.id]);
+ const reviewer={...s,usuario_id:approver.id};
+ const lot=(await lossCatalog(s,input.source,c)).lots[0];
+ const body={operation:randomUUID(),location:input.source,reason:'Parte del lote dañada',rows:[{id:lot.id,version:lot.version,quantity:'4.5'}]};
+ const request=await requestLoss(s,validateLoss(body),c);
+ const stock=async()=>(await c.query('SELECT cantidad::text FROM existencias WHERE id=$1',[lot.id])).rows[0].cantidad;
+ assert.equal(await stock(),'30.000000');
+ assert.equal((await requestLoss(s,validateLoss(body),c)).id,request.id);
+ assert.equal((await lossCatalog(reviewer,input.source,c)).requests[0].id,request.id);
+ await assert.rejects(reviewLoss(s,request.id,{decision:'approve'},c),{status:403});
+ await c.query("INSERT INTO usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)",[s.empresa_id,s.sucursal_id,s.usuario_id,role.id]);
+ await assert.rejects(reviewLoss(s,request.id,{decision:'approve'},c),{status:403});
+ const stale=await requestLoss(s,validateLoss({...body,operation:randomUUID()}),c);
+ assert.equal((await reviewLoss(reviewer,request.id,{decision:'approve'},c)).estado,'aplicado');
+ assert.equal(await stock(),'25.500000');
+ assert.equal((await reviewLoss(reviewer,request.id,{decision:'approve'},c)).estado,'aplicado');
+ assert.equal(await stock(),'25.500000');
+ await assert.rejects(reviewLoss(reviewer,stale.id,{decision:'approve'},c),{status:409});
+ assert.equal((await reviewLoss(reviewer,stale.id,{decision:'reject',reason:'Cambió el saldo'},c)).estado,'rechazado');
+ await c.query('SET CONSTRAINTS ALL IMMEDIATE');
+ assert.equal((await c.query('SELECT count(*)::int n FROM movimientos_inventario WHERE clave_operacion=$1',[body.operation])).rows[0].n,1);
+ assert.equal((await c.query('SELECT count(*)::int n FROM movimientos_inventario WHERE clave_operacion=$1',[stale.codigo.slice(5)])).rows[0].n,0);
+}));
+
+test('El destino incompatible bloquea salida y cierre sin descontar stock',()=>fixture(async(c,s,input,catalog)=>{
+ const previous=process.env.INVENTORY_ENFORCE_CONSERVATION;
+ process.env.INVENTORY_ENFORCE_CONSERVATION='true';
+ try{
+  await c.query("UPDATE insumos SET tipos_conservacion=ARRAY['refrigerado'] WHERE id=$1",[input.rows[0].productId]);
+  const updated=await outgoingCatalog(s,input.source,c);
+  assert.equal(updated.conservationEnforced,true);
+  await assert.rejects(
+   registerOutgoing(s,{...input,snapshot:updated.snapshot},c),
+   error=>error.status===409 && /tipo de conservación/.test(error.message)
+  );
+  const {listInventoryLocations}=await import('../src/repositories/inventory-locations.repository.js');
+  const source=(await listInventoryLocations(s,c)).locations.find(location=>location.id===input.source);
+  await assert.rejects(manageInventoryLocation(s,{
+   action:'deactivate',operation:randomUUID(),source:source.id,snapshot:source.snapshot,
+   destination:input.destination,reason:'Prueba de conservación',confirmReceived:true
+  },c),error=>error.status===409 && /Insumos incompatibles/.test(error.message));
+  assert.equal((await c.query('SELECT cantidad::text FROM existencias WHERE id=$1',[catalog.lots[0].id])).rows[0].cantidad,'30.000000');
+  await c.query("UPDATE insumos SET tipos_conservacion=ARRAY['congelado','refrigerado'] WHERE id=$1",[input.rows[0].productId]);
+  const compatible=await outgoingCatalog(s,input.source,c);
+  assert.equal((await registerOutgoing(s,{...input,snapshot:compatible.snapshot},c)).total,'1500.00');
+ }finally{
+  if(previous===undefined)delete process.env.INVENTORY_ENFORCE_CONSERVATION;
+  else process.env.INVENTORY_ENFORCE_CONSERVATION=previous;
+ }
 }));

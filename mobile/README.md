@@ -10,9 +10,22 @@ Desde esta carpeta, con PostgreSQL, backend y web ya encendidos:
 flutter run -d emulator-5554 --dart-define-from-file=config/emulador.example.json
 ```
 
-El archivo de ejemplo apunta a `http://10.0.2.2:3000`: dirección especial del equipo anfitrión desde el emulador Android. El puerto 3000 es el proxy `/api` existente en Nuxt, que reenvía al backend. No es una IP de instalación ni se usa como valor predeterminado dentro del código.
+El archivo de ejemplo apunta a `http://10.0.2.2:3001`: dirección especial del equipo anfitrión desde el emulador Android. El puerto 3001 es el proxy `/api` existente en Nuxt, que reenvía al backend. No es una IP de instalación ni se usa como valor predeterminado dentro del código.
 
 La pantalla provisional permite comprobar API, iniciar sesión con una cuenta existente, seleccionar sucursal si corresponde, consultar la sesión y cerrarla. No crea cuentas ni registra inventario. El diseño definitivo vendrá con las referencias web del propietario.
+
+## Teléfono físico por USB
+
+Con backend y Nuxt encendidos en el Mac, conecta el teléfono por USB y ejecuta desde esta carpeta:
+
+```sh
+adb reverse tcp:3001 tcp:3001
+flutter run --dart-define-from-file=config/telefono-usb.example.json
+```
+
+El túnel USB conecta el puerto 3001 del teléfono con Nuxt en el Mac. La app puede usar la misma dirección aunque el Mac cambie de red. Si el teléfono se desconecta, vuelve a ejecutar `adb reverse tcp:3001 tcp:3001` al reconectarlo. Si hay varios dispositivos, selecciona el teléfono con `adb -s SERIAL` y `flutter run -d SERIAL`.
+
+Para restaurar el túnel automáticamente durante las pruebas, consulta el identificador con `adb devices` y deja una terminal abierta con `sh config/reconectar-usb.sh SERIAL 3001`. El script espera al teléfono indicado y recrea el túnel tras cada reconexión. Si ADB no está en el PATH, pasa su ruta mediante la variable `ADB`. Si la app ya mostró un error de conexión, usa «Reintentar sesión guardada» cuando el túnel esté disponible.
 
 ## Teléfono físico en la LAN
 

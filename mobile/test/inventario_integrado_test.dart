@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/compartido/conexion/cliente_api.dart';
-import 'package:mobile/modulos/inventario/inventario_integrado.dart';
+import 'package:mobile/compartido/conexion/vista_web_integrada.dart';
 
 class ApiInventarioPrueba extends ClienteApi {
   ApiInventarioPrueba(this.permitido) : super('http://servidor:3000');
@@ -26,11 +26,11 @@ void main() {
     addTearDown(denegada.cerrar);
     addTearDown(permitida.cerrar);
     await expectLater(
-      InventarioIntegrado().abrir(denegada, '/inventario', oscuro: true),
+      VistaWebIntegrada().abrir(denegada, '/inventario', oscuro: true),
       throwsA(isA<ErrorApi>().having((e) => e.estado, 'estado', 403)),
     );
     await expectLater(
-      InventarioIntegrado().abrir(
+      VistaWebIntegrada().abrir(
         permitida,
         'https://otro-servidor',
         oscuro: true,
@@ -39,15 +39,15 @@ void main() {
     );
     MethodCall? llamada;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(InventarioIntegrado.canal, (call) async {
+        .setMockMethodCallHandler(VistaWebIntegrada.canal, (call) async {
           llamada = call;
           return null;
         });
     addTearDown(
       () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(InventarioIntegrado.canal, null),
+          .setMockMethodCallHandler(VistaWebIntegrada.canal, null),
     );
-    await InventarioIntegrado().abrir(
+    await VistaWebIntegrada().abrir(
       permitida,
       '/inventario/insumos',
       oscuro: true,

@@ -91,11 +91,8 @@ html[data-theme="dark"] .orders-table td:before{color:#becce1}
 html[data-theme="dark"] .new-order-heading p{color:#becce1}
 html[data-theme="dark"] .preview-badge{border:1px solid #777064;background:#1a2434;color:#c3ab84}
 html[data-theme="dark"] .order-steps{background:#22222d99}
-html[data-theme="dark"] .order-steps li{background:#22222dbf;border:1px solid #35445a;color:#becce1}
+html[data-theme="dark"] .order-steps li:not([aria-current]){background:#22222dbf;border-color:#35445a;color:#becce1}
 html[data-theme="dark"] .order-steps li:not(:last-child):after{color:#becce1}
-html[data-theme="dark"] .order-steps li>span{background:#2a2a36;color:#b1bbca}
-html[data-theme="dark"] .order-steps li[aria-current]{border-color:#781e25}
-html[data-theme="dark"] .order-steps li[aria-current]>span{color:#f57f88;background:#22222d}
 html[data-theme="dark"] .menu-categories button{background:#1e2a3c;color:#9ea6b5}
 html[data-theme="dark"] .menu-categories .active{color:#ffffff}
 html[data-theme="dark"] .menu-categories button:not(.active):hover{background:#1e2a3c}
@@ -151,12 +148,10 @@ html[data-theme="dark"] .product-dialog-total{color:#becce1}
 html[data-theme="dark"] .product-dialog-total strong{color:#e6edf8}
 html[data-theme="dark"] .cart-confirm-dialog p{color:#b9c0cc}
 
-html[data-theme="dark"] .flow-steps li > button > span{background:#1e2a3c;color:#b1bbca}
-html[data-theme="dark"] .flow-steps li[aria-current] > button > span{background:#1a2434;color:#f57f88}
-html[data-theme="dark"] .flow-steps li.completed > button{color:#aab3c1}
-html[data-theme="dark"] .flow-steps li.completed svg{color:#e6edf8}
-html[data-theme="dark"] .order-channel-switch button{color:#b4bcca;background:#1a2434;border:1px solid #35445a}
-html[data-theme="dark"] .order-channel-switch button.active{color:#f1838e;background:#1a2434;border-color:#7c6468}
+html[data-theme="dark"] .flow-steps li:not([aria-current]) > button > span{background:#1e2a3c;color:#b1bbca}
+html[data-theme="dark"] .flow-steps li.completed > button{color:inherit}
+html[data-theme="dark"] .flow-steps li.completed svg{color:inherit}
+html[data-theme="dark"] .order-channel-switch button:not(.active){color:#b4bcca;background:#1a2434;border:1px solid #35445a}
 html[data-theme="dark"] .flow-card{background:#22222d;border:1px solid #35445a}
 html[data-theme="dark"] .flow-card-heading > svg{color:#9ea9be}
 html[data-theme="dark"] .flow-card-heading p,html[data-theme="dark"] .table-selection-heading p{color:#bfc6d4}
@@ -218,7 +213,6 @@ html[data-theme="dark"] .review-order-table tr{border-top:1px solid #35445a}
 html[data-theme="dark"] .review-order-table td:before{color:#c2cbd8}
 }
 html[data-theme="dark"] .local-client-step{background:linear-gradient(120deg,#22222d80,#2a2a3650)}
-html[data-theme="dark"] .local-client-step .flow-steps li[aria-current]{border-color:#7f1f27}
 html[data-theme="dark"] .local-details-form h2{color:#e6edf8}
 html[data-theme="dark"] .local-order-data .flow-field{color:#abb7ca}
 html[data-theme="dark"] .local-order-data .flow-field input{background:#22222d;border-color:#35445a;color:#e6edf8}

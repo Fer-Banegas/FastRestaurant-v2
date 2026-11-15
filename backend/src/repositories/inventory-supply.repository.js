@@ -1,3 +1,4 @@
+import { assertAvailableSupplyName } from './inventory-supply-name.repository.js';
 import {isBottledDrinkCategory,validDrinkVolume} from '../services/soft-drink-volumes.js';
 import {supplyUnitDefinitions} from '../services/inventory-supply-units.js';
 import {pool} from '../config/database.js';
@@ -48,6 +49,7 @@ export async function createSupply(session,input,connection){
   if(!access)throw new ReceiptError(403,'No tienes permiso para registrar insumos.');
   const [existing]=await rows('SELECT id,codigo,creado_en FROM insumos WHERE empresa_id=$1 AND id=$2',[company,input.operation]);
   if(existing){if(!connection)await client.query('COMMIT');return existing}
+  await assertAvailableSupplyName(client,company,input.name);
   await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.clave_operacion',$3,true),set_config('app.sesion_id',$4,true)",[actor,'Alta de ficha desde catálogo',input.operation,session.id||'']);
   const categories=await rows('SELECT id,activa FROM categorias_insumos WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[company,input.category]);
   if(categories.length>1||categories[0]?.activa===false)throw new ReceiptError(409,'Categoría ambigua o inactiva.');
@@ -67,9 +69,9 @@ export async function createSupply(session,input,connection){
   const [{sequence}]=await rows(`SELECT coalesce(max(substring(codigo from '[0-9]+$')::numeric),0)+1 AS sequence
    FROM insumos WHERE empresa_id=$1 AND codigo ~ $2`,[company,'^'+input.prefix+'[0-9]+$']);
   const code=input.prefix+String(sequence).padStart(3,'0');
-  const [product]=await rows(`INSERT INTO insumos(id,empresa_id,categoria_id,unidad_base_id,codigo,nombre,tipo,descripcion,perecedero,presentacion_tipo,contenido_presentacion,unidad_contenido_id,modalidad_stock)
-   VALUES($1,$2,$3,$4,$5,$6,'materia_prima',$7,$8,$9,$10,$11,$12) RETURNING id,codigo,creado_en`,
-   [input.operation,company,category.id,baseUnit.id,code,input.name,input.description,input.perishable,softDrink?'unidad':beveragePack?'caja':portioned?'porcion':input.dimension==='conteo'?'unidad':'granel',content,beveragePack?baseUnit.id:currentUnit.id,stockMode]);
+  const [product]=await rows(`INSERT INTO insumos(id,empresa_id,categoria_id,unidad_base_id,codigo,nombre,tipo,descripcion,perecedero,presentacion_tipo,contenido_presentacion,unidad_contenido_id,modalidad_stock,tipos_conservacion)
+   VALUES($1,$2,$3,$4,$5,$6,'materia_prima',$7,$8,$9,$10,$11,$12,$13) RETURNING id,codigo,creado_en`,
+   [input.operation,company,category.id,baseUnit.id,code,input.name,input.description,input.perishable,softDrink?'unidad':beveragePack?'caja':portioned?'porcion':input.dimension==='conteo'?'unidad':'granel',content,beveragePack?baseUnit.id:currentUnit.id,stockMode,input.conservationTypes??null]);
   if(input.provider){
    const suppliers=await rows('SELECT id,activo FROM proveedores WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[company,input.provider]);
    if(suppliers.length>1||suppliers[0]?.activo===false)throw new ReceiptError(409,'Proveedor ambiguo o inactivo.');
@@ -87,7 +89,7 @@ export async function createSupply(session,input,connection){
  }
 }
 
-export async function editSupply(session,{id,name,description,version,minimum:minimumInput,stockVersion,stockMode,provider,category,perishable,softDrinkVolume},connection){
+export async function editSupply(session,{id,name,description,version,minimum:minimumInput,stockVersion,stockMode,provider,category,perishable,softDrinkVolume,conservationTypes},connection){
  if(stockMode!==undefined&&!['bruto','porcionado','mixto'].includes(stockMode))throw new ReceiptError(400,'Selecciona una modalidad válida.');
  const minimum=validateSupplyMinimum(minimumInput);
  if(minimum!==null&&(typeof stockVersion!=='string'||!/^[a-f0-9]{32}$/.test(stockVersion)))throw new ReceiptError(400,'Vuelve a consultar los mínimos del insumo.');
@@ -101,10 +103,11 @@ export async function editSupply(session,{id,name,description,version,minimum:mi
   if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+company]);
   if(!await hasSupplyPermission(rows,session,'inventario.insumos.editar'))throw new ReceiptError(403,'No tienes permiso para editar insumos.');
-  const [current]=await rows(`SELECT nombre,descripcion,categoria_id,perecedero,modalidad_stock,presentacion_tipo,contenido_presentacion::text,unidad_contenido_id,(SELECT p.nombre FROM insumos_proveedores ip JOIN proveedores p ON (p.empresa_id,p.id)=(ip.empresa_id,ip.proveedor_id) AND p.activo WHERE ip.empresa_id=insumos.empresa_id AND ip.insumo_id=insumos.id ORDER BY p.nombre LIMIT 1) AS proveedor,(SELECT nombre FROM categorias_insumos WHERE id=insumos.categoria_id AND empresa_id=insumos.empresa_id) AS categoria,(SELECT codigo FROM unidades_medida WHERE id=insumos.unidad_base_id AND empresa_id=insumos.empresa_id) AS unidad_base,actualizado_en::text AS version
+  const [current]=await rows(`SELECT nombre,descripcion,categoria_id,perecedero,modalidad_stock,tipos_conservacion,presentacion_tipo,contenido_presentacion::text,unidad_contenido_id,(SELECT p.nombre FROM insumos_proveedores ip JOIN proveedores p ON (p.empresa_id,p.id)=(ip.empresa_id,ip.proveedor_id) AND p.activo WHERE ip.empresa_id=insumos.empresa_id AND ip.insumo_id=insumos.id ORDER BY p.nombre LIMIT 1) AS proveedor,(SELECT nombre FROM categorias_insumos WHERE id=insumos.categoria_id AND empresa_id=insumos.empresa_id) AS categoria,(SELECT codigo FROM unidades_medida WHERE id=insumos.unidad_base_id AND empresa_id=insumos.empresa_id) AS unidad_base,actualizado_en::text AS version
    FROM insumos WHERE empresa_id=$1 AND id=$2 AND activo FOR UPDATE`,[company,id]);
   if(!current)throw new ReceiptError(404,'El insumo ya no está disponible.');
   if(current.version!==version)throw new ReceiptError(409,'La ficha cambió. Cierra el formulario y vuelve a abrirla.');
+  if(name!==current.nombre)await assertAvailableSupplyName(client,company,name,id);
   const effectiveCategory=category??current.categoria;
   if(isBottledDrinkCategory(effectiveCategory))stockMode='porcionado';
   if(minimum!==null&&['PORCION','UNIDAD'].includes(current.unidad_base)&&!/^\d+(?:\.0+)?$/.test(minimum))throw new ReceiptError(400,'El mínimo debe ser un número entero de porciones.');
@@ -145,9 +148,10 @@ export async function editSupply(session,{id,name,description,version,minimum:mi
    }
   }
   const minimumChanged=await saveSupplyMinimum(client,session,id,minimum,stockVersion);
-  if(volumeChanged||categoryId!==current.categoria_id||(perishable!==undefined&&perishable!==current.perecedero)||providerChanged||current.nombre!==name||current.descripcion!==description||minimumChanged||(stockMode!==undefined&&stockMode!==current.modalidad_stock)){
-   const [updated]=await rows(`UPDATE insumos SET nombre=$3,descripcion=$4,modalidad_stock=coalesce($5,modalidad_stock),categoria_id=$6,perecedero=coalesce($7,perecedero),contenido_presentacion=coalesce($8,contenido_presentacion)
-    WHERE empresa_id=$1 AND id=$2 RETURNING actualizado_en`,[company,id,name,description,stockMode??null,categoryId,perishable??null,volumeChanged?softDrinkVolume:null]);
+  const conservationChanged=conservationTypes!==undefined && JSON.stringify(conservationTypes)!==JSON.stringify(current.tipos_conservacion);
+  if(conservationChanged||volumeChanged||categoryId!==current.categoria_id||(perishable!==undefined&&perishable!==current.perecedero)||providerChanged||current.nombre!==name||current.descripcion!==description||minimumChanged||(stockMode!==undefined&&stockMode!==current.modalidad_stock)){
+   const [updated]=await rows(`UPDATE insumos SET nombre=$3,descripcion=$4,modalidad_stock=coalesce($5,modalidad_stock),categoria_id=$6,perecedero=coalesce($7,perecedero),contenido_presentacion=coalesce($8,contenido_presentacion),tipos_conservacion=coalesce($9,tipos_conservacion)
+    WHERE empresa_id=$1 AND id=$2 RETURNING actualizado_en`,[company,id,name,description,stockMode??null,categoryId,perishable??null,volumeChanged?softDrinkVolume:null,conservationTypes??null]);
    result={changed:true,...updated};
   }
   if(!connection)await client.query('COMMIT');

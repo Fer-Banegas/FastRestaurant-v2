@@ -1,29 +1,38 @@
 import 'package:flutter/services.dart';
-import '../../compartido/conexion/cliente_api.dart';
+import 'cliente_api.dart';
 
 /// Android reutiliza el módulo web completo del servidor LAN.
 /// El canal nativo no recibe credenciales PostgreSQL ni contraseñas.
-class InventarioIntegrado {
-  static const canal = MethodChannel('fastrestaurant/inventario');
-  static const rutas = {
+class VistaWebIntegrada {
+  static const canal = MethodChannel('fastrestaurant/vista_web');
+  static const rutasInventario = {
     '/inventario',
     '/inventario/insumos',
     '/inventario/proveedores',
   };
+
+  static const rutasPedidos = {'/pedidos/nuevo', '/mesas'};
 
   Future<void> abrir(
     ClienteApi api,
     String ruta, {
     required bool oscuro,
   }) async {
-    if (!rutas.contains(ruta)) {
-      throw const ErrorApi('Pantalla de inventario no válida.');
+    final inventario = rutasInventario.contains(ruta);
+    if (!inventario && !rutasPedidos.contains(ruta)) {
+      throw const ErrorApi('Pantalla no válida.');
     }
     // Verificación vigente antes de transferir la sesión al visor del mismo origen.
     final sesion = await api.solicitar('GET', '/api/auth/me');
-    if (!(sesion['permisos'] as List).contains('inventario.ver')) {
+    final permisos = sesion['permisos'] as List;
+    final permitido = inventario
+        ? permisos.contains('inventario.ver')
+        : permisos.contains('dashboard.ver') &&
+              (permisos.contains('pedidos.ver_propios') ||
+                  permisos.contains('pedidos.ver_sucursal'));
+    if (!permitido) {
       throw const ErrorApi(
-        'No tienes permiso para consultar inventario.',
+        'No tienes permiso para abrir esta pantalla.',
         estado: 403,
       );
     }
@@ -46,11 +55,11 @@ class InventarioIntegrado {
       });
     } on MissingPluginException {
       throw const ErrorApi(
-        'El inventario integrado está disponible primero en Android. Reinicia la app después de compilar.',
+        'La vista integrada está disponible primero en Android. Reinicia la app después de compilar.',
       );
     } on PlatformException {
       throw const ErrorApi(
-        'No fue posible abrir el inventario. Comprueba la dirección del servidor web.',
+        'No fue posible abrir la pantalla. Comprueba la dirección del servidor web.',
       );
     }
   }

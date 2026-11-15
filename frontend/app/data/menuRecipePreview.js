@@ -1,0 +1,37 @@
+// Porciones, costos en centavos y saldos ficticios para la configuración local.
+export const previewSupplies = [
+  { id: 'res', nombre: 'Carne de res', codigo: 'DEMO-01', cost: 4200, stock: 38 },
+  { id: 'pan', nombre: 'Pan de hamburguesa', codigo: 'DEMO-02', cost: 800, stock: 30 },
+  { id: 'vegetales', nombre: 'Vegetales para hamburguesa', codigo: 'DEMO-03', cost: 600, stock: 24 },
+  { id: 'cheddar', nombre: 'Queso cheddar', codigo: 'DEMO-04', cost: 650, stock: 40 },
+  { id: 'naranja', nombre: 'Porción de naranja para jugo', codigo: 'DEMO-05', cost: 2200, stock: 56 },
+  { id: 'flan', nombre: 'Porción de flan', codigo: 'DEMO-06', cost: 2800, stock: 14 },
+  { id: 'papas', nombre: 'Porción de papas fritas', codigo: 'DEMO-07', cost: 1800, stock: 18 },
+  // Referencias porcionadas de las capturas, con costos de ejemplo.
+  { id: 'camaron-8oz', nombre: 'Camarones 8oz', codigo: 'VMAR-002', cost: 7400, stock: 0 },
+  { id: 'res-8oz', nombre: 'Carne de Res 8oz', codigo: 'VCAR-001', cost: 4400, stock: 0 },
+]
+
+export const previewSuppliesById = new Map(previewSupplies.map(item => [item.id, item]))
+
+export const previewRecipes = {
+  hamburguesa: ['res', 'pan', 'vegetales', 'cheddar'],
+  jugo: ['naranja'],
+  flan: ['flan'],
+  'extra-papas-fritas': ['papas'],
+}
+
+export function summarizePreviewRecipe(ingredients) {
+  if (!ingredients?.length) return { cost: null, capacity: null }
+  let cost = 0
+  let capacity = Infinity
+  for (const { supplyId, portions } of ingredients) {
+    const supply = previewSuppliesById.get(supplyId)
+    if (!supply || !Number.isSafeInteger(portions) || portions < 1) {
+      return { cost: null, capacity: null }
+    }
+    cost += supply.cost * portions
+    capacity = Math.min(capacity, Math.floor(supply.stock / portions))
+  }
+  return { cost, capacity }
+}

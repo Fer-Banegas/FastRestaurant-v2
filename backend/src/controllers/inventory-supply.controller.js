@@ -1,3 +1,4 @@
+import { validateSupplyConservation } from '../services/inventory-conservation.js';
 import {supplyUnitDefinitions} from '../services/inventory-supply-units.js';
 import {createSupply,editSupply} from '../repositories/inventory-supply.repository.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
@@ -24,7 +25,7 @@ export async function registerSupply(req,res,next){
  }
  const prefix='V'+body.category.slice(0,3).toUpperCase()+'-';
  try{
-  const product=await createSupply(req.session,{softDrinkVolume:body.softDrinkVolume,packSize:body.packSize,portionSize:body.portionSize,stockMode:body.stockMode,minimum:body.minimum,operation,category,unit,dimension,name,provider,perishable,prefix,
+  const product=await createSupply(req.session,{softDrinkVolume:body.softDrinkVolume,packSize:body.packSize,portionSize:body.portionSize,stockMode:body.stockMode,conservationTypes:validateSupplyConservation(body.conservationTypes),minimum:body.minimum,operation,category,unit,dimension,name,provider,perishable,prefix,
    description:[description,conservation&&'Conservación: '+conservation].filter(Boolean).join('\n')||null});
   return res.status(201).json(product);
  }catch(error){
@@ -36,7 +37,7 @@ export async function registerSupply(req,res,next){
 
 export async function updateSupply(req,res,next){
  const {id}=req.params;
- const {name,description,version,minimum,stockVersion,stockMode,provider,category,perishable,softDrinkVolume}=req.body??{};
+ const {name,description,version,minimum,stockVersion,stockMode,provider,category,perishable,softDrinkVolume,conservationTypes}=req.body??{};
  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)||
    (category!==undefined&&!categories.has(category))||(perishable!==undefined&&typeof perishable!=='boolean')||
    (provider!==undefined&&(typeof provider!=='string'||provider.length>120))||
@@ -46,7 +47,7 @@ export async function updateSupply(req,res,next){
   return res.status(400).json({message:'Revisa el nombre y las observaciones del insumo.'});
  }
  try{
-  return res.json(await editSupply(req.session,{id,name:name.trim(),description:description.trim()||null,version,minimum,stockVersion,stockMode,provider,category:category===undefined?undefined:categories.get(category),perishable,softDrinkVolume}));
+  return res.json(await editSupply(req.session,{id,name:name.trim(),description:description.trim()||null,version,minimum,stockVersion,stockMode,provider,category:category===undefined?undefined:categories.get(category),perishable,softDrinkVolume,conservationTypes:validateSupplyConservation(conservationTypes)}));
  }catch(error){
   if(error instanceof ReceiptError)return res.status(error.status).json({message:error.message});
   return next(error);

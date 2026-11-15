@@ -18,14 +18,14 @@ import org.json.JSONObject
 import android.util.Base64
 
 /** Visor del módulo web existente. No modifica reglas ni opera fuera de la LAN configurada. */
-class InventarioActivity : Activity() {
+class VistaWebActivity : Activity() {
     companion object {
         fun configuracionValida(origen: String, ruta: String, cookie: String): Boolean {
             val uri = Uri.parse(origen)
             return uri.scheme in listOf("http", "https") && !uri.host.isNullOrEmpty() &&
                 uri.userInfo == null && uri.query == null && uri.fragment == null &&
                 (uri.path.isNullOrEmpty() || uri.path == "/") &&
-                ruta in listOf("/inventario", "/inventario/insumos", "/inventario/proveedores") &&
+                ruta in listOf("/inventario", "/inventario/insumos", "/inventario/proveedores", "/pedidos/nuevo", "/mesas") &&
                 Regex("^fr_session=[0-9a-f]{64}; Path=/; HttpOnly; SameSite=Lax(; Secure)?$").matches(cookie)
         }
     }
@@ -36,6 +36,7 @@ class InventarioActivity : Activity() {
     private var selector: ValueCallback<Array<Uri>>? = null
     private var pendiente: ByteArray? = null
     private var permiteDescarga = false
+    private var inventario = false
     private var cargado = false
     private var impresion: WebView? = null
     private fun mismoOrigen(url: String): Boolean {
@@ -43,9 +44,15 @@ class InventarioActivity : Activity() {
         fun puerto(u: Uri) = if (u.port >= 0) u.port else if (u.scheme == "https") 443 else 80
         return u.scheme == o.scheme && u.host == o.host && puerto(u) == puerto(o) && u.userInfo == null
     }
+    private fun esRutaInventario(path: String) =
+        path == "/inventario" || path.startsWith("/inventario/")
+
     private fun pantallaPermitida(url: String): Boolean {
         val path = Uri.parse(url).path ?: ""
-        return mismoOrigen(url) && (path == "/inventario" || path.startsWith("/inventario/"))
+        return mismoOrigen(url) && (
+            path == "/pedidos/nuevo" || path == "/mesas" ||
+                (inventario && esRutaInventario(path))
+            )
     }
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(state: Bundle?) {
@@ -54,6 +61,7 @@ class InventarioActivity : Activity() {
         val ruta = intent.getStringExtra("ruta") ?: ""
         val cookie = intent.getStringExtra("cookie") ?: ""
         if (!configuracionValida(origen, ruta, cookie)) { finish(); return }
+        inventario = ruta.startsWith("/inventario")
         // Evita que el token permanezca en los extras o en el estado guardado.
         intent.removeExtra("cookie")
         val oscuro = intent.getBooleanExtra("oscuro", true)
@@ -95,7 +103,7 @@ class InventarioActivity : Activity() {
                 if (url.startsWith("blob:")) { descargar(url, "reporte.pdf"); return true }
                 if (pantallaPermitida(url)) return false
                 if (mismoOrigen(url) && request.url.path in listOf("/dashboard", "/login")) { confirmarSalida(); return true }
-                Toast.makeText(this@InventarioActivity, "Esta opción se abre fuera del módulo de inventario.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@VistaWebActivity, "Vuelve a la app para consultar otros módulos.", Toast.LENGTH_SHORT).show()
                 return true
             }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -120,10 +128,12 @@ class InventarioActivity : Activity() {
                           if(this.download || this.href.startsWith('blob:')){FastRestaurantAndroid.descargar(this.href,this.download||'reporte.pdf');return;}
                           return clickOriginal.call(this);
                         };
+                        const permitida = path => path === '/pedidos/nuevo' || path === '/mesas' ||
+                          ($inventario && (path === '/inventario' || path.startsWith('/inventario/')));
                         document.addEventListener('click',e=>{
                           const a=e.target.closest?.('a');if(!a)return;
                           if(a.download || a.href.startsWith('blob:')){e.preventDefault();e.stopImmediatePropagation();FastRestaurantAndroid.descargar(a.href,a.download||'reporte.pdf');return;}
-                          try {const u=new URL(a.href);if(u.origin===location.origin && !(u.pathname==='/inventario'||u.pathname.startsWith('/inventario/'))){e.preventDefault();e.stopImmediatePropagation();FastRestaurantAndroid.fueraDeInventario(u.pathname);}}catch(x){}
+                          try {const u=new URL(a.href);if(u.origin===location.origin && !permitida(u.pathname)){e.preventDefault();e.stopImmediatePropagation();FastRestaurantAndroid.fueraDeModulo(u.pathname);}}catch(x){}
                         },true);
                         window.print=()=>FastRestaurantAndroid.imprimir(document.documentElement.outerHTML);
                         document.addEventListener('load',e=>{if(e.target.tagName==='IFRAME'){try{e.target.contentWindow.print=()=>FastRestaurantAndroid.imprimir(e.target.contentDocument.documentElement.outerHTML);}catch(x){}}},true);
@@ -132,7 +142,7 @@ class InventarioActivity : Activity() {
                 """.trimIndent(), null)
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
-                if (request.isForMainFrame) mostrarError("No se pudo cargar inventario. Comprueba el Wi-Fi y que web y backend estén encendidos; toca este aviso para reintentar. No se confirmó ninguna operación.")
+                if (request.isForMainFrame) mostrarError("No se pudo cargar esta pantalla. Comprueba el Wi-Fi y que web y backend estén encendidos; toca este aviso para reintentar. No se confirmó ninguna operación.")
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (request.isForMainFrame) mostrarError("El servidor no pudo mostrar esta pantalla. Comprueba la sesión y la dirección web de la instalación.")
@@ -144,7 +154,7 @@ class InventarioActivity : Activity() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 entregarAdjunto(null)
                 selector = callback
-                AlertDialog.Builder(this@InventarioActivity)
+                AlertDialog.Builder(this@VistaWebActivity)
                     .setTitle("Adjuntar factura")
                     .setItems(arrayOf("Galería", "Archivos")) { _, opcion ->
                         abrirSelectorAdjunto(galeria = opcion == 0)
@@ -155,7 +165,7 @@ class InventarioActivity : Activity() {
                 return true
             }
             override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                AlertDialog.Builder(this@InventarioActivity).setMessage("Hay un formulario abierto. ¿Salir de esta pantalla?")
+                AlertDialog.Builder(this@VistaWebActivity).setMessage("Hay un formulario abierto. ¿Salir de esta pantalla?")
                     .setPositiveButton("Salir") { _, _ -> result.confirm() }.setNegativeButton("Seguir editando") { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
@@ -181,7 +191,7 @@ class InventarioActivity : Activity() {
                 "\"light\"" -> false
                 else -> intent.getBooleanExtra("oscuro", true)
             }
-            DialogoConfirmacion.mostrar(this, oscuro) { finish() }
+            DialogoConfirmacion.mostrar(this, oscuro, esRutaInventario(Uri.parse(web.url ?: "").path.orEmpty())) { finish() }
         }
     }
     @Deprecated("Back compatible con Android anterior")
@@ -200,14 +210,14 @@ class InventarioActivity : Activity() {
         web.evaluateJavascript("""fetch($link,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error();return r.blob()}).then(b=>{if(b.size>24000000)throw Error();let f=new FileReader();f.onload=()=>FastRestaurantAndroid.guardar($filename,b.type,f.result.split(',')[1]);f.readAsDataURL(b)}).catch(()=>FastRestaurantAndroid.falloDescarga());""", null)
     }
     inner class Descargas {
-        @JavascriptInterface fun fueraDeInventario(ruta: String) {
+        @JavascriptInterface fun fueraDeModulo(ruta: String) {
             runOnUiThread {
                 if (ruta == "/dashboard" || ruta == "/login") confirmarSalida()
-                else Toast.makeText(this@InventarioActivity, "Vuelve a la app para consultar otros módulos.", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this@VistaWebActivity, "Vuelve a la app para consultar otros módulos.", Toast.LENGTH_SHORT).show()
             }
         }
         @JavascriptInterface fun descargar(url: String, nombre: String) {
-            runOnUiThread { this@InventarioActivity.descargar(url, nombre) }
+            runOnUiThread { this@VistaWebActivity.descargar(url, nombre) }
         }
         @JavascriptInterface fun guardar(nombre: String, tipo: String, datos: String) {
             if (!permiteDescarga || datos.length > 32000000) return
@@ -224,7 +234,7 @@ class InventarioActivity : Activity() {
         }
         @JavascriptInterface fun falloDescarga() { permiteDescarga = false; mostrarError("No se pudo preparar la descarga. Vuelve a intentarlo desde el reporte.") }
         private fun avisarErrorAlCompartir(mensaje: String) {
-            runOnUiThread { Toast.makeText(this@InventarioActivity, mensaje, Toast.LENGTH_LONG).show() }
+            runOnUiThread { Toast.makeText(this@VistaWebActivity, mensaje, Toast.LENGTH_LONG).show() }
         }
         @JavascriptInterface fun compartirPdf(nombre: String, datos: String) {
             if (!nombre.matches(Regex("^FastRestaurant-[a-zA-Z0-9_-]{1,120}\\.pdf$")) ||
@@ -242,7 +252,7 @@ class InventarioActivity : Activity() {
                         ?.forEach { it.delete() }
                     check(carpeta.isDirectory || carpeta.mkdirs())
                     val archivo = File(carpeta, nombre).apply { writeBytes(bytes) }
-                    val uri = FileProvider.getUriForFile(this@InventarioActivity, "$packageName.comprobantes", archivo)
+                    val uri = FileProvider.getUriForFile(this@VistaWebActivity, "$packageName.comprobantes", archivo)
                     val compartir = Intent(Intent.ACTION_SEND).apply {
                         type = "application/pdf"
                         putExtra(Intent.EXTRA_STREAM, uri)
@@ -259,12 +269,12 @@ class InventarioActivity : Activity() {
             if (html.length > 4000000) return
             runOnUiThread {
                 if (!cargado || !pantallaPermitida(web.url ?: "")) return@runOnUiThread
-                AlertDialog.Builder(this@InventarioActivity).setTitle("Imprimir reporte")
+                AlertDialog.Builder(this@VistaWebActivity).setTitle("Imprimir reporte")
                     .setMessage("Se abrirá el diálogo de Android con papel A4 vertical. Puedes elegir Guardar como PDF o una impresora configurada en el dispositivo.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Continuar") { _, _ ->
                         impresion?.destroy()
-                        val vista = WebView(this@InventarioActivity)
+                        val vista = WebView(this@VistaWebActivity)
                         impresion = vista
                         vista.settings.javaScriptEnabled = false
                         vista.settings.allowFileAccess = false

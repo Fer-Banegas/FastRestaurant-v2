@@ -1,11 +1,12 @@
 <script setup>
+import { vInventoryNumber } from '~/utils/inventoryNumericInput'
 import {inventoryLocationPresentation} from '~/utils/inventoryLocationPresentation'
 import {parseInventoryDecimal,displayInventoryDecimal,estimatedLineCents,inventoryMoney} from '~/utils/inventoryDecimal'
 const props=defineProps({operation:{type:String,required:true}})
 const route=useRoute()
 const {session}=useAuth()
 const {suppliers}=useInventoryPreview()
-const {data:zoneData,pending:zonePending,error:zoneError,refresh:refreshZone}=useInventoryRead(()=>`/api/inventario/ubicaciones/${encodeURIComponent(route.query.ubicacion??'')}`)
+const {data:zoneData,pending:zonePending,error:zoneError,refresh:refreshZone,initialRead}=useInventoryRead(()=>`/api/inventario/ubicaciones/${encodeURIComponent(route.query.ubicacion??'')}`)
 const location=computed(()=>zoneData.value?inventoryLocationPresentation(zoneData.value.location):null)
 const discount=computed(()=>props.operation==='descuento')
 const title=computed(()=>discount.value?'Descontar inventario':'Cargar inventario')
@@ -34,6 +35,7 @@ function review(){
  snapshot.value={location:location.value.name,reason:reason.value,rows:lines.value.map(r=>({...r,name:product(r).name,unit:product(r).unit,current:product(r).current,estimated:balance(r)}))}
  reviewDialog.value.showModal()
 }
+await initialRead
 </script>
 <template>
   <EstructuraSistema v-if="session" v-model:search="search" view="inventario" search-label="Buscar insumos en la carga local" search-placeholder="Vista previa por ubicación">
@@ -46,9 +48,9 @@ function review(){
           <div v-for="(row,index) in lines" :key="row.id" class="zone-movement-row"><div class="zone-movement-fields">
             <label>Insumo<select v-model="row.productId" :aria-label="`Insumo fila ${index+1}`" @change="choose(row)"><option v-for="p in zoneProducts.filter(p=>p.id===row.productId||`${p.name} ${p.code}`.toLowerCase().includes(search.toLowerCase()))" :key="p.id" :value="p.id">{{ p.name }} · {{ p.code }}</option></select></label>
             <label>Saldo consultado<span class="inventory-stock-current">{{ product(row)?.current }} {{ product(row)?.unit }}</span></label>
-            <label>{{ discount?'Cantidad a descontar':'Cantidad a cargar' }} *<input v-model="row.quantity" :aria-label="`Cantidad fila ${index+1}`" inputmode="decimal" maxlength="16" placeholder="0" :aria-invalid="!!errors[row.id]"></label>
+            <label>{{ discount?'Cantidad a descontar':'Cantidad a cargar' }} *<input v-inventory-number v-model="row.quantity" :aria-label="`Cantidad fila ${index+1}`" inputmode="decimal" maxlength="16" placeholder="0" :aria-invalid="!!errors[row.id]"></label>
             <label>Saldo estimado<span class="inventory-stock-new">{{ balance(row) }} {{ product(row)?.unit }}</span></label>
-            <template v-if="!discount"><label>Costo unitario (L) *<input v-model="row.cost" :aria-label="`Costo fila ${index+1}`" inputmode="decimal" maxlength="16"></label><label>Proveedor *<select v-model="row.supplier" :aria-label="`Proveedor fila ${index+1}`"><option value="">Selecciona proveedor</option><option v-for="s in suppliers" :key="s.name">{{ s.name }}</option></select></label><label>Subtotal estimado<strong>{{ inventoryMoney(estimatedLineCents(row.quantity,row.cost)) }}</strong></label></template>
+            <template v-if="!discount"><label>Costo unitario (L) *<input v-inventory-number v-model="row.cost" :aria-label="`Costo fila ${index+1}`" inputmode="decimal" maxlength="16"></label><label>Proveedor *<select v-model="row.supplier" :aria-label="`Proveedor fila ${index+1}`"><option value="">Selecciona proveedor</option><option v-for="s in suppliers" :key="s.name">{{ s.name }}</option></select></label><label>Subtotal estimado<strong>{{ inventoryMoney(estimatedLineCents(row.quantity,row.cost)) }}</strong></label></template>
             <label>Observaciones<input v-model="row.notes" maxlength="200" :aria-label="`Observaciones fila ${index+1}`"></label>
           </div><button type="button" class="inventory-secondary-button" :aria-label="`Quitar insumo fila ${index+1}`" @click="lines=lines.filter(r=>r.id!==row.id)"><IconoAplicacion name="trash" />Quitar</button><p v-if="errors[row.id]" role="alert" class="field-error">{{ errors[row.id] }}</p></div>
           <div v-if="!lines.length" class="inventory-empty"><IconoAplicacion name="box" /><h3>{{ zoneProducts.length?'Comienza una nueva selección':'Esta zona no tiene insumos' }}</h3><p>Agrega insumos de {{ location.name }} para preparar {{ discount?'el descuento solicitado':'la carga' }}.</p></div>

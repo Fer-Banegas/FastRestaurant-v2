@@ -1,177 +1,582 @@
 <script setup>
+import { compatibleConservation } from '~/utils/inventoryConservation'
+import SubtotalLote from './SubtotalLote.vue'
 import PaginacionSistema from '~/components/comunes/PaginacionSistema.vue'
 import {operationUuid} from '~/utils/operationUuid'
-import {outgoingReport,outgoingPrintHtml,outgoingColumns,outgoingMoney,outgoingQuantityTotals,outgoingReviewLines} from '~/utils/inventoryOutgoingReport'
+import {outgoingReport,outgoingPrintHtml,outgoingColumns,outgoingResultRowCount,outgoingMoney,outgoingQuantityTotals,outgoingReviewLines} from '~/utils/inventoryOutgoingReport'
 import {printInventoryHtml,inventoryTablePdf,downloadStatus} from '~/utils/inventoryStatusExport.client'
 const emit=defineEmits(['registered'])
 const {session}=useAuth()
-const dialog=ref(null),sourceId=ref(''),catalog=ref(null),history=ref([]),tab=ref('new'),detail=ref(null),loading=ref(false),saving=ref(false),exporting=ref(false),error=ref(''),search=ref(''),destination=ref(''),reason=ref(''),confirmed=ref(false),operation=ref('')
+const dialog=ref(null),sourceId=ref(''),catalog=ref(null),detail=ref(null),loading=ref(false),saving=ref(false),exporting=ref(false),error=ref(''),search=ref(''),destination=ref(''),reasonCode=ref(''),comments=ref(''),confirmed=ref(false),operation=ref('')
 const review=ref(null),successDialog=ref(null),successActive=ref(false)
 const displayDetail=computed(()=>detail.value||review.value)
-const shareMenu=ref(null),shareFeedback=ref('')
-const confirmationDialog=ref(null),productPage=ref(1),historyPage=ref(1),detailPage=ref(1)
+const shareFeedback=ref('')
+const confirmationDialog=ref(null),productPage=ref(1),detailPage=ref(1)
 const pageSize=10
+const expandedProduct = ref(null)
+const lotPage = ref(1)
+const productPageBody = ref(null), detailPageBody = ref(null), lotPageBody = ref(null)
+useTabPanelMotion(productPage, productPageBody)
+useTabPanelMotion(detailPage, detailPageBody)
+useTabPanelMotion(lotPage, lotPageBody)
+watch(detailPage, () => { expandedProduct.value = null })
+
+function toggleLots(productKey) {
+ expandedProduct.value = expandedProduct.value === productKey ? null : productKey
+ lotPage.value = 1
+}
+function setLotPageBody(productKey, element) {
+ if (expandedProduct.value === productKey) lotPageBody.value = element
+}
+const productPageSize=15
 const quantities=reactive({}),selected=reactive({})
 const canRegister=computed(()=>session.value?.permisos?.includes('inventario.salidas.registrar'))
 const transferOrigin=computed(()=>detail.value?.document.origen_nombre||catalog.value?.source.nombre||'Ubicación de origen')
 const transferDestination=computed(()=>detail.value?.document.destino_nombre||catalog.value?.destinations.find(place=>place.id===destination.value)?.nombre||'Seleccionar destino')
+function closeOutgoingSelect(menu) {
+ menu.open = false
+ menu.querySelector('summary').focus()
+}
+
+function chooseDestination(place, event) {
+ destination.value = place.id
+ closeOutgoingSelect(event.currentTarget.closest('details'))
+}
+
+function chooseReason(option, event) {
+ reasonCode.value = option.code
+ closeOutgoingSelect(event.currentTarget.closest('details'))
+}
+
+function dismissOutgoingSelect(event) {
+ const menu = event.currentTarget
+ if (!menu.open) return
+ event.preventDefault()
+ event.stopPropagation()
+ closeOutgoingSelect(menu)
+}
+
+function closeOutgoingSelectOnBlur(event) {
+ if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+}
+
 let request=0
 const number=v=>new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(v))
 const products=computed(()=>{
  const groups=new Map()
  const minimums=new Map((catalog.value?.minimums||[]).map(item=>[item.insumo_id,item.minimo]))
- for(const lot of catalog.value?.lots||[]){let row=groups.get(lot.insumo_id);if(!row){row={id:lot.insumo_id,name:lot.nombre,code:lot.codigo,unit:lot.unidad,count:lot.unidad_dimension==='conteo',available:0n,minimum:minimums.get(lot.insumo_id)??null,unknownCost:false};groups.set(row.id,row)}row.available+=units(lot.disponible);row.unknownCost||=lot.costo_unitario===null}
+ const destinationType=catalog.value?.destinations.find(place=>place.id===destination.value)?.tipo_conservacion
+ for(const lot of catalog.value?.lots||[]){
+  if(!compatibleConservation(catalog.value?.conservationEnforced,destinationType,lot.tipos_conservacion))continue
+  let row=groups.get(lot.insumo_id);if(!row){row={id:lot.insumo_id,name:lot.nombre,code:lot.codigo,unit:lot.unidad,available:0n,minimum:minimums.get(lot.insumo_id)??null,unknownCost:false};groups.set(row.id,row)}row.available+=units(lot.disponible);row.unknownCost||=lot.costo_unitario===null}
  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'es',{sensitivity:'base'}))
 })
 const visibleProducts=computed(()=>products.value.filter(p=>(p.name+' '+p.code).toLocaleLowerCase().includes(search.value.toLocaleLowerCase())))
-const productPages=computed(()=>Math.max(1,Math.ceil(visibleProducts.value.length/pageSize)))
-const historyPages=computed(()=>Math.max(1,Math.ceil(history.value.length/pageSize)))
-const detailPages=computed(()=>Math.max(1,Math.ceil((displayDetail.value?.rows.length||0)/pageSize)))
-const pageProducts=computed(()=>visibleProducts.value.slice((productPage.value-1)*pageSize,productPage.value*pageSize))
-const pageHistory=computed(()=>history.value.slice((historyPage.value-1)*pageSize,historyPage.value*pageSize))
-const pageDetails=computed(()=>(displayDetail.value?.rows||[]).slice((detailPage.value-1)*pageSize,detailPage.value*pageSize))
+const productPages=computed(()=>Math.max(1,Math.ceil(visibleProducts.value.length/productPageSize)))
+const detailPages=computed(()=>Math.max(1,Math.ceil(detailProducts.value.length/pageSize)))
+const productOffset=computed(()=>(productPage.value-1)*productPageSize)
+const pageProducts=computed(()=>visibleProducts.value.slice(productOffset.value,productOffset.value+productPageSize))
+let productSwipe=null
+
+function startProductSwipe(event) {
+ productSwipe=productPages.value>1 && event.touches.length===1 ? event.touches[0] : null
+}
+
+function cancelProductSwipe() {
+ productSwipe=null
+}
+
+function finishProductSwipe(event) {
+ const start=productSwipe
+ cancelProductSwipe()
+ const end=event.changedTouches[0]
+ if (!start || event.touches.length || end?.identifier!==start.identifier || loading.value || saving.value) return
+
+ const dx=end.clientX-start.clientX
+ const dy=end.clientY-start.clientY
+ if (Math.abs(dx)<48 || Math.abs(dx)<1.5*Math.abs(dy)) return
+
+ const nextPage=productPage.value+(dx<0 ? 1 : -1)
+ if (nextPage>=1 && nextPage<=productPages.value) productPage.value=nextPage
+}
+const pageDetails=computed(()=>detailProducts.value.slice((detailPage.value-1)*pageSize,detailPage.value*pageSize))
 watch(search,()=>productPage.value=1)
+watch(destination,()=>{
+ productPage.value=1
+ const compatibleIds=new Set(products.value.map(product=>product.id))
+ for(const id of Object.keys(selected)){
+  if(!compatibleIds.has(id)){delete selected[id];delete quantities[id]}
+ }
+})
 watch(productPages,pages=>productPage.value=Math.min(productPage.value,pages))
-watch(historyPages,pages=>historyPage.value=Math.min(historyPage.value,pages))
-watch(displayDetail,()=>detailPage.value=1)
+watch(displayDetail, () => {
+ detailPage.value = 1
+ expandedProduct.value = null
+})
 function units(value){if(!/^\d+(?:\.\d{1,6})?$/.test(String(value)))return 0n;const [a,b='']=String(value).split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))}
 const rows=computed(()=>products.value.filter(p=>selected[p.id]).map(p=>({productId:p.id,quantity:quantities[p.id]||''})))
-const invalid=computed(()=>!destination.value||!reason.value.trim()||!rows.value.length||rows.value.length>30||rows.value.some(r=>{const p=products.value.find(p=>p.id===r.productId),q=units(r.quantity);return !/^\d{1,9}(?:\.\d{1,6})?$/.test(r.quantity)||q<=0n||q>p.available||p.unknownCost||(p.count||p.unit==='UNIDAD')&&q%1000000n!==0n}))
+const wholeQuantityFormat = new Intl.NumberFormat('en-US')
+const wholeQuantityPattern = /^\d{1,9}$/
+
+function displayQuantity(value) {
+ return value ? wholeQuantityFormat.format(Number(value)) : ''
+}
+
+function updateQuantity(productId, event) {
+ const input = event.target
+ const digits = input.value.replaceAll(',', '')
+ if (digits && !wholeQuantityPattern.test(digits)) {
+  input.value = displayQuantity(quantities[productId])
+  return
+ }
+
+ const digitsAfterCaret = input.value.slice(input.selectionStart).replaceAll(',', '').length
+ const value = digits.replace(/^0+(?=\d)/, '')
+ quantities[productId] = value
+ selected[productId] = value !== ''
+ input.value = displayQuantity(value)
+
+ let caret = input.value.length
+ let remaining = digitsAfterCaret
+ while (caret > 0 && remaining > 0) {
+  caret--
+  if (input.value[caret] !== ',') remaining--
+ }
+ input.setSelectionRange(caret, caret)
+}
+
+const selectedReason = computed(() => catalog.value?.reasons?.find(option => option.code === reasonCode.value))
+const reasonSummary = computed(() => {
+ const label = selectedReason.value?.label ?? ''
+ return comments.value.trim() ? `${label} · ${comments.value.trim()}` : label
+})
+
+const transferIssue = computed(() => {
+ if (!destination.value) return 'Selecciona el destino de la transferencia.'
+ if (!selectedReason.value) return 'Selecciona el motivo de la salida.'
+ if (selectedReason.value.requiresComments && !comments.value.trim()) return 'Escribe un comentario para el motivo Otros.'
+ if (comments.value.trim().length > selectedReason.value.maxComments) return `Los comentarios admiten hasta ${selectedReason.value.maxComments} caracteres.`
+ if (!rows.value.length) return 'Selecciona al menos un insumo e ingresa la cantidad a retirar.'
+ if (rows.value.length > 30) return 'Selecciona un máximo de 30 insumos.'
+ for (const product of products.value) {
+  if (!selected[product.id]) continue
+  if (!quantities[product.id]) return `Ingresa la cantidad a retirar de ${product.name}.`
+  if (product.unknownCost) return `Revisa el costo de ${product.name}.`
+  const issue = quantityError(product)
+  if (issue) return `${product.name}: ${issue}`
+ }
+ return ''
+})
+const invalid = computed(() => Boolean(transferIssue.value))
+const continueIssue = computed(() => transferIssue.value ||
+ (!confirmed.value ? 'Marca la casilla de confirmación de la salida.' : ''))
 function quantityError(product){
  if(!selected[product.id]||!quantities[product.id])return ''
  const value=quantities[product.id]
- if(!/^\d{1,9}(?:\.\d{1,6})?$/.test(value))return 'Usa un número positivo con hasta seis decimales.'
+ if(!wholeQuantityPattern.test(value))return 'Ingresa un número entero de hasta nueve dígitos.'
  const quantity=units(value)
- if(quantity>product.available)return `La cantidad supera el disponible: ${number(Number(product.available)/1000000)} ${product.unit}.`
+ if(quantity>product.available)return 'La cantidad supera el disponible.'
  if(quantity<=0n)return 'La cantidad debe ser mayor que cero.'
- if((product.count||product.unit==='UNIDAD')&&quantity%1000000n!==0n)return 'Ingresa una cantidad entera de unidades.'
  return ''
 }
-const quantityAlerts=computed(()=>products.value.map(product=>({id:product.id,name:product.name,message:quantityError(product)})).filter(item=>item.message))
-const minimumAlerts=computed(()=>products.value.flatMap(product=>{
- const value=quantities[product.id]
- if(!selected[product.id]||!value||product.minimum===null||quantityError(product))return []
- const remaining=product.available-units(value)
- const minimum=units(product.minimum)
- if(remaining>minimum)return []
- return [{id:product.id,name:product.name,remaining:number(Number(remaining)/1000000),unit:product.unit,atMinimum:remaining===minimum}]
-}))
-const detailQuantityTotals=computed(()=>outgoingQuantityTotals(displayDetail.value?.rows||[]))
+const quantityNotices = computed(() => {
+ const notices = {}
+ for (const product of pageProducts.value) {
+  const value = quantities[product.id]
+  if (!selected[product.id] || !value) continue
+
+  const error = quantityError(product)
+  if (error) {
+   notices[product.id] = { message: error, error: true }
+   continue
+  }
+  const remaining = product.available - units(value)
+  if (remaining === 0n) {
+   notices[product.id] = { message: 'Vas a dejar sin stock este insumo.' }
+   continue
+  }
+  if (product.minimum === null) continue
+
+  const minimum = units(product.minimum)
+  if (remaining <= minimum) {
+   notices[product.id] = {
+    message: remaining === minimum
+     ? 'Dejarás el producto con stock mínimo.'
+     : 'El retiro actual dejará el stock menor al mínimo.'
+   }
+  }
+ }
+ return notices
+})
+const detailProducts = computed(() => {
+ const productsByCode = new Map()
+ for (const row of displayDetail.value?.rows || []) {
+  const key = JSON.stringify([row.codigo_insumo, row.unidad])
+  if (!productsByCode.has(key)) {
+   productsByCode.set(key, { key, name: row.nombre_insumo, lots: [], cost: 0n })
+  }
+  const product = productsByCode.get(key)
+  product.lots.push(row)
+  product.cost += units(row.cantidad) * units(row.costo_unitario)
+ }
+ return [...productsByCode.values()].map(product => {
+  const cents = (product.cost + 5000000000n) / 10000000000n
+  return {
+   ...product,
+   quantity: outgoingQuantityTotals(product.lots).join(' · '),
+   amount: outgoingMoney(`${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`)
+  }
+ })
+})
 const estimated=computed(()=>{
  let total=0n
  for(const r of rows.value){let remaining=units(r.quantity);for(const lot of catalog.value?.lots.filter(l=>l.insumo_id===r.productId)||[]){const q=remaining<units(lot.disponible)?remaining:units(lot.disponible);if(q)total+=q*units(lot.costo_unitario||'0');remaining-=q;if(!remaining)break}}
  return (Number((total+5000000000n)/10000000000n)/100).toFixed(2)
 })
-async function load(){const current=++request;loading.value=true;error.value='';try{
- const [data,past]=await Promise.all([$fetch('/api/inventario/salidas/catalogo',{query:{origen:sourceId.value}}),$fetch('/api/inventario/salidas',{query:{origen:sourceId.value}})])
- if(current!==request)return;catalog.value=data;history.value=past.documents
- }catch(e){if(current===request)error.value=e.data?.message||'No se pudo consultar el inventario.'}finally{if(current===request)loading.value=false}}
-function resetSelection(){destination.value='';reason.value='';confirmed.value=false;operation.value=operationUuid();for(const key of Object.keys(quantities))delete quantities[key];for(const key of Object.keys(selected))delete selected[key]}
-async function open(source){review.value=null;successActive.value=false;shareFeedback.value='';productPage.value=1;historyPage.value=1;detailPage.value=1;sourceId.value=source;catalog.value=null;history.value=[];detail.value=null;tab.value='new';search.value='';resetSelection();dialog.value.showModal();await load()}
-function close(){if(saving.value)return;if(shareMenu.value)shareMenu.value.open=false;confirmationDialog.value?.close();successDialog.value?.close();successActive.value=false;request++;dialog.value.close()}
-function continueReview(){if(saving.value||invalid.value||!confirmed.value||!canRegister.value)return;error.value='';try{review.value={...outgoingReviewLines(rows.value,catalog.value.lots),document:{origen_nombre:transferOrigin.value,destino_nombre:transferDestination.value,responsable_nombre:session.value.usuario.nombre,motivo:reason.value}};detailPage.value=1;dialog.value.scrollTop=0}catch(e){error.value=e.message}}
-function dismissSuccess(){successDialog.value.close();successActive.value=false}
+function resetSelection(){destination.value='';reasonCode.value='';comments.value='';confirmed.value=false;operation.value=operationUuid();for(const key of Object.keys(quantities))delete quantities[key];for(const key of Object.keys(selected))delete selected[key]}
+async function open(source) {
+ const current = ++request
+ review.value = null
+ successActive.value = false
+ shareFeedback.value = ''
+ productPage.value = 1
+ detailPage.value = 1
+ sourceId.value = source
+ catalog.value = null
+ detail.value = null
+ search.value = ''
+ error.value = ''
+ resetSelection()
+ loading.value = true
+
+ try {
+  const data = await $fetch('/api/inventario/salidas/catalogo', { query: { origen: source } })
+  if (current === request) catalog.value = data
+ } catch (e) {
+  if (current === request) error.value = e.data?.message || 'No se pudo consultar el inventario.'
+ } finally {
+  if (current === request) loading.value = false
+ }
+
+ await nextTick()
+ if (current !== request || !dialog.value || dialog.value.open) return
+ dialog.value.showModal()
+ dialog.value.scrollTop = 0
+}
+function close(){if(saving.value)return;confirmationDialog.value?.close();successDialog.value?.close();successActive.value=false;request++;dialog.value.close()}
+function continueReview(){if(saving.value||invalid.value||!confirmed.value||!canRegister.value)return;error.value='';try{review.value={...outgoingReviewLines(rows.value,catalog.value.lots),document:{origen_nombre:transferOrigin.value,destino_nombre:transferDestination.value,responsable_nombre:session.value.usuario.nombre,motivo:reasonSummary.value}};detailPage.value=1;dialog.value.scrollTop=0}catch(e){error.value=e.message}}
+const route = useRoute()
+async function finishOutgoing() {
+ if (saving.value) return
+ close()
+ if (route.path !== '/inventario') await navigateTo('/inventario')
+}
 function requestConfirmation(){if(!review.value||saving.value||invalid.value||!confirmed.value||!canRegister.value)return;confirmationDialog.value.showModal()}
 async function approveOutgoing(){confirmationDialog.value.close();await save()}
-async function view(id){loading.value=true;error.value='';try{detail.value=await $fetch(`/api/inventario/salidas/${id}`)}catch(e){error.value=e.data?.message||'No se pudo abrir el comprobante.'}finally{loading.value=false}}
 async function save(){if(!review.value||saving.value||invalid.value||!confirmed.value||!canRegister.value)return;saving.value=true;error.value='';try{
- detail.value=await $fetch('/api/inventario/salidas',{method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{operation:operation.value,source:sourceId.value,destination:destination.value,reason:reason.value,snapshot:catalog.value.snapshot,rows:rows.value,confirm:true}})
- review.value=null;emit('registered');resetSelection();await load();successActive.value=true;await nextTick();successDialog.value.showModal()
+ detail.value=await $fetch('/api/inventario/salidas',{method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{operation:operation.value,source:sourceId.value,destination:destination.value,reasonCode:reasonCode.value,comments:comments.value,snapshot:catalog.value.snapshot,rows:rows.value,confirm:true}})
+ review.value = null
+ emit('registered')
+ resetSelection()
+ successActive.value = true
+ await nextTick()
+ successDialog.value.showModal()
+ const registeredReport = report.value
+ requestAnimationFrame(() => setTimeout(() => {
+  if (successDialog.value?.open && report.value === registeredReport) {
+   void outgoingPdf(registeredReport).catch(() => {})
+  }
+ }, 0))
  }catch(e){error.value=e.data?.message||'No se pudo confirmar la salida. Conserva la selección y reintenta con esta misma operación.'}finally{saving.value=false}}
 const report=computed(()=>detail.value?outgoingReport(detail.value,session.value?.sucursal?.nombre||'',session.value?.sucursal?.zonaHoraria):null)
-function shareWhatsApp(){if(!report.value)return;shareMenu.value.open=false;const r=report.value;const text=[r.title,...r.details,...r.records.map(row=>row.join(' · ')),'Salida descontada solo del origen; destino previsto sin ingreso automático.'].join('\n');window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank','noopener,noreferrer')}
-async function pdf(action='download'){if(!report.value||exporting.value)return;exporting.value=true;error.value='';shareFeedback.value='';if(shareMenu.value)shareMenu.value.open=false;try{
- const r=report.value;const blob=await inventoryTablePdf({title:r.title,details:[...r.details,'Solo rebaja el origen. Destino previsto; sin ingreso automático.'],columns:outgoingColumns,records:r.records,sections:[{title:'Registro manual de resultados · completar por el comercio',columns:['Insumo / cantidad','Producto obtenido','Cantidad / unidad obtenida','Ubicación / fecha de ingreso','Folio / sobrante'],widths:[170,180,140,170,140],records:Array.from({length:5},()=>Array(5).fill(''))}],widths:[85,180,95,65,65,90,100],footer:'Resultados e ingresos posteriores se registran manualmente por el comercio.',signatures:[['Entregado por',r.signer],['Recibido por','Nombre y firma: __________________']]});const name=`FastRestaurant-${r.code}.pdf`;
- if(action==='share'){
-  const file=new File([blob],name,{type:'application/pdf'});
-  if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({title:r.title,files:[file]});return}
-  downloadStatus(blob,name);shareFeedback.value='PDF descargado. Puedes adjuntarlo en WhatsApp u otra aplicación.';return
+let preparedReport
+let preparedPdf
+
+function outgoingPdf(receipt) {
+ if (preparedReport !== receipt) {
+  preparedReport = receipt
+  const r = receipt
+  preparedPdf = inventoryTablePdf({title:r.title,detailFontSize:24,details:[...r.details,'Solo rebaja el origen. Destino previsto; sin ingreso automático.'],columns:outgoingColumns,records:r.records,sections:[{title:'Registro manual de resultados · completar por el comercio',columns:['Insumo / cantidad','Producto obtenido','Cantidad / unidad obtenida','Ubicación / fecha de ingreso','Folio / sobrante'],widths:[170,180,140,170,140],records:Array.from({length:outgoingResultRowCount},()=>Array(5).fill(''))}],widths:[85,180,95,65,65,90,100],footer:'Resultados e ingresos posteriores se registran manualmente por el comercio.',signatures:[['Entregado por',r.signer],['Recibido por','Nombre y firma: __________________']]})
+  const pending = preparedPdf
+  void pending.catch(() => {
+   if (preparedPdf === pending) {
+    preparedReport = undefined
+    preparedPdf = undefined
+   }
+  })
  }
- downloadStatus(blob,name)
- }catch(e){if(e.name!=='AbortError')error.value='No se pudo exportar o compartir el PDF. Puedes intentar nuevamente o imprimir.'}finally{exporting.value=false}}
-defineExpose({open})
+ return preparedPdf
+}
+
+async function pdf(action = 'download') {
+ const receipt = report.value
+ if (!receipt || exporting.value) return
+ const fromSuccess = successActive.value
+ exporting.value = true
+ error.value = ''
+ shareFeedback.value = ''
+ try {
+  const blob = await outgoingPdf(receipt)
+  const isCurrent = () => dialog.value?.open && report.value === receipt &&
+   (!fromSuccess || successDialog.value?.open)
+  if (!isCurrent()) return
+  const name = `FastRestaurant-${receipt.code}.pdf`
+  if (action === 'share') {
+   const file = new File([blob], name, { type: 'application/pdf' })
+   const android = window.FastRestaurantAndroid
+   if (typeof android?.compartirPdf === 'function') {
+    const data = await new Promise((resolve, reject) => {
+     const reader = new FileReader()
+     reader.onload = () => resolve(reader.result.split(',')[1])
+     reader.onerror = reject
+     reader.readAsDataURL(file)
+    })
+    if (isCurrent()) android.compartirPdf(name, data)
+    return
+   }
+   if (navigator.share && navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ title: receipt.title, files: [file] })
+    return
+   }
+   shareFeedback.value = 'PDF descargado. Puedes adjuntarlo en WhatsApp u otra aplicación.'
+  }
+  downloadStatus(blob, name)
+ } catch (e) {
+  if (e.name !== 'AbortError') error.value = 'No se pudo exportar o compartir el PDF. Puedes intentar nuevamente o imprimir.'
+ } finally {
+  exporting.value = false
+ }
+}
+defineExpose({open, loading})
 </script>
 <template>
  <dialog ref="dialog" class="outgoing-dialog" aria-labelledby="outgoing-title" @cancel.prevent="close">
-  <header class="outgoing-heading"><div><h2 id="outgoing-title">Transferir inventario</h2><p>Salida de materia prima · {{ catalog?.source.nombre || 'Ubicación de origen' }}</p></div><div class="outgoing-heading-actions"><template v-if="detail&&!successActive"><button type="button" class="inventory-secondary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir comprobante</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Exportar PDF</button><details ref="shareMenu" class="outgoing-share" @keydown.esc.prevent="shareMenu.open=false"><summary class="inventory-secondary-button">Compartir</summary><div class="outgoing-share-options" aria-label="Opciones para compartir"><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf('share')">Compartir PDF…</button><button type="button" class="inventory-secondary-button" @click="shareWhatsApp">WhatsApp · enviar resumen</button></div></details></template><button type="button" class="inventory-secondary-button" :disabled="saving" aria-label="Cerrar salida" @click="close"><IconoAplicacion name="close" />Cerrar</button></div></header>
+  <header class="outgoing-heading" :class="{ 'outgoing-heading--compact': !detail || successActive }"><div><h2 id="outgoing-title">Transferir inventario</h2><p>Salida de materia prima: <span class="outgoing-source-name">{{ catalog?.source.nombre || 'Ubicación de origen' }}</span></p></div><div class="outgoing-heading-actions"><template v-if="detail&&!successActive"><button type="button" class="inventory-secondary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir comprobante</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Exportar PDF</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf('share')">Compartir</button></template><button type="button" class="inventory-secondary-button outgoing-close" :disabled="saving" aria-label="Cerrar transferencia" @click="close"><IconoAplicacion name="close" aria-hidden="true" /></button></div></header>
   <p v-if="shareFeedback" role="status" class="outgoing-share-feedback">{{ shareFeedback }}</p>
-  <dl class="outgoing-user"><div><dt>Usuario</dt><dd>{{ session?.usuario.nombre }}</dd></div><div><dt>Cuenta</dt><dd>{{ session?.usuario.identificador }}</dd></div><div><dt>Sucursal</dt><dd>{{ session?.sucursal.nombre }}</dd></div></dl>
+  <dl class="outgoing-user"><div><dt>Usuario:</dt><dd>{{ session?.usuario.nombre }}</dd></div><div><dt>Cuenta:</dt><dd>{{ session?.usuario.identificador }}</dd></div><div><dt>Sucursal:</dt><dd>{{ session?.sucursal.nombre }}</dd></div></dl>
   <figure v-if="displayDetail" class="outgoing-flow" aria-label="Origen y destino previsto de la salida">
    <div class="outgoing-flow-route">
-    <div class="outgoing-flow-place"><span class="outgoing-flow-icon"><IconoAplicacion name="fridge" /></span><div><small>Origen · Se descuenta</small><strong>{{ transferOrigin }}</strong></div></div>
-    <svg class="outgoing-flow-arrow" viewBox="0 0 64 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12h58M49 2l11 10-11 10" /></svg>
-    <div class="outgoing-flow-place"><span class="outgoing-flow-icon"><IconoAplicacion name="fridge" /></span><div><small>Destino previsto</small><strong>{{ transferDestination }}</strong></div></div>
+    <div class="outgoing-flow-place"><strong>Origen</strong><span>{{ transferOrigin }}</span></div>
+    <svg class="outgoing-flow-arrow" viewBox="0 0 64 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h54M48 3l10 9-10 9" /></svg>
+    <div class="outgoing-flow-place"><strong>Destino</strong><span>{{ transferDestination }}</span></div>
    </div>
    <figcaption>Salida desde <strong>{{ transferOrigin }}</strong><template v-if="destination||detail"> con destino previsto a <strong>{{ transferDestination }}</strong></template><template v-else>; selecciona la unidad de destino</template>.</figcaption>
   </figure>
   <p v-if="error" role="alert" class="inventory-validation-banner">{{ error }}</p>
   <p v-if="loading" role="status">Consultando inventario…</p>
   <template v-if="displayDetail">
-   <h3>{{ detail ? 'Salida registrada · '+displayDetail.document.codigo : 'Revisar salida de inventario' }}</h3><p v-if="review" class="outgoing-notice">Revisa los productos, lotes y costos. El inventario todavía no se ha descontado.</p>
-   <p>{{ displayDetail.document.origen_nombre }} → {{ displayDetail.document.destino_nombre }} (destino previsto)</p>
-   <p>Responsable: {{ displayDetail.document.responsable_nombre }} · Costo total: <strong>{{ outgoingMoney(displayDetail.total) }}</strong></p>
-   <div class="outgoing-table"><table><thead><tr><th>Insumo</th><th>Lote</th><th>Cantidad</th><th>Costo unitario</th><th>Costo de salida</th></tr></thead><tbody><tr v-for="(row,i) in pageDetails" :key="i"><td>{{ row.nombre_insumo }}</td><td>{{ row.lote }}</td><td>{{ number(row.cantidad) }} {{ row.unidad }}</td><td>{{ outgoingMoney(row.costo_unitario) }}</td><td>{{ outgoingMoney(row.subtotal) }}</td></tr></tbody><tfoot><tr><th scope="row" colspan="2">Total de la salida</th><td><strong>{{ detailQuantityTotals.join(' · ') }}</strong></td><td>—</td><td><strong>{{ outgoingMoney(displayDetail.total) }}</strong></td></tr></tfoot></table></div>
-   <PaginacionSistema v-if="detailPages>1" v-model="detailPage" :pages="detailPages" label="Páginas del comprobante">{{ displayDetail.rows.length }} líneas · 10 por página</PaginacionSistema>
+   <h3 class="outgoing-review-title">{{ detail ? 'Salida registrada · '+displayDetail.document.codigo : 'Revisar salida de inventario' }}</h3>
+   <section class="inventory-list-panel" aria-labelledby="outgoing-detail-title">
+    <h4 id="outgoing-detail-title" class="inventory-list-title">Listado de productos</h4>
+    <table class="inventory-list-table outgoing-detail-table">
+     <thead>
+      <tr>
+       <th scope="col">#</th>
+       <th scope="col">Nombre</th>
+       <th scope="col">Cantidad</th>
+       <th scope="col">Costo de salida</th>
+      </tr>
+     </thead>
+     <tbody ref="detailPageBody">
+      <template v-for="(product, index) in pageDetails" :key="product.key">
+       <tr :class="{ 'outgoing-product-expanded': expandedProduct === product.key }">
+        <td>{{ (detailPage - 1) * pageSize + index + 1 }}</td>
+        <th scope="row">
+         {{ product.name }}
+         <button type="button" class="outgoing-lot-toggle"
+          :aria-expanded="expandedProduct === product.key"
+          :aria-controls="expandedProduct === product.key ? `outgoing-lot-panel-${index}` : undefined"
+          :aria-label="`Lotes de ${product.name} (${product.lots.length})`"
+          @click="toggleLots(product.key)">Lotes ({{ product.lots.length }})</button>
+        </th>
+        <td>{{ product.quantity }}</td>
+        <td>{{ product.amount }}</td>
+       </tr>
+       <Transition name="outgoing-lots">
+       <tr v-if="expandedProduct === product.key" class="outgoing-lot-row">
+        <td colspan="4">
+         <div class="outgoing-lot-reveal">
+         <div :id="`outgoing-lot-panel-${index}`" class="outgoing-lot-panel">
+          <table class="inventory-list-table outgoing-lot-table" :aria-label="`Lotes de ${product.name}`">
+           <thead>
+            <tr>
+             <th scope="col">Código del lote</th>
+             <th scope="col">Cantidad</th>
+             <th scope="col">Precio unitario</th>
+             <th scope="col">Subtotal</th>
+            </tr>
+           </thead>
+           <tbody :ref="element => setLotPageBody(product.key, element)">
+            <tr v-for="(lot, lotIndex) in product.lots.slice((lotPage - 1) * pageSize, lotPage * pageSize)"
+             :key="(lotPage - 1) * pageSize + lotIndex">
+             <th scope="row">{{ lot.lote }}</th>
+             <td>{{ number(lot.cantidad) }} {{ lot.unidad }}</td>
+             <td>{{ outgoingMoney(lot.costo_unitario) }}</td>
+             <td><SubtotalLote :amount="outgoingMoney(lot.subtotal)" /></td>
+            </tr>
+           </tbody>
+          </table>
+          <PaginacionSistema v-if="product.lots.length > pageSize" v-model="lotPage"
+           :pages="Math.ceil(product.lots.length / pageSize)" label="Páginas de lotes">
+           {{ product.lots.length }} lotes
+          </PaginacionSistema>
+         </div>
+         </div>
+        </td>
+       </tr>
+       </Transition>
+      </template>
+     </tbody>
+    </table>
+   </section>
+   <PaginacionSistema v-if="detailPages>1" v-model="detailPage" :pages="detailPages" label="Páginas del listado">{{ detailProducts.length }} insumos · {{ pageSize }} por página</PaginacionSistema>
+   <div class="inventory-list-summary" aria-label="Totales de la salida">
+    <strong>Insumos: {{ detailProducts.length }}</strong>
+    <strong>Costo total: {{ outgoingMoney(displayDetail.total) }}</strong>
+   </div>
    <div v-if="review" class="outgoing-buttons outgoing-review-actions"><button type="button" class="inventory-secondary-button" :disabled="saving" @click="review=null">Volver a editar</button><button type="button" class="inventory-primary-button" :disabled="saving||invalid" @click="requestConfirmation">{{ saving?'Registrando…':'Confirmar salida de inventario' }}</button></div>
   </template>
-  <template v-else>
-   <nav class="outgoing-buttons" aria-label="Sección de salidas"><button class="inventory-secondary-button" :aria-pressed="tab==='new'" :disabled="saving" @click="tab='new'">Nueva salida</button><button class="inventory-secondary-button" :aria-pressed="tab==='history'" :disabled="saving" @click="tab='history'">Salidas registradas</button><button class="inventory-secondary-button" :disabled="loading||saving" @click="load">Actualizar saldos</button></nav>
-   <template v-if="tab==='new'&&catalog">
+  <template v-else-if="catalog">
     <form @submit.prevent="continueReview">
      <fieldset :disabled="saving||loading||!canRegister" class="outgoing-fields">
-      <label class="outgoing-destination">Destino previsto<select v-model="destination" required><option value="">Seleccionar ubicación…</option><option v-for="place in catalog.destinations" :key="place.id" :value="place.id">{{ place.nombre }} · {{ place.modalidad_stock==='mixto'?'Mixto':'Porcionado' }}</option></select></label>
-  <Transition name="outgoing-reveal">
-   <div v-if="destination" class="outgoing-flow-reveal"><div class="outgoing-flow-clip">
-  <figure class="outgoing-flow" aria-label="Origen y destino previsto de la salida">
-   <div class="outgoing-flow-route">
-    <div class="outgoing-flow-place"><span class="outgoing-flow-icon"><IconoAplicacion name="fridge" /></span><div><small>Origen · Se descuenta</small><strong>{{ transferOrigin }}</strong></div></div>
-    <svg class="outgoing-flow-arrow" viewBox="0 0 64 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12h58M49 2l11 10-11 10" /></svg>
-    <div class="outgoing-flow-place"><span class="outgoing-flow-icon"><IconoAplicacion name="fridge" /></span><div><small>Destino previsto</small><strong>{{ transferDestination }}</strong></div></div>
-   </div>
-   <figcaption>Salida desde <strong>{{ transferOrigin }}</strong><template v-if="destination||detail"> con destino previsto a <strong>{{ transferDestination }}</strong></template><template v-else>; selecciona la unidad de destino</template>.</figcaption>
-  <p class="outgoing-notice">Se rebaja únicamente el origen. El destino queda como referencia; las porciones y sus ingresos se registran después, manualmente.</p>
-  </figure>
-   </div></div>
-  </Transition>
-      <label v-if="destination" class="outgoing-reason">Motivo de la salida<textarea v-model="reason" required maxlength="500" rows="5" /></label>
-      <label class="outgoing-search-field">Buscar insumo<input v-model="search" type="search" placeholder="Nombre o código" /></label>
-      <div v-if="quantityAlerts.length" class="outgoing-quantity-alert" role="alert"><strong>Corrige las cantidades para continuar.</strong><ul><li v-for="alert in quantityAlerts" :key="alert.id">{{ alert.name }}: {{ alert.message }}</li></ul></div>
-      <div class="outgoing-table"><table><thead><tr><th>Seleccionar</th><th>Insumo</th><th>Stock mínimo</th><th>Stock disponible</th><th>Cantidad a retirar</th></tr></thead><tbody><tr v-for="p in pageProducts" :key="p.id"><td><input v-model="selected[p.id]" type="checkbox" :disabled="p.unknownCost" :aria-label="`Seleccionar ${p.name}`" /></td><td><strong>{{ p.name }}</strong><small>{{ p.code }}<span v-if="p.unknownCost"> · Requiere revisión de costo</span></small></td><td>{{ p.minimum===null ? 'Sin mínimo' : `${number(p.minimum)} ${p.unit}` }}</td><td>{{ number(Number(p.available)/1000000) }} {{ p.unit }}</td><td><div class="outgoing-quantity"><input v-model="quantities[p.id]" :aria-invalid="quantityError(p)?'true':undefined" :aria-describedby="quantityError(p)?'outgoing-quantity-error-'+p.id:undefined" :disabled="!selected[p.id]" type="text" inputmode="decimal" maxlength="16" :aria-label="`Cantidad de ${p.name}`" placeholder="0" /><span>{{ p.unit }}</span></div><small v-if="quantityError(p)" :id="'outgoing-quantity-error-'+p.id" class="outgoing-field-error">{{ quantityError(p) }}</small></td></tr><tr v-if="!visibleProducts.length"><td colspan="5">No hay insumos disponibles para esta salida.</td></tr></tbody></table></div>
-      <div v-if="minimumAlerts.length" class="outgoing-minimum-alert" role="status">
-       <strong>Stock proyectado después de la transferencia</strong>
-       <ul><li v-for="alert in minimumAlerts" :key="alert.id">
-        {{ alert.name }}: el stock quedará {{ alert.atMinimum ? 'en el mínimo' : 'por debajo del mínimo' }} ({{ alert.remaining }} {{ alert.unit }} disponibles).
-       </li></ul>
+      <div class="outgoing-destination">
+       <strong id="outgoing-destination-label">Destino</strong>
+       <details v-if="catalog.destinations.length" class="outgoing-select"
+        @keydown.esc="dismissOutgoingSelect"
+        @focusout="closeOutgoingSelectOnBlur">
+        <summary aria-labelledby="outgoing-destination-label outgoing-destination-value">
+         <span id="outgoing-destination-value">{{ transferDestination }}</span>
+        </summary>
+        <ul>
+         <li v-for="place in catalog.destinations" :key="place.id">
+          <button type="button" :aria-pressed="destination === place.id" @click="chooseDestination(place, $event)">
+           {{ place.nombre }} · {{ place.modalidad_stock === 'mixto' ? 'Mixto' : 'Porcionado' }}
+          </button>
+         </li>
+        </ul>
+       </details>
+       <p v-else>No hay ubicaciones de destino disponibles.</p>
       </div>
-      <PaginacionSistema v-if="productPages>1" v-model="productPage" :pages="productPages" :busy="saving||loading" label="Páginas de insumos" class="outgoing-pagination">{{ visibleProducts.length }} insumos · 10 por página</PaginacionSistema>
-      <p class="outgoing-search">Se seleccionan lotes por vencimiento más próximo sin usar cantidades reservadas, bloqueadas ni vencidas.</p>
-      <div class="outgoing-table outgoing-summary"><table aria-label="Resumen de la salida"><thead><tr><th>Insumos seleccionados</th><th>Costo estimado de salida</th></tr></thead><tbody><tr><td>{{ rows.length }}</td><td><strong>{{ outgoingMoney(estimated) }}</strong></td></tr></tbody></table></div>
-      <label class="outgoing-confirm"><input v-model="confirmed" type="checkbox" />Confirmo la salida física y la rebaja del inventario de origen.</label>
-      <div class="outgoing-continue-actions"><button class="inventory-primary-button" type="submit" :disabled="invalid||!confirmed||saving">Continuar</button></div>
+      <Transition name="outgoing-reveal">
+       <div v-if="destination" class="outgoing-flow-reveal">
+        <div class="outgoing-flow-clip">
+         <div class="inventory-list-panel">
+          <table class="inventory-list-table outgoing-route-table" aria-label="Ruta de la transferencia">
+           <thead>
+            <tr><th scope="col">Origen</th><td class="outgoing-route-arrow"></td><th scope="col">Destino</th></tr>
+           </thead>
+           <tbody>
+            <tr>
+             <td>{{ transferOrigin }}</td>
+             <td class="outgoing-route-arrow"><svg class="outgoing-flow-arrow" viewBox="0 0 64 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h54M48 3l10 9-10 9" /></svg></td>
+             <td>{{ transferDestination }}</td>
+            </tr>
+           </tbody>
+          </table>
+         </div>
+        </div>
+       </div>
+      </Transition>
+      <div v-if="destination" class="outgoing-destination outgoing-reason-select">
+       <strong id="outgoing-reason-label">Motivo de la salida</strong>
+       <details class="outgoing-select"
+        @keydown.esc="dismissOutgoingSelect"
+        @focusout="closeOutgoingSelectOnBlur">
+        <summary aria-labelledby="outgoing-reason-label outgoing-reason-value">
+         <span id="outgoing-reason-value">{{ selectedReason?.label ?? 'Selecciona un motivo' }}</span>
+        </summary>
+        <ul>
+         <li v-for="option in catalog.reasons" :key="option.code">
+          <button type="button" :aria-pressed="reasonCode === option.code" @click="chooseReason(option, $event)">
+           {{ option.label }}
+          </button>
+         </li>
+        </ul>
+       </details>
+      </div>
+      <Transition name="outgoing-reveal">
+       <div v-if="destination && selectedReason" class="outgoing-flow-reveal">
+        <div class="outgoing-flow-clip outgoing-comments-clip">
+         <label class="outgoing-reason">
+          <span>Comentarios<span v-if="selectedReason.requiresComments" aria-hidden="true"> *</span></span>
+          <textarea v-model="comments" :required="selectedReason.requiresComments" :maxlength="selectedReason.maxComments" rows="3" />
+         </label>
+        </div>
+       </div>
+      </Transition>
+      <label class="outgoing-search-field"><strong>Buscar</strong><input v-model="search" type="search" placeholder="Buscar en el listado…" /></label>
+      <section class="inventory-list-panel outgoing-products" aria-labelledby="outgoing-products-title">
+       <h3 id="outgoing-products-title" class="inventory-list-title">Listado de productos</h3>
+       <table class="inventory-list-table outgoing-product-table"
+        @touchstart.passive="startProductSwipe" @touchend.passive="finishProductSwipe"
+        @touchcancel.passive="cancelProductSwipe">
+        <thead><tr>
+         <th scope="col" class="outgoing-select-column" aria-label="Seleccionar"></th>
+         <th scope="col" class="outgoing-name-column">Nombre</th>
+         <th scope="col" class="outgoing-available-column">Stock<br> disponible</th>
+         <th scope="col" class="outgoing-quantity-column">Cantidad<br> a retirar</th>
+        </tr></thead>
+        <tbody ref="productPageBody">
+         <tr v-for="p in pageProducts" :key="p.id">
+          <td><label class="outgoing-checkbox"><input v-model="selected[p.id]" type="checkbox" :disabled="p.unknownCost" :aria-label="`Seleccionar ${p.name}`" /></label></td>
+          <th scope="row">{{ p.name }}<small v-if="p.unknownCost">Requiere revisión de costo</small></th>
+          <td>{{ number(Number(p.available)/1000000) }} {{ p.unit }}</td>
+          <td><div class="outgoing-quantity"><input :value="displayQuantity(quantities[p.id])" @input="updateQuantity(p.id, $event)" :aria-invalid="quantityNotices[p.id]?.error || undefined" :aria-describedby="quantityNotices[p.id] ? 'outgoing-quantity-notice-'+p.id : undefined" :disabled="p.unknownCost" type="text" inputmode="numeric" enterkeyhint="done" @keydown.enter.prevent="$event.currentTarget.blur()" :aria-label="`Cantidad de ${p.name}`" placeholder="0" /><span>{{ p.unit }}</span>
+           <small v-if="quantityNotices[p.id]" :id="'outgoing-quantity-notice-'+p.id"
+            class="outgoing-quantity-notice" :class="{ 'is-error': quantityNotices[p.id].error }" role="status">
+            {{ quantityNotices[p.id].message }}
+           </small>
+          </div></td>
+         </tr>
+         <tr v-if="!visibleProducts.length"><td colspan="4">No hay insumos disponibles para esta salida.</td></tr>
+        </tbody>
+       </table>
+      </section>
+      <PaginacionSistema v-if="productPages>1" v-model="productPage" :pages="productPages" :busy="saving||loading" label="Páginas de insumos" class="outgoing-pagination">
+       {{ productOffset + 1 }}–{{ productOffset + pageProducts.length }} de {{ visibleProducts.length }} insumos
+      </PaginacionSistema>
+      <div class="inventory-list-summary outgoing-summary" aria-label="Totales de la transferencia">
+       <strong>Insumos seleccionados: {{ rows.length }}</strong>
+       <strong>Costo estimado: {{ outgoingMoney(estimated) }}</strong>
+      </div>
+      <div class="outgoing-confirmation">
+       <p>Se seleccionan lotes por vencimiento más próximo sin usar cantidades reservadas, bloqueadas ni vencidas.</p>
+       <label class="outgoing-confirm"><input v-model="confirmed" type="checkbox" />Confirmo la salida física y la rebaja del inventario de origen.</label>
+       <p v-if="confirmed" role="status">
+        Se rebaja únicamente el origen. El destino queda como referencia y las porciones y sus ingresos se registran después, manualmente.
+       </p>
+      </div>
+      <div class="outgoing-continue-actions">
+       <p v-if="continueIssue" id="outgoing-continue-issue" role="status">{{ continueIssue }}</p>
+       <button class="inventory-primary-button" type="submit" :disabled="Boolean(continueIssue) || saving"
+        :aria-describedby="continueIssue ? 'outgoing-continue-issue' : undefined">Continuar</button>
+      </div>
      </fieldset>
     </form>
-   </template>
-   <template v-if="tab==='history'"><div class="outgoing-table"><table><thead><tr><th>Folio</th><th>Fecha</th><th>Responsable</th><th>Destino previsto</th><th>Costo</th><th>Ver</th></tr></thead><tbody><tr v-for="d in pageHistory" :key="d.id"><td>{{ d.codigo }}</td><td>{{ new Date(d.registrado_en).toLocaleString('es-HN',{timeZone:session?.sucursal?.zonaHoraria||'America/Tegucigalpa'}) }}</td><td>{{ d.responsable_nombre }}</td><td>{{ d.destino_nombre }}</td><td>{{ outgoingMoney(d.total) }}</td><td><button class="inventory-secondary-button" :aria-label="`Ver ${d.codigo}`" @click="view(d.id)"><IconoAplicacion name="eye" /></button></td></tr><tr v-if="!history.length"><td colspan="6">No hay salidas registradas en esta ubicación.</td></tr></tbody></table></div><PaginacionSistema v-if="historyPages>1" v-model="historyPage" :pages="historyPages" :busy="loading" label="Páginas de salidas registradas">{{ history.length }} salidas · 10 por página</PaginacionSistema></template>
   </template>
-  <dialog ref="successDialog" class="outgoing-success-dialog" aria-labelledby="outgoing-success-title" @cancel.prevent="dismissSuccess">
+  <dialog ref="successDialog" class="outgoing-success-dialog" aria-labelledby="outgoing-success-title" @cancel.prevent="finishOutgoing">
    <template v-if="detail&&successActive">
-    <button type="button" class="inventory-secondary-button outgoing-success-close" aria-label="Cerrar mensaje de salida registrada" @click="dismissSuccess"><IconoAplicacion name="close" /></button>
-    <span class="outgoing-success-mark"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m6 16 7 7L27 8" /></svg></span>
+    <button type="button" class="inventory-secondary-button outgoing-success-close" aria-label="Cerrar y volver al inventario" @click="finishOutgoing"><IconoAplicacion name="close" /></button>
+    <span class="outgoing-success-mark" aria-hidden="true"><IconoAplicacion name="check" /></span>
     <h2 id="outgoing-success-title">Salida registrada</h2>
-    <p>El servidor confirmó la rebaja del inventario de origen.</p>
-    <strong class="outgoing-success-code">{{ detail.document.codigo }}</strong>
-    <figure class="outgoing-flow outgoing-success-flow" aria-label="Origen y destino previsto de la salida registrada">
-     <div class="outgoing-flow-route">
-      <div class="outgoing-flow-place"><span class="outgoing-flow-icon"><IconoAplicacion name="fridge" /></span><div><small>Origen · Se descontó</small><strong>{{ detail.document.origen_nombre }}</strong></div></div>
-      <svg class="outgoing-flow-arrow" viewBox="0 0 64 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12h58M49 2l11 10-11 10" /></svg>
-      <div class="outgoing-flow-place"><span class="outgoing-flow-icon"><IconoAplicacion name="fridge" /></span><div><small>Destino previsto</small><strong>{{ detail.document.destino_nombre }}</strong></div></div>
-     </div>
-    </figure>
-    <p>El inventario y el historial de salidas se han actualizado.</p>
-    <div class="outgoing-success-metadata"><div><span>Registrado por</span><strong>{{ detail.document.responsable_nombre }}</strong></div><div><span>Fecha y hora del registro</span><strong>{{ new Date(detail.document.registrado_en).toLocaleString('es-HN',{timeZone:session?.sucursal?.zonaHoraria||'America/Tegucigalpa'}) }}</strong></div></div>
-    <p>Imprime el comprobante y completa la hoja de resultados cuando corresponda.</p>
-    <p v-if="error" role="alert">{{ error }}</p><p v-if="shareFeedback" role="status">{{ shareFeedback }}</p>
-    <div class="outgoing-buttons outgoing-success-actions"><button type="button" class="inventory-primary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir comprobante</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Generar PDF</button><details ref="shareMenu" class="outgoing-share" @keydown.esc.prevent="shareMenu.open=false"><summary class="inventory-secondary-button">Compartir</summary><div class="outgoing-share-options"><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf('share')">Compartir PDF…</button><button type="button" class="inventory-secondary-button" @click="shareWhatsApp">WhatsApp · enviar resumen</button></div></details><button type="button" class="inventory-secondary-button" @click="close">Volver al inventario</button></div>
+    <p>Se descontó el inventario de origen.</p>
+    <strong class="outgoing-success-code inventory-folio-badge">{{ detail.document.codigo }}</strong>
+    <dl class="outgoing-success-metadata">
+     <div><dt>Registrado por:</dt> <dd>{{ detail.document.responsable_nombre }}</dd></div>
+     <div><dt>Fecha y hora del registro:</dt> <dd>{{ new Date(detail.document.registrado_en).toLocaleString('es-HN',{timeZone:session?.sucursal?.zonaHoraria||'America/Tegucigalpa'}) }}</dd></div>
+     <div><dt>Origen:</dt> <dd>{{ detail.document.origen_nombre }}</dd></div>
+     <div><dt>Destino previsto:</dt> <dd>{{ detail.document.destino_nombre }}</dd></div>
+    </dl>
+    <p class="outgoing-success-note">Completa la hoja de resultados del comprobante cuando corresponda.</p>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="shareFeedback" role="status">{{ shareFeedback }}</p>
+    <div class="outgoing-success-actions">
+     <button type="button" class="inventory-secondary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir</button>
+     <button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Generar PDF</button>
+     <button type="button" class="inventory-secondary-button" @click="finishOutgoing">Volver al inventario</button>
+     <button type="button" class="inventory-primary-button" :disabled="exporting" @click="pdf('share')">Compartir</button>
+    </div>
+    <p v-if="exporting" role="status">Preparando comprobante…</p>
    </template>
   </dialog>
   <dialog ref="confirmationDialog" class="outgoing-confirm-dialog" aria-labelledby="outgoing-confirm-title" @cancel.prevent="confirmationDialog.close()">
@@ -184,16 +589,336 @@ defineExpose({open})
 </template>
 <style scoped>
 .outgoing-dialog{--bg-card:#fff;--bg-input:#f5f6fa;--text-primary:#172238;--border-color:#d8e1ef;box-sizing:border-box;width:min(1080px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:24px;border:1px solid var(--border-color,#d8e1ef);border-radius:18px;background:var(--bg-card,#fff);color:var(--text-primary,#172238)}
-.outgoing-dialog::backdrop{background:#10182799}.outgoing-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.outgoing-heading h2{margin:0}.outgoing-heading p{margin:8px 0 0}.outgoing-notice{grid-column:1/-1;margin:0;padding:12px;border:1px solid var(--border-color,#d8e1ef);border-radius:10px}.outgoing-buttons{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.outgoing-buttons button[aria-pressed=true]{border-color:#ed142c}.outgoing-fields{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:16px;min-width:0}.outgoing-fields label:not(.outgoing-confirm){display:flex;flex-direction:column;gap:7px;min-width:0}.outgoing-fields input:not([type=checkbox]),.outgoing-fields select,.outgoing-fields textarea{box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:9px 12px;border:1px solid var(--border-color,#d8e1ef);border-radius:9px;background:var(--bg-input,#f5f6fa);color:inherit;font:inherit}.outgoing-fields :disabled{opacity:.55}.outgoing-search,.outgoing-table,.outgoing-confirm{grid-column:1/-1}.outgoing-table{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-input)}.outgoing-table table{border-collapse:collapse;width:100%;text-align:left}.outgoing-table th,.outgoing-table td{padding:10px;border-bottom:1px solid var(--border-color,#d8e1ef);vertical-align:middle}.outgoing-table th{white-space:nowrap;border:1px solid var(--border-color,#d8e1ef);background:#ed142c;color:#fff;font-weight:600}.outgoing-table tbody td{border:1px solid var(--border-color);background:var(--outgoing-cell,#f6f7f9)}.outgoing-table tfoot th{color:inherit}.outgoing-continue-actions{grid-column:1/-1;display:flex;justify-content:flex-end}.outgoing-continue-actions button{width:auto;min-width:130px;min-height:42px;padding:10px 24px}.outgoing-table small{display:block;margin-top:4px}.outgoing-table input[type=checkbox],.outgoing-confirm input{width:22px;height:22px;accent-color:#ed142c;flex:none}.outgoing-quantity{display:flex;align-items:center;gap:8px}.outgoing-quantity input{max-width:130px;min-width:85px!important}.outgoing-confirm{display:flex;align-items:center;gap:12px}.outgoing-dialog :deep(svg){width:22px;height:22px}.outgoing-buttons button,.outgoing-heading button{display:inline-flex;align-items:center;gap:6px}
-.outgoing-review-actions{justify-content:flex-end;gap:24px;margin-top:24px}.outgoing-success-dialog{position:relative;box-sizing:border-box;width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:38px 30px 28px;border:1px solid var(--border-color);border-radius:20px;background:var(--bg-card);color:var(--text-primary);text-align:center}.outgoing-success-dialog::backdrop{background:#080e1bb3;backdrop-filter:blur(5px)}.outgoing-success-close{position:absolute;right:14px;top:14px}.outgoing-success-close svg{width:20px;height:20px}.outgoing-success-mark{display:inline-grid;place-items:center;width:76px;height:76px;border-radius:50%;background:#14b88120;color:#12ad77;margin:10px 0 16px}.outgoing-success-mark svg{width:38px;height:38px}.outgoing-success-dialog h2{font-size:26px;margin:12px 0 20px}.outgoing-success-dialog p{line-height:1.6}.outgoing-success-code{display:block;overflow-wrap:anywhere;background:var(--bg-input);padding:16px;border-radius:10px;margin:22px 0}.outgoing-success-metadata{display:grid;grid-template-columns:1fr 1fr;gap:16px;text-align:left;border-top:1px solid var(--border-color);padding:18px 0;margin-top:20px}.outgoing-success-metadata span{display:block;opacity:.75;margin-bottom:6px}.outgoing-success-flow{text-align:left;margin:18px 0}.outgoing-success-flow .outgoing-flow-route{gap:14px}.outgoing-success-flow .outgoing-flow-arrow{width:40px!important}
-.outgoing-success-actions{justify-content:center;gap:12px}.outgoing-success-actions button{min-height:42px}.outgoing-success-actions .outgoing-share{align-self:flex-start}@media(max-width:450px){.outgoing-success-dialog{padding:38px 18px 22px}.outgoing-success-metadata{grid-template-columns:1fr}}
-.outgoing-share{position:relative}.outgoing-share summary{cursor:pointer;list-style:none;min-height:42px;display:flex;align-items:center}.outgoing-share summary::-webkit-details-marker{display:none}.outgoing-share-options{display:flex;flex-direction:column;gap:8px;padding-top:8px}.outgoing-share-options button{text-align:left}.outgoing-share-feedback{padding:10px;border:1px solid var(--border-color);border-radius:8px}
-.outgoing-heading-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.outgoing-heading>div:first-child{min-width:0;flex:1}.outgoing-heading-actions button{white-space:nowrap}.outgoing-user{display:flex;flex-wrap:wrap;gap:10px 28px;margin:16px 0;font-size:13px}.outgoing-user>div{display:flex;gap:6px}.outgoing-user dt{opacity:.8}.outgoing-user dd{margin:0;font-weight:600}.outgoing-quantity-alert{grid-column:1/-1;padding:12px;border:1px solid #ed142c;border-radius:10px;background:#ed142c12;color:var(--text-primary)}.outgoing-quantity-alert ul{margin:8px 0 0;padding-left:20px}.outgoing-field-error{color:#bd1835;max-width:240px;line-height:1.4}.outgoing-fields input[aria-invalid=true]{border-color:#ed142c;outline:2px solid #ed142c44;outline-offset:1px}.outgoing-table tfoot td,.outgoing-table tfoot th{border-top:2px solid var(--border-color);background:var(--bg-input);font-weight:600}.outgoing-heading h2{overflow-wrap:anywhere}
-:global(html[data-theme="dark"] .outgoing-field-error){color:#ff9aa8}
+.outgoing-dialog::backdrop{background:#10182799}.outgoing-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.outgoing-heading h2{margin:0;font-size:1.725rem}.outgoing-heading p{margin:8px 0 0}.outgoing-notice{grid-column:1/-1;margin:0;padding:12px;border:1px solid var(--border-color,#d8e1ef);border-radius:10px}.outgoing-buttons{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.outgoing-fields{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:16px;min-width:0}.outgoing-fields label:not(.outgoing-confirm){display:flex;flex-direction:column;gap:7px;min-width:0}.outgoing-fields input:not([type=checkbox]),.outgoing-fields select,.outgoing-fields textarea{box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:9px 12px;border:1px solid var(--border-color,#d8e1ef);border-radius:9px;background:var(--bg-input,#f5f6fa);color:inherit;font:inherit}.outgoing-fields :disabled{opacity:.55}.outgoing-search,.outgoing-table,.outgoing-confirm{grid-column:1/-1}.outgoing-table{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-input)}.outgoing-table table{border-collapse:collapse;width:100%;text-align:left}.outgoing-table th,.outgoing-table td{padding:10px;border-bottom:1px solid var(--border-color,#d8e1ef);vertical-align:middle}.outgoing-table th{white-space:nowrap;border:1px solid var(--border-color,#d8e1ef);background:#ed142c;color:#fff;font-weight:600}.outgoing-table tbody td{border:1px solid var(--border-color);background:var(--outgoing-cell,#f6f7f9)}.outgoing-table tfoot th{color:inherit}.outgoing-continue-actions{grid-column:1/-1;display:flex;justify-content:flex-end}.outgoing-continue-actions button{width:auto;min-width:130px;min-height:42px;padding:10px 24px}.outgoing-table small{display:block;margin-top:4px}.outgoing-table input[type=checkbox],.outgoing-confirm input{width:22px;height:22px;accent-color:#ed142c;flex:none}.outgoing-confirm{display:flex;align-items:center;gap:12px}.outgoing-dialog :deep(svg){width:22px;height:22px}.outgoing-buttons button,.outgoing-heading button{display:inline-flex;align-items:center;gap:6px}
+.outgoing-review-actions{justify-content:flex-end;gap:24px;margin-top:24px}
+.outgoing-success-dialog {
+ position:relative;
+ box-sizing:border-box;
+ width:min(520px,calc(100% - 32px));
+ max-height:calc(100dvh - 32px);
+ overflow:auto;
+ padding:clamp(14px,4vw,28px);
+ border:1px solid var(--border-color);
+ border-radius:20px;
+ background:var(--bg-card);
+ color:var(--text-primary);
+ text-align:center;
+}
+.outgoing-success-dialog::backdrop { background:#080e1bb3; backdrop-filter:blur(5px); }
+.outgoing-success-close {
+ position:absolute;
+ inset-block-start:10px;
+ inset-inline-end:10px;
+ display:grid;
+ place-items:center;
+ width:44px;
+ min-height:44px;
+ padding:0;
+}
+.outgoing-success-mark {
+ display:inline-grid;
+ place-items:center;
+ width:56px;
+ height:56px;
+ border-radius:50%;
+ background:#14b88120;
+ color:#12ad77;
+}
+.outgoing-success-mark :deep(svg) { width:32px; height:32px; }
+.outgoing-success-dialog h2 { font-size:clamp(22px,5vw,26px); margin:8px 0 4px; }
+.outgoing-success-dialog p { line-height:1.45; margin:0; }
+.outgoing-success-code { margin:12px 0; }
+.outgoing-success-metadata {
+ display:grid;
+ gap:5px;
+ text-align:start;
+ margin:0;
+ padding:10px 0;
+ border-block:1px solid var(--border-color);
+ font-size:.875rem;
+}
+.outgoing-success-metadata :is(dt,dd) { display:inline; margin:0; overflow-wrap:anywhere; }
+.outgoing-success-metadata dd { font-weight:700; }
+.outgoing-success-dialog .outgoing-success-note { font-size:.875rem; margin:10px 0; }
+.outgoing-success-actions {
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ align-items:start;
+ gap:8px;
+ margin-top:12px;
+}
+.outgoing-success-actions button {
+ box-sizing:border-box;
+ width:100%;
+ min-height:44px;
+ padding:6px;
+ font-size:.875rem;
+ line-height:1.25;
+}
+.outgoing-share-feedback{padding:10px;border:1px solid var(--border-color);border-radius:8px}
+.outgoing-heading-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.outgoing-heading>div:first-child{min-width:0;flex:1}.outgoing-heading-actions button{white-space:nowrap}.outgoing-user{display:flex;flex-wrap:wrap;gap:10px 28px;margin:16px 0;font-size:13px}.outgoing-user>div{display:flex;gap:6px}.outgoing-user dt{opacity:.8}.outgoing-user dd{margin:0;font-weight:600}.outgoing-fields input[aria-invalid=true]{border-color:#ed142c;outline:2px solid #ed142c44;outline-offset:1px}.outgoing-table tfoot td,.outgoing-table tfoot th{border-top:2px solid var(--border-color);background:var(--bg-input);font-weight:600}.outgoing-heading h2{overflow-wrap:anywhere}
 .outgoing-flow-reveal{grid-column:1/-1;display:grid;grid-template-rows:1fr;opacity:1;transform:translateY(0)}.outgoing-flow-clip{min-height:0;overflow:hidden}.outgoing-flow-clip>.outgoing-flow{margin:0}.outgoing-reveal-enter-active{transition:grid-template-rows 280ms cubic-bezier(.2,.7,.2,1),opacity 240ms ease,transform 280ms cubic-bezier(.2,.7,.2,1)}.outgoing-reveal-leave-active{transition:grid-template-rows 180ms ease,opacity 150ms ease,transform 180ms ease}.outgoing-reveal-enter-from,.outgoing-reveal-leave-to{grid-template-rows:0fr;opacity:0;transform:translateY(-8px)}
-@media(prefers-reduced-motion:reduce){.outgoing-reveal-enter-active,.outgoing-reveal-leave-active{transition:none}.outgoing-reveal-enter-from,.outgoing-reveal-leave-to{transform:none}}.outgoing-flow .outgoing-notice{margin-top:12px;padding:0;border:0;line-height:1.5;font-size:13px}.outgoing-pagination,.outgoing-summary{grid-column:1/-1}.outgoing-summary table{min-width:0!important}.outgoing-summary td:last-child{text-align:right}.outgoing-confirm-dialog{box-sizing:border-box;width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:24px;border:1px solid var(--border-color);border-radius:14px;background:var(--bg-card);color:var(--text-primary)}.outgoing-confirm-dialog::backdrop{background:#101827aa}.outgoing-confirm-dialog h2{font-size:22px;margin:0 0 16px}.outgoing-confirm-dialog p{line-height:1.6}.outgoing-confirm-dialog button{min-height:42px}.outgoing-confirm-dialog .outgoing-buttons{justify-content:center;gap:24px;margin-top:24px}
-.outgoing-destination{width:min(100%,260px)}.outgoing-reason{grid-column:1/-1;width:min(100%,326px)}.outgoing-fields .outgoing-destination select{height:44px;min-height:44px;line-height:24px;padding-block:9px}.outgoing-fields .outgoing-destination select{appearance:auto}.outgoing-fields .outgoing-reason textarea{box-sizing:border-box;height:132px;min-height:132px;resize:vertical}.outgoing-minimum-alert{grid-column:1/-1;padding:12px;border-inline-start:4px solid #c88721;border-radius:8px;background:#c887211c}.outgoing-minimum-alert ul{margin:6px 0 0;padding-inline-start:20px}.outgoing-search-field{grid-column:1;width:100%}
-.outgoing-flow{margin:18px 0;padding:16px 18px;border:1px solid var(--border-color,#d8e1ef);border-radius:12px}.outgoing-flow-route{display:flex;align-items:center;gap:24px;max-width:760px}.outgoing-flow-place{display:flex;align-items:center;gap:12px;flex:1;min-width:0}.outgoing-flow-place>div{display:flex;flex-direction:column;gap:5px;min-width:0}.outgoing-flow-place strong{overflow-wrap:anywhere}.outgoing-flow-place small{font-size:12px;opacity:.8}.outgoing-flow-icon{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:10px;background:var(--bg-input,#f5f6fa);color:#ed142c}.outgoing-flow-icon :deep(svg){width:29px;height:29px}.outgoing-flow-arrow{width:60px!important;height:24px!important;flex:none;color:#ed142c}.outgoing-flow figcaption{font-size:13px;margin-top:14px;line-height:1.5}
+@media(prefers-reduced-motion:reduce){.outgoing-reveal-enter-active,.outgoing-reveal-leave-active{transition:none}.outgoing-reveal-enter-from,.outgoing-reveal-leave-to{transform:none}}.outgoing-pagination,.outgoing-summary{grid-column:1/-1}
+.outgoing-confirm-dialog {
+ box-sizing:border-box;
+ width:min(442px,calc(85% - 20.4px));
+ max-height:calc(100dvh - 24px);
+ overflow:auto;
+ padding:clamp(12px,3vw,16px);
+ border:1px solid var(--border-color);
+ border-radius:14px;
+ background:var(--bg-card);
+ color:var(--text-primary);
+}
+.outgoing-confirm-dialog::backdrop { background:#101827aa; }
+.outgoing-confirm-dialog h2 { font-size:22px; margin:0 0 10px; }
+.outgoing-confirm-dialog p { line-height:1.6; margin:0; }
+.outgoing-confirm-dialog p + p { margin-block-start:8px; }
+.outgoing-confirm-dialog button { min-height:42px; }
+.outgoing-confirm-dialog .outgoing-buttons { justify-content:center; gap:12px; margin:14px 0 0; }
+.outgoing-destination{width:min(100%,260px)}.outgoing-reason{grid-column:1/-1;width:min(100%,326px)}.outgoing-fields .outgoing-reason textarea{box-sizing:border-box;height:104px;min-height:88px;resize:vertical}.outgoing-search-field{grid-column:1;width:100%}
+.outgoing-flow{margin:18px 0;padding:16px 18px;border:1px solid var(--border-color,#d8e1ef);border-radius:12px}
+.outgoing-route-table :is(th,td) { text-align:start; vertical-align:middle; }
+.outgoing-route-table .outgoing-route-arrow { width:48px; }
+.outgoing-route-arrow svg { display:block; max-width:100%; margin-inline:auto; }
+.outgoing-flow-route {
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+ align-items:center;
+ gap:24px;
+}
+.outgoing-flow-place {
+ display:grid;
+ gap:5px;
+ text-align:center;
+ overflow-wrap:anywhere;
+}
+.outgoing-flow-place strong { font-size:1.125rem; font-weight:700; }
+.outgoing-flow-arrow { width:60px!important; height:24px!important; color:#ed142c; }
+.outgoing-flow figcaption{font-size:13px;margin-top:14px;line-height:1.5}
 :global(html[data-theme="dark"] .outgoing-dialog){--outgoing-cell:#303646;--bg-card:#22222d;--bg-input:#252936;--text-primary:#e6edf8;--border-color:#35445a}
-@media(max-width:650px){.outgoing-dialog{padding:16px}.outgoing-fields{grid-template-columns:1fr}.outgoing-heading{flex-wrap:wrap}.outgoing-heading-actions{width:100%;justify-content:flex-start}.outgoing-user{gap:8px 16px}.outgoing-user>div{flex-wrap:wrap}.outgoing-table table{min-width:500px}.outgoing-heading h2{font-size:22px}.outgoing-destination,.outgoing-reason{width:100%}.outgoing-flow{padding:14px}.outgoing-flow-route{gap:10px}.outgoing-flow-place{gap:8px}.outgoing-flow-icon{width:34px;height:38px}.outgoing-flow-arrow{width:30px!important}.outgoing-flow-place small{font-size:11px}}
+@media(max-width:650px){.outgoing-dialog{padding:16px}.outgoing-fields{grid-template-columns:1fr}.outgoing-heading{flex-wrap:wrap}.outgoing-heading-actions{width:100%;justify-content:flex-start}.outgoing-user{gap:8px 16px}.outgoing-user>div{flex-wrap:wrap}.outgoing-table table{min-width:500px}.outgoing-heading h2{font-size:25.3px}.outgoing-destination,.outgoing-reason{width:100%}.outgoing-flow{padding:14px}.outgoing-flow-route{gap:10px}.outgoing-flow-arrow{width:30px!important}}
+
+.outgoing-destination { display:grid; gap:7px; align-content:start; }
+.outgoing-destination p { margin:0; }
+.outgoing-reason-select { grid-column:1/-1; }
+.outgoing-comments-clip { overflow:visible; }
+:is(.outgoing-reveal-enter-active,.outgoing-reveal-leave-active) > .outgoing-comments-clip { overflow:hidden; }
+.outgoing-select { position:relative; min-width:0; }
+.outgoing-select summary {
+ position:relative;
+ display:block;
+ min-height:44px;
+ padding:10px 44px 10px 12px;
+ border:1px solid var(--border-color);
+ border-radius:9px;
+ background:var(--bg-input);
+ cursor:pointer;
+ overflow-wrap:anywhere;
+}
+.outgoing-select summary::-webkit-details-marker { display:none; }
+.outgoing-select summary::after {
+ content:'';
+ position:absolute;
+ inset-inline-end:19px;
+ top:50%;
+ width:8px;
+ height:8px;
+ border:solid currentColor;
+ border-width:0 2px 2px 0;
+ transform:translateY(-70%) rotate(45deg);
+}
+.outgoing-select ul {
+ position:absolute;
+ z-index:2;
+ inset-inline:0;
+ top:calc(100% + 4px);
+ max-height:180px;
+ overflow:auto;
+ list-style:none;
+ margin:0;
+ padding:4px;
+ border:1px solid var(--border-color);
+ border-radius:9px;
+ background:var(--bg-card);
+ box-shadow:0 8px 24px #0003;
+}
+.outgoing-select button {
+ width:100%;
+ min-height:44px;
+ padding:8px;
+ border:0;
+ border-radius:6px;
+ background:transparent;
+ color:inherit;
+ font:inherit;
+ text-align:start;
+ cursor:pointer;
+}
+.outgoing-select button:is(:hover,:focus-visible,[aria-pressed=true]) { background:var(--bg-input); }
+.outgoing-heading { padding-block-start:0.5cm; }
+.outgoing-confirmation {
+ grid-column:1/-1;
+ display:grid;
+ gap:10px;
+}
+.outgoing-confirmation p { margin:0; }
+.outgoing-continue-actions { flex-wrap:wrap; align-items:center; gap:8px 16px; }
+.outgoing-continue-actions p { flex:1 1 14rem; margin:0; font-size:0.875rem; }
+.outgoing-source-name { display:inline-block; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+.outgoing-heading-actions .outgoing-close {
+  position:relative;
+  inset-block-start:-0.5cm;
+  align-self:flex-start;
+  justify-content:center;
+  flex:none;
+  width:48.4px;
+  min-height:48.4px;
+  padding:0;
+  isolation:isolate;
+  background:transparent;
+  border-color:transparent;
+}
+.outgoing-heading-actions .outgoing-close::before {
+  content:'';
+  position:absolute;
+  inset:8.8px;
+  z-index:-1;
+  border:1px solid var(--border-color);
+  border-radius:7.7px;
+  background:var(--bg-input);
+}
+.outgoing-close :deep(svg) {
+  width:16.94px;
+  height:16.94px;
+}
+.outgoing-review-title { font-size:clamp(22px, 4vw, 28px); margin-block:16px 12px; }
+.outgoing-detail-table > :is(thead, tbody) > tr > :is(th, td) { vertical-align:middle; }
+.outgoing-detail-table > thead th:first-child { width:1.5rem; }
+.outgoing-detail-table > thead th:nth-child(2) { width:34%; }
+.outgoing-detail-table > thead th:nth-child(4) {
+ width:max(30%, 7.5em);
+ white-space:nowrap;
+}
+.outgoing-detail-table > :is(thead, tbody) > tr > :is(th, td):nth-child(3) {
+ text-align:center;
+ padding-inline:6px;
+}
+.outgoing-detail-table > :is(thead, tbody) > tr > :is(th, td):nth-child(4) {
+ text-align:end;
+ padding-inline-start:6px;
+}
+.outgoing-lot-toggle {
+ display:block;
+ min-height:32px;
+ padding:0;
+ border:0;
+ background:transparent;
+ color:inherit;
+ font:inherit;
+ font-weight:normal;
+ text-decoration:underline;
+ cursor:pointer;
+}
+.outgoing-lot-table th:first-child { width:30%; }
+.outgoing-lot-table th:last-child { width:27%; }
+.outgoing-lot-table :is(th, td):nth-child(2) { text-align:center; }
+.outgoing-detail-table > tbody > .outgoing-product-expanded { border-bottom:0; }
+.outgoing-detail-table > tbody > .outgoing-lot-row > td { padding-block-start:0; }
+.outgoing-lot-reveal { display:grid; grid-template-rows:1fr; }
+.outgoing-lot-panel { margin-inline-start:1.5rem; min-height:0; min-width:0; overflow:hidden; }
+@media (prefers-reduced-motion: no-preference) {
+ .outgoing-lots-enter-active { transition:opacity 240ms ease-out; }
+ .outgoing-lots-leave-active { transition:opacity 170ms ease-in; pointer-events:none; }
+ .outgoing-lots-enter-active .outgoing-lot-reveal {
+  transition:grid-template-rows 240ms cubic-bezier(.2,.7,.2,1);
+ }
+ .outgoing-lots-leave-active .outgoing-lot-reveal {
+  transition:grid-template-rows 170ms ease-in;
+ }
+ .outgoing-lots-enter-from, .outgoing-lots-leave-to { opacity:0; }
+ .outgoing-lots-enter-from .outgoing-lot-reveal,
+ .outgoing-lots-leave-to .outgoing-lot-reveal { grid-template-rows:0fr; }
+}
+.outgoing-products { grid-column:1/-1; min-width:0; }
+.outgoing-products > .inventory-list-title {
+ padding-block-start:0.5cm;
+ font-size:clamp(19.8px, 2.75cqi, 26.4px);
+}
+.outgoing-product-table { touch-action:pan-y pinch-zoom; }
+.outgoing-products :is(th,td) { vertical-align:middle; }
+.outgoing-products tbody th { font-weight:700; }
+.outgoing-products small { display:block; }
+.outgoing-select-column { width:36px; }
+.outgoing-available-column { width:24%; }
+.outgoing-quantity-column { width:27%; }
+.outgoing-fields label.outgoing-checkbox {
+ display:grid;
+ place-items:center;
+ min-height:44px;
+}
+.outgoing-checkbox input { width:18px; height:18px; margin:0; accent-color:#ed142c; }
+.outgoing-products thead th { white-space:nowrap; }
+.outgoing-quantity {
+ --quantity-input-width:min(50%, 65px);
+ position:relative;
+ display:flex;
+ align-items:center;
+ gap:4px;
+}
+.outgoing-quantity-notice {
+ --notice-border:#c88721;
+ position:absolute;
+ inset-inline-end:0;
+ bottom:calc(100% + 7px);
+ z-index:1;
+ box-sizing:border-box;
+ width:min(210px, 64vw);
+ padding:7px 9px;
+ border:1px solid var(--notice-border);
+ border-radius:8px;
+ background:var(--bg-card);
+ color:var(--text-primary);
+ font-size:12px;
+ line-height:1.35;
+ box-shadow:0 3px 12px #0003;
+ pointer-events:none;
+}
+.outgoing-quantity-notice.is-error { --notice-border:#ed142c; }
+.outgoing-quantity:has(.outgoing-quantity-notice)::after {
+ content:'';
+ position:absolute;
+ inset-inline-start:calc(var(--quantity-input-width) / 2 - 5px);
+ bottom:calc(100% - 2px);
+ z-index:2;
+ border:5px solid transparent;
+ border-top-color:#c88721;
+ pointer-events:none;
+}
+.outgoing-quantity:has(.outgoing-quantity-notice.is-error)::after { border-top-color:#ed142c; }
+.outgoing-quantity:focus-within .outgoing-quantity-notice { z-index:2; }
+.outgoing-quantity span { white-space:nowrap; font-size:clamp(9px, 2.6vw, 12px); }
+.outgoing-fields .outgoing-quantity input {
+ flex:none;
+ width:var(--quantity-input-width);
+ min-height:32px;
+ padding:3px;
+ font-size:13px;
+ font-variant-numeric:tabular-nums;
+ text-align:center;
+}
+@media (max-width:650px) {
+ .outgoing-dialog { padding:12px; }
+ .outgoing-heading--compact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+ .outgoing-heading--compact > div:first-child { display:contents; }
+ .outgoing-heading--compact h2 { grid-area:1 / 1; }
+ .outgoing-heading--compact p { grid-column:1/-1; margin:0; }
+ .outgoing-heading--compact .outgoing-heading-actions { grid-area:1 / 2; width:auto; }
+ .outgoing-products { padding:8px; }
+ .outgoing-products :is(th,td) { padding-inline:2px; }
+ .outgoing-select-column { width:28px; }
+ .outgoing-products :is(.outgoing-name-column, tbody th) { padding-inline-start:4px; }
+ .outgoing-dialog .outgoing-table table { min-width:0; table-layout:fixed; }
+ .outgoing-dialog .outgoing-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; padding-inline:4px; }
+}
 </style>

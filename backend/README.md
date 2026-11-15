@@ -6,8 +6,8 @@ Abrir dos terminales desde la raíz del proyecto:
 
 | Terminal | Comandos | Dirección predeterminada |
 | --- | --- | --- |
-| Backend | `cd backend` y luego `pnpm dev` | http://127.0.0.1:3001 |
-| Frontend | `cd frontend` y luego `pnpm dev` | http://localhost:3000/login |
+| Backend | `cd backend` y luego `pnpm dev` | http://127.0.0.1:3000 |
+| Frontend | `cd frontend` y luego `pnpm dev` | http://localhost:3002/login |
 
 `pnpm dev` en backend usa el observador nativo de Node para reiniciar al cambiar módulos. Para ejecutar sin observador: `pnpm start`. Detener con Ctrl+C. Después de cambiar `.env`, reiniciar manualmente.
 
@@ -18,7 +18,7 @@ Abrir dos terminales desde la raíz del proyecto:
 - Requeridas: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`.
 - Bases permitidas actualmente: `fastrestaurant_v2_dev` y `fastrestaurant_v2_test`.
 - Usuario permitido: `fastrestaurant_v2_app`.
-- `PORT`: puerto HTTP, predeterminado 3001, entero entre 1 y 65535.
+- `PORT`: puerto HTTP, predeterminado 3000, entero entre 1 y 65535.
 - `HOST`: interfaz de escucha, predeterminada `127.0.0.1` (solo acceso local). Para una prueba LAN expresamente configurada, usar una interfaz accesible como `0.0.0.0` y acceder mediante la dirección del servidor; esto no configura firewall, HTTPS ni seguridad de producción.
 
 No copiar credenciales al frontend, publicar `.env` ni cambiar contraseñas para arrancar. Esta entrega conserva el archivo privado existente. Los cambios de configuración pueden suministrarse mediante el entorno de la terminal, sin modificarlo.

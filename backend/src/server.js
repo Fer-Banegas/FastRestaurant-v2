@@ -50,7 +50,7 @@ async function start() {
   if (process.env.DB_USER !== 'fastrestaurant_v2_app') {
     throw new Error('Usuario PostgreSQL no autorizado para este proyecto.');
   }
-  const port = Number(process.env.PORT ?? 3001);
+  const port = Number(process.env.PORT ?? 3000);
   const dbPort = Number(process.env.DB_PORT);
   for (const [name, value] of [['PORT', port], ['DB_PORT', dbPort]]) {
     if (!Number.isInteger(value) || value < 1 || value > 65535) {

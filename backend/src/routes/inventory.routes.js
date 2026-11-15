@@ -1,4 +1,5 @@
 import * as outgoing from '../controllers/inventory-outgoing.controller.js';
+import * as losses from '../controllers/inventory-loss.controller.js';
 import {suppliers,manageSupplier} from '../controllers/inventory-supplier.controller.js';
 import {locations as managedLocations,manage as manageLocation} from '../controllers/inventory-locations.controller.js';
 import {Router} from 'express';
@@ -7,9 +8,12 @@ import {requireBrowserIntent} from '../middleware/auth.js';
 import {inventoryReceiptCatalog,inventorySupplyCatalog,inventoryExpiringSupplies} from '../repositories/inventory.repository.js';
 import {registerSupply,updateSupply} from '../controllers/inventory-supply.controller.js';
 import {receive} from '../controllers/inventory-receipt.controller.js';
-import {summary,location,receiptHistory,receiptDetail,activityHistory,activityDetail} from '../controllers/inventory.controller.js';
+import {summary,location,receiptHistory,receiptDetail,receiptAttachment,activityHistory,activityDetail} from '../controllers/inventory.controller.js';
 const router=Router();
 router.use(requireSession,requirePermission('inventario.ver'));
+router.get('/bajas/catalogo',losses.catalog);
+router.post('/bajas',requireBrowserIntent,losses.request);
+router.post('/bajas/:id/revision',requireBrowserIntent,requirePermission('inventario.ajustes.aprobar'),losses.review);
 router.get('/salidas/catalogo',requirePermission('inventario.salidas.registrar'),outgoing.catalog);
 router.get('/salidas',outgoing.history);
 router.get('/salidas/:id',outgoing.document);
@@ -29,6 +33,7 @@ router.get('/catalogo-recepcion',requirePermission('inventario.recibir'),async(r
 router.get('/actividad',activityHistory);
 router.get('/actividad/:kind/:id',activityDetail);
 router.get('/recepciones',receiptHistory);
+router.get("/recepciones/:id/adjunto",receiptAttachment);
 router.get("/recepciones/:id",receiptDetail);
 router.get('/',summary);
 router.get('/ubicaciones/:id',location);

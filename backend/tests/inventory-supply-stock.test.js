@@ -27,26 +27,32 @@ test('Crear y editar mínimos por sucursal conserva existencias, permisos, concu
   const balances=async()=>(await c.query('select id,cantidad::text,cantidad_reservada::text from existencias order by id')).rows;
   const before=await balances();
   await assert.rejects(createSupply(session,{stockMode:'invalido'},c),e=>e.status===400);
-  const input={operation:randomUUID(),category:'Carnes',unit:'OZ',dimension:'masa',portionSize:'8',name:'QA mínimo',provider:'',description:null,perishable:true,prefix:'VCAR-',stockMode:'porcionado',minimum:'20'};
+  const input={operation:randomUUID(),category:'Carnes',unit:'OZ',dimension:'masa',portionSize:'8',name:'QA mínimo',conservationTypes:['congelado','refrigerado'],provider:'',description:null,perishable:true,prefix:'VCAR-',stockMode:'porcionado',minimum:'20'};
   const product=await createSupply(session,input,c);
+  await assert.rejects(
+   createSupply(session,{...input,operation:randomUUID(),name:'  qa   MÍNIMO  '},c),
+   error=>error.status===409&&error.message==='Ya existe un insumo creado con este nombre.'
+  );
   const getProduct=async()=>(await inventorySupplyCatalog(session,c)).products.find(p=>p.id===product.id);
   const policies=async()=>(await c.query('select id,stock_minimo::text,stock_objetivo::text,creado_por,modificado_por from politicas_stock where insumo_id=$1',[product.id])).rows;
   let item=await getProduct();
   assert.ok(item.ubicaciones>0);
   assert.equal(item.stock_minimo,'20.000000');
   assert.equal(item.modalidad_stock,'porcionado');
+  assert.deepEqual(item.tipos_conservacion,['congelado','refrigerado']);
   assert.equal(item.modalidad_por_revisar,false);
   assert.equal((await policies()).length,item.ubicaciones);
   assert.ok((await policies()).every(p=>p.creado_por===session.usuario_id));
   assert.equal((await inventoryReceiptCatalog(session,c)).minimums.filter(p=>p.product_id===product.id).length,item.ubicaciones);
   await createSupply(session,input,c);
   assert.equal((await policies()).length,item.ubicaciones);
-  const patch={id:product.id,name:input.name,description:null,version:item.version,minimum:'5',stockMode:'mixto',stockVersion:item.stock_version};
+  const patch={id:product.id,name:input.name,description:null,version:item.version,minimum:'5',stockMode:'mixto',conservationTypes:['ambiente'],stockVersion:item.stock_version};
   assert.equal((await editSupply(session,patch,c)).changed,true);
   await assert.rejects(editSupply(session,patch,c),e=>e.status===409);
   item=await getProduct();
   assert.equal(item.stock_minimo,'5.000000');
   assert.equal(item.modalidad_stock,'mixto');
+  assert.deepEqual(item.tipos_conservacion,['ambiente']);
   const saved=await policies();
   assert.ok(saved.every(p=>p.stock_objetivo==='20.000000'));
   assert.equal((await editSupply(session,{...patch,version:item.version,stockVersion:item.stock_version},c)).changed,false);
@@ -175,7 +181,7 @@ test('Refrescos: cinco volúmenes, base UNIDAD, mínimo entero y recepción por 
   for(const invalid of [{minimum:''},{minimum:undefined},{minimum:null},{softDrinkVolume:'600'},{softDrinkVolume:''},{unit:'OZ',dimension:'masa'},{minimum:'1.5'}])await assert.rejects(createSupply(s,{...input,...invalid},c),e=>e.status===400);
   let selected;
   for(const volume of ['354','500','1000','2000','3000']){
-   const product=await createSupply(s,{...input,operation:randomUUID(),softDrinkVolume:volume},c);
+   const product=await createSupply(s,{...input,operation:randomUUID(),softDrinkVolume:volume,name:input.name+' '+volume+' ml'},c);
    const item=(await inventorySupplyCatalog(s,c)).products.find(p=>p.id===product.id);
    assert.equal(item.categoria,'Refrescos');assert.equal(item.unidad_base,'UNIDAD');assert.equal(item.unidad_contenido,'ML');assert.equal(Number(item.contenido_presentacion),Number(volume));assert.equal(item.stock_minimo,'50.000000');
    if(volume==='500')selected=product;
@@ -197,11 +203,11 @@ test('Envases: modalidad forzada, volumen editable antes de recibir e historial 
   await c.query('BEGIN');
   const {rows:[s]}=await c.query("select u.id usuario_id,u.empresa_id,a.sucursal_id from usuarios u join usuarios_sucursales_roles a on a.usuario_id=u.id and a.empresa_id=u.empresa_id where u.nombre_usuario='admin.prueba' and a.activo limit 1");
   for(const category of ['Refrescos','Bebidas alcohólicas']){
-   const product=await createSupply(s,{operation:randomUUID(),category,stockMode:'bruto',unit:'ML',dimension:'volumen',softDrinkVolume:'500',minimum:'50',name:'QA envase',provider:'',description:null,perishable:false,prefix:'VQA-'},c);
+   const product=await createSupply(s,{operation:randomUUID(),category,stockMode:'bruto',unit:'ML',dimension:'volumen',softDrinkVolume:'500',minimum:'50',name:'QA envase '+category,provider:'',description:null,perishable:false,prefix:'VQA-'},c);
    const item=async()=>(await inventorySupplyCatalog(s,c)).products.find(p=>p.id===product.id);
    let current=await item();
    assert.equal(current.modalidad_stock,'porcionado');assert.equal(current.unidad_base,'UNIDAD');
-   const patch=()=>({id:product.id,name:'QA envase',description:null,version:current.version,stockMode:'bruto',softDrinkVolume:'3000'});
+   const patch=()=>({id:product.id,name:'QA envase '+category,description:null,version:current.version,stockMode:'bruto',softDrinkVolume:'3000'});
    await editSupply(s,patch(),c);current=await item();
    assert.equal(current.contenido_presentacion,'3000.000000');assert.equal(current.stock_minimo,'50.000000');assert.equal(current.modalidad_stock,'porcionado');
    await assert.rejects(editSupply(s,{...patch(),softDrinkVolume:'999'},c),e=>e.status===400);

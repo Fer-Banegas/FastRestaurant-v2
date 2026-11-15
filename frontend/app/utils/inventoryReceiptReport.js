@@ -1,13 +1,18 @@
 import {inventoryMoney} from './inventoryDecimal.js'
 import {escapeHtml,logoSvg} from './inventoryStatusReport.js'
 
+export const receiptSignatureLabels = {
+  entered: 'Firma de quien ingresó inventario',
+  validated: 'Firma de quien validó el ingreso'
+}
+
 export const receiptReportTitle='Detalle de recepción'
 export const receiptColumns=['#','Producto','Ubicación','Stock anterior','Cantidad','Stock nuevo','Costo unitario','Subtotal','Proveedor','Vencimiento','Observaciones']
 const calendarDate=new Intl.DateTimeFormat('es-HN',{dateStyle:'medium',timeZone:'UTC'})
 const expiryDate=new Intl.DateTimeFormat('es-HN',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'})
 const money=new Intl.NumberFormat('es-HN',{minimumFractionDigits:2,maximumFractionDigits:2})
 const currency=value=>`L ${money.format(value)}`
-function quantity(value,unit){
+export function receiptQuantity(value,unit){
  if(value==null)return '—'
  const number=String(value).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')
  return `${number} ${unit||''}`.trim()
@@ -35,8 +40,8 @@ export function receiptReport(detail,branch,formatTime){
   ],
   total:inventoryMoney(rows.reduce((sum,line)=>sum+subtotalCents(line.subtotal),0n)),
   records:rows.map((line,index)=>[
-   index+1,line.nombre,line.ubicacion,quantity(line.stock_anterior,line.unidad),
-   quantity(line.cantidad,line.unidad),quantity(line.stock_nuevo,line.unidad),
+   index+1,line.nombre,line.ubicacion,receiptQuantity(line.stock_anterior,line.unidad_stock ?? line.unidad),
+   receiptQuantity(line.cantidad,line.unidad),receiptQuantity(line.stock_nuevo,line.unidad_stock ?? line.unidad),
    currency(line.costo_unitario),currency(line.subtotal),line.proveedor,
    line.fecha_vencimiento?expiryDate.format(new Date(line.fecha_vencimiento)):'—',line.observaciones||'—'
   ])
@@ -54,5 +59,5 @@ export function receiptPrintHtml({title,metadata,records,signer,total}){
   th{background:#eef1f6}thead{display:table-header-group}tr{break-inside:avoid}
   footer{display:flex;gap:12%;padding-top:20mm;break-inside:avoid}footer div{flex:1;border-top:1px solid;padding-top:8px}</style></head>
   <body><header>${logoSvg}FastRestaurant</header><h1>${escapeHtml(title)}</h1>${details}<table><thead><tr>${header}</tr></thead><tbody>${body}</tbody><tfoot><tr><td colspan="11">Productos ingresados: ${records.length} · Total del ingreso: ${escapeHtml(total)}</td></tr></tfoot></table>
-  <footer><div><strong>Firma de quien registró</strong><br>${escapeHtml(signer)}</div><div><strong>Firma de quien recibe</strong><br>Nombre: ______________________________</div></footer></body></html>`
+  <footer><div><strong>${receiptSignatureLabels.entered}</strong><br>${escapeHtml(signer)}</div><div><strong>${receiptSignatureLabels.validated}</strong><br>Nombre: ______________________________</div></footer></body></html>`
 }

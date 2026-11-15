@@ -17,7 +17,7 @@ import android.widget.TextView
 
 /** Confirmación visual de FastRestaurant sin dependencias adicionales. */
 object DialogoConfirmacion {
-    fun mostrar(activity: Activity, oscuro: Boolean, confirmar: () -> Unit) {
+    fun mostrar(activity: Activity, oscuro: Boolean, inventario: Boolean, confirmar: () -> Unit) {
         if (activity.isFinishing || activity.isDestroyed) return
         fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
         val rojo = Color.rgb(239, 27, 37)
@@ -47,7 +47,8 @@ object DialogoConfirmacion {
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         panel.addView(TextView(activity).apply {
-            text = "Comprueba que terminaste la operación. Los borradores de recepción conservan las mismas reglas de la web y nunca registran existencias automáticamente."
+            text = if (inventario) "Comprueba que terminaste la operación. Los borradores de recepción conservan las mismas reglas de la web y nunca registran existencias automáticamente."
+            else "Al volver se cerrará la vista previa y se perderán los cambios del carrito."
             textSize = 15f; setTextColor(secundario); setLineSpacing(dp(3).toFloat(), 1f)
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(24) })
         fun boton(etiqueta: String, principal: Boolean, accion: () -> Unit) = Button(activity).apply {

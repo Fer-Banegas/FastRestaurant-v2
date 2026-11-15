@@ -1,14 +1,17 @@
 <script setup>
 import { formatPreviewMoney as money } from '~/data/menuPreview'
 import { previewTables } from '~/data/orderFlowPreview'
-const props=defineProps({productFor:{type:Function,required:true},channel:{type:String,required:true},details:{type:Object,required:true},lines:{type:Array,required:true},total:{type:Number,required:true},count:{type:Number,required:true},attendedBy:{type:String,required:true},timezone:{type:String,required:true}})
+const props=defineProps({groups:{type:Array,required:true},channel:{type:String,required:true},details:{type:Object,required:true},total:{type:Number,required:true},count:{type:Number,required:true},attendedBy:{type:String,required:true},timezone:{type:String,required:true}})
 const emit=defineEmits(['edit','menu'])
 const showDetails=ref(false)
 const data=computed(()=>props.details[props.channel])
 const table=computed(()=>previewTables.find(t=>t.id===data.value.tableId)?.name || 'Sin mesa')
-const productFor = id => props.productFor(id)
-const basePrice = line => line.basePrice ?? productFor(line.productId).price
-const optionText=line=>productFor(line.productId).options.filter(o=>line.optionIds.includes(o.id)).map(o=>o.label+(o.price?` (+ ${money(o.price)})`:'')).join(' · ')
+const rows = computed(() => props.groups.map(group => {
+  const price = group.units[0].line.unitPrice
+  const unitPrice = group.units.every(unit => unit.line.unitPrice === price) ? price : null
+  return { ...group, unitPrice }
+}))
+const basePrice = (line, product) => line.basePrice ?? product.price
 const schedule=computed(()=>data.value.timing==='scheduled'?`${data.value.scheduledAt.replace('T',' · ')} (${props.timezone})`:'Lo antes posible')
 </script>
 <template>
@@ -31,8 +34,70 @@ const schedule=computed(()=>data.value.timing==='scheduled'?`${data.value.schedu
       </template>
     </div>
     <div class="review-order-column">
-      <section class="flow-card review-card review-order-detail"><header class="flow-card-heading"><IconoAplicacion name="cutlery" /><div><h2>Detalle del pedido</h2><p>{{ lines.length }} {{ lines.length===1?'selección':'selecciones' }} · {{ count }} {{ count===1?'unidad':'unidades' }}</p></div><div class="review-detail-actions"><button class="view-detail-button" :aria-expanded="showDetails" @click="showDetails=!showDetails"><IconoAplicacion name="eye" />{{ showDetails?'Ocultar detalles':'Ver detalles' }}</button><button class="review-edit" @click="emit('menu')"><IconoAplicacion name="edit" />Editar pedido</button></div></header><div class="review-table-wrap"><table class="review-order-table"><thead><tr><th>Platillo</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead><tbody><tr v-for="line in lines" :key="line.id"><td data-label="Platillo"><strong>{{ productFor(line.productId).name }}</strong><small v-if="optionText(line)">{{ optionText(line) }}</small><small v-if="line.notes">{{ line.notes }}</small><p v-if="showDetails" class="review-line-description">{{ productFor(line.productId).description }}</p></td><td data-label="Cantidad">{{ line.quantity }}</td><td data-label="Precio unitario">{{ money(line.unitPrice) }}<small v-if="showDetails && line.unitPrice!==basePrice(line)">Base {{ money(basePrice(line)) }} + extras {{ money(line.unitPrice-basePrice(line)) }}</small></td><td data-label="Importe"><strong>{{ money(line.unitPrice*line.quantity) }}</strong></td></tr></tbody></table></div><div class="review-totals"><div><span>Total de unidades</span><strong>{{ count }}</strong></div><div><span>Subtotal</span><strong>{{ money(total) }}</strong></div><div class="review-grand-total"><span>Total del pedido</span><strong>{{ money(total) }}</strong></div></div><p class="flow-footnote">Vista previa sin impuestos, descuentos ni cobros aplicados.</p></section>
+      <section class="flow-card review-card review-order-detail">
+        <header class="flow-card-heading">
+          <IconoAplicacion name="cutlery" />
+          <div>
+            <h2>Detalle del pedido</h2>
+            <p>{{ rows.length }} {{ rows.length === 1 ? 'producto' : 'productos' }} · {{ count }} {{ count === 1 ? 'unidad' : 'unidades' }}</p>
+          </div>
+          <div class="review-detail-actions">
+            <button class="view-detail-button" :aria-expanded="showDetails" @click="showDetails = !showDetails">
+              <IconoAplicacion name="eye" />{{ showDetails ? 'Ocultar detalles' : 'Ver detalles' }}
+            </button>
+            <button class="review-edit" @click="emit('menu')"><IconoAplicacion name="edit" />Editar pedido</button>
+          </div>
+        </header>
+        <div class="review-table-wrap">
+          <table class="review-order-table">
+            <thead><tr><th>Platillo</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead>
+            <tbody>
+              <tr v-for="group in rows" :key="group.product.id">
+                <td data-label="Platillo">
+                  <strong>{{ group.product.name }}</strong>
+                  <p v-if="showDetails" class="review-line-description">{{ group.product.description }}</p>
+                  <template v-for="(unit, index) in group.units" :key="unit.line.id + '-' + unit.index">
+                    <div v-if="showDetails || group.unitPrice === null || unit.options || unit.line.notes" class="review-unit-detail">
+                      <small>
+                        <strong>Unidad {{ index + 1 }}</strong>
+                        <template v-if="group.unitPrice === null"> · {{ money(unit.line.unitPrice) }}</template>
+                      </small>
+                      <small v-if="unit.options">{{ unit.options }}</small>
+                      <small v-if="unit.line.notes">{{ unit.line.notes }}</small>
+                      <small v-if="showDetails && unit.line.unitPrice !== basePrice(unit.line, group.product)">
+                        Base {{ money(basePrice(unit.line, group.product)) }} + extras {{ money(unit.line.unitPrice - basePrice(unit.line, group.product)) }}
+                      </small>
+                    </div>
+                  </template>
+                </td>
+                <td data-label="Cantidad">{{ group.units.length }}</td>
+                <td data-label="Precio unitario">{{ group.unitPrice === null ? 'Varios precios' : money(group.unitPrice) }}</td>
+                <td data-label="Importe"><strong>{{ money(group.subtotal) }}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="review-totals">
+          <div><span>Total de unidades</span><strong>{{ count }}</strong></div>
+          <div><span>Subtotal</span><strong>{{ money(total) }}</strong></div>
+          <div class="review-grand-total"><span>Total del pedido</span><strong>{{ money(total) }}</strong></div>
+        </div>
+        <p class="flow-footnote">Vista previa sin impuestos, descuentos ni cobros aplicados.</p>
+      </section>
       <VistaPreviaPagoPedido />
     </div>
   </div>
 </template>
+
+<style scoped>
+.order-review-grid :deep(.flow-card-heading h2) { font-size: clamp(16px, 1.5vw, 20px); }
+.order-review-grid :deep(:is(.review-facts strong, .review-notes, .review-notes strong, .review-order-table td, .review-order-table td:first-child > strong, .review-totals > div, .payment-preview-options strong)) {
+  font-size: clamp(14px, 1.3vw, 17px);
+}
+.order-review-grid :deep(:is(.review-facts small, .review-order-table small, .review-order-table th, .review-order-table td::before, .review-line-description, .review-edit, .view-detail-button, .flow-card-heading p, .flow-footnote, .payment-preview-options p)) {
+  font-size: clamp(13px, 1.1vw, 15px);
+}
+.review-unit-detail { margin-block-start: 0.35rem; }
+.order-review-grid .review-grand-total { font-size: 18px; }
+.order-review-grid .review-grand-total strong { font-size: clamp(21px, 2vw, 26px); }
+</style>

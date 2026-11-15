@@ -10,7 +10,7 @@
 .order-channel-switch { display: flex; gap: 8px; margin: -5px 0 18px; flex-wrap: wrap; }
 .order-channel-switch button { display: flex; align-items: center; gap: 7px; padding: 9px 15px; min-height: 39px; color: #77869f; background: white; border: 1px solid #e2e7f1; border-radius: 8px; font-size: 11px; }
 .order-channel-switch svg { width: 16px; height: 16px; }
-.order-channel-switch button.active { color: #e61d31; background: #fff1f3; border-color: #f8bec7; }
+.order-channel-switch button.active { color: #fff; background: #df0e28; border-color: #df0e28; }
 .order-details-form { display: flex; flex-direction: column; gap: 15px; }
 .flow-card { background: white; border: 1px solid #e8edf5; border-radius: 11px; padding: 20px; min-width: 0; }
 .flow-card h2 { font-size: 15px; letter-spacing: -.3px; margin: 0; line-height: 1.4; }

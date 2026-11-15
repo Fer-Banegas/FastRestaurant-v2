@@ -1,9 +1,14 @@
 <script setup>
+import { vInventoryNumber } from '~/utils/inventoryNumericInput'
 const props = defineProps({
-  min: { type: String, required: true },
+  min: { type: String, default: '' },
   max: { type: String, default: '' },
   label: { type: String, default: 'Vencimiento' },
   required: Boolean,
+  permiteFechasPasadas: Boolean,
+  hastaHoy: Boolean,
+  zonaHoraria: { type: String, default: 'America/Tegucigalpa' },
+  ocultarTextoVacio: Boolean,
 })
 const emit = defineEmits(['opening'])
 const fecha = defineModel({ type: String, default: '' })
@@ -39,7 +44,8 @@ const dialogo = ref(null)
 const mes = ref(null)
 const hoy = ref(props.min)
 const tituloId = useId()
-const fechaMinima = computed(() => !props.max && hoy.value > props.min ? hoy.value : props.min)
+const fechaMinima = computed(() => !props.permiteFechasPasadas && !props.max && hoy.value > props.min ? hoy.value : props.min)
+const fechaMaxima = computed(() => props.hastaHoy && (!props.max || hoy.value < props.max) ? hoy.value : props.max)
 const formatoMes = new Intl.DateTimeFormat('es-HN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const formatoDia = new Intl.DateTimeFormat('es-HN', { dateStyle: 'full', timeZone: 'UTC' })
 const diasSemana = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
@@ -47,29 +53,37 @@ const diasSemana = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
 const mesVisible = computed(() => mes.value?.toISOString().slice(0, 7))
 const fechaInicial = computed(() => {
   if (fecha.value && !fueraDeRango(fecha.value)) return fecha.value
-  return props.max || fechaMinima.value
+  if (props.permiteFechasPasadas) return fechaEnRango(hoy.value)
+  return fechaMaxima.value || fechaMinima.value
 })
 
 function fueraDeRango(valor) {
-  return valor < fechaMinima.value || Boolean(props.max && valor > props.max)
+  return valor < fechaMinima.value || Boolean(fechaMaxima.value && valor > fechaMaxima.value)
+}
+
+function fechaEnRango(valor) {
+  if (valor < fechaMinima.value) return fechaMinima.value
+  if (fechaMaxima.value && valor > fechaMaxima.value) return fechaMaxima.value
+  return valor
 }
 
 function volverAlMesActual() {
-  const valor = fueraDeRango(hoy.value) ? props.max || fechaMinima.value : hoy.value
+  const valor = fechaEnRango(hoy.value)
   mes.value = new Date(valor.slice(0, 7) + '-01T00:00:00Z')
 }
 
 async function abrir() {
   emit('opening')
   await nextTick()
-  hoy.value = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Tegucigalpa' }).format(new Date())
+  hoy.value = new Intl.DateTimeFormat('sv-SE', { timeZone: props.zonaHoraria }).format(new Date())
   mes.value = new Date(fechaInicial.value.slice(0, 7) + '-01T00:00:00Z')
   fechaPendiente.value = fechaInicial.value
   const [horaInicial, minutoInicial = '00'] = (hora.value || '00:00').split(':')
   horas.value = dosDigitos(Number(horaInicial) % 12 || 12)
   periodo.value = Number(horaInicial) >= 12 ? 'PM' : 'AM'
   minutos.value = minutoInicial
-  dialogo.value.showModal()
+  await nextTick()
+  if (dialogo.value && !dialogo.value.open) dialogo.value.showModal()
 }
 
 function moverMes(paso) {
@@ -122,8 +136,8 @@ function aplicarFechaYHora() {
     <button type="button" class="calendario-entrada" aria-haspopup="dialog"
       :aria-label="label + ': ' + valorVisible"
       @click="abrir">
-      <span>{{ valorVisible }}</span>
-      <IconoAplicacion name="calendar" />
+      <span v-if="fecha || !ocultarTextoVacio">{{ valorVisible }}</span>
+      <IconoAplicacion name="calendar" class="calendario-icono" aria-hidden="true" />
     </button>
     <slot />
     <dialog ref="dialogo" class="calendario-dialogo" :aria-labelledby="tituloId">
@@ -132,7 +146,7 @@ function aplicarFechaYHora() {
           <h4 :id="tituloId" aria-live="polite">{{ formatoMes.format(mes) }}</h4>
           <button type="button" aria-label="Mes anterior" :disabled="mesVisible <= fechaMinima.slice(0, 7)" @click="moverMes(-1)">‹</button>
           <button type="button" aria-label="Volver al mes actual" @click="volverAlMesActual">•</button>
-          <button type="button" aria-label="Mes siguiente" :disabled="mesVisible >= (max ? max.slice(0, 7) : '9999-12')" @click="moverMes(1)">›</button>
+          <button type="button" aria-label="Mes siguiente" :disabled="mesVisible >= (fechaMaxima ? fechaMaxima.slice(0, 7) : '9999-12')" @click="moverMes(1)">›</button>
         </header>
         <div class="calendario-cuadricula">
           <span v-for="(dia, indice) in diasSemana" :key="indice" aria-hidden="true">{{ dia }}</span>
@@ -144,10 +158,10 @@ function aplicarFechaYHora() {
         <fieldset v-if="incluyeHora" class="calendario-hora" @change.stop @keydown.enter="manejarEnterHora">
           <legend>Hora de recepción</legend>
           <div class="calendario-control-hora">
-            <input v-model="horas" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
+            <input v-inventory-number v-model="horas" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
               aria-label="Horas" :aria-invalid="!horasValidas" @blur="normalizarHoras" />
             <span aria-hidden="true">:</span>
-            <input v-model="minutos" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
+            <input v-inventory-number v-model="minutos" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
               aria-label="Minutos" :aria-invalid="!minutosValidos" @blur="normalizarMinutos" />
             <div class="calendario-periodos" role="group" aria-label="Periodo de la hora">
               <button v-for="opcion in ['AM', 'PM']" :key="opcion" type="button"
@@ -159,7 +173,7 @@ function aplicarFechaYHora() {
           </small>
         </fieldset>
         <footer>
-          <button v-if="fecha && !max && !incluyeHora" type="button" @click="seleccionar('')">Borrar</button>
+          <button v-if="fecha && (!max || permiteFechasPasadas) && !incluyeHora" type="button" @click="seleccionar('')">Borrar</button>
           <button type="button" @click="dialogo.close()">{{ incluyeHora ? 'Cancelar' : 'Cerrar' }}</button>
           <button v-if="incluyeHora" type="button" :disabled="!horaValida" @click="aplicarFechaYHora">Aceptar</button>
         </footer>
@@ -176,6 +190,7 @@ function aplicarFechaYHora() {
   background:var(--entry-control,transparent);color:inherit;font:inherit;text-align:start
 }
 .calendario-entrada svg{width:18px;height:18px;flex:none}
+.calendario-icono{margin-inline-start:auto}
 .calendario-dialogo{
   box-sizing:border-box;width:min(360px,calc(100% - 20px));max-height:calc(100dvh - 24px);
   padding:12px;border:1px solid var(--entry-lines,#667085);border-radius:16px;

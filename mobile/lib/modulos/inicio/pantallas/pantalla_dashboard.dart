@@ -1,5 +1,5 @@
 import 'dart:async';
-import '../../inventario/inventario_integrado.dart';
+import '../../../compartido/conexion/vista_web_integrada.dart';
 import 'package:flutter/material.dart';
 import '../../../compartido/conexion/cliente_api.dart';
 import '../../../compartido/componentes/logotipo.dart';
@@ -237,10 +237,10 @@ class _PantallaDashboardState extends State<PantallaDashboard>
     ),
   );
 
-  Future<void> _abrirInventario(String ruta, bool drawer) async {
+  Future<void> _abrirVistaWeb(String ruta, bool drawer) async {
     if (drawer) Navigator.pop(context);
     try {
-      await InventarioIntegrado().abrir(
+      await VistaWebIntegrada().abrir(
         widget.api,
         ruta,
         oscuro: Theme.of(context).brightness == Brightness.dark,
@@ -310,10 +310,22 @@ class _PantallaDashboardState extends State<PantallaDashboard>
                   _filtrar(estado: 'todos');
                 },
         ),
+        if (_puede('dashboard.ver') &&
+            (_puede('pedidos.ver_sucursal') ||
+                _puede('pedidos.ver_propios'))) ...[
+          ListTile(
+            leading: const Icon(Icons.shopping_bag_outlined),
+            title: const Text('Nuevo pedido'),
+            onTap: () => _abrirVistaWeb('/pedidos/nuevo', drawer),
+          ),
+          ListTile(
+            leading: const Icon(Icons.table_restaurant_outlined),
+            title: const Text('Mesas'),
+            onTap: () => _abrirVistaWeb('/mesas', drawer),
+          ),
+        ],
         if (_puede('pedidos.ver_sucursal') ||
             _puede('pedidos.ver_propios')) ...[
-          _pendiente('Nuevo pedido', Icons.shopping_bag_outlined),
-          _pendiente('Mesas', Icons.table_restaurant_outlined),
           _grupo('Pedidos', Icons.receipt_long_outlined, [
             ListTile(
               selected: _estado == 'activos',
@@ -344,17 +356,17 @@ class _PantallaDashboardState extends State<PantallaDashboard>
             ListTile(
               leading: const Icon(Icons.inventory_2_outlined),
               title: const Text('Inventario'),
-              onTap: () => _abrirInventario('/inventario', drawer),
+              onTap: () => _abrirVistaWeb('/inventario', drawer),
             ),
             ListTile(
               leading: const Icon(Icons.shopping_bag_outlined),
               title: const Text('Insumos'),
-              onTap: () => _abrirInventario('/inventario/insumos', drawer),
+              onTap: () => _abrirVistaWeb('/inventario/insumos', drawer),
             ),
             ListTile(
               leading: const Icon(Icons.local_shipping_outlined),
               title: const Text('Proveedores'),
-              onTap: () => _abrirInventario('/inventario/proveedores', drawer),
+              onTap: () => _abrirVistaWeb('/inventario/proveedores', drawer),
             ),
           ]),
         _grupo('Descuentos', Icons.sell_outlined, [

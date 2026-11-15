@@ -32,8 +32,11 @@ export function validateReceipt(body){
   row.fabricacion=r.fabricacion?date(r.fabricacion):null;row.vencimiento=r.sinVencimiento?null:date(r.vencimiento);
   if(row.vencimiento&&row.vencimiento<header.fecha||row.fabricacion&&row.fabricacion>header.fecha||row.fabricacion&&row.vencimiento&&row.fabricacion>row.vencimiento)fail('Fechas de fabricación/vencimiento incompatibles con la recepción.');
   if(r.condicion!=='integro')fail('Los empaques con incidencias no se aceptan por esta recepción.');row.condicion=r.condicion;
-  if(r.temperatura!==''&&!/^-?\d{1,3}(?:\.\d{1,2})?$/.test(r.temperatura))fail('Temperatura inválida.');row.temperatura=r.temperatura||null;row.observaciones=text(r.observaciones,500);
-  const key=(row.productId||row.codigo)+':'+row.lote+':'+row.ubicacion;if(seen.has(key))fail('Producto, lote y ubicación repetidos.');seen.add(key);return row;
+  if(r.temperatura!==''&&!/^-?\d{1,3}(?:\.\d{1,2})?$/.test(r.temperatura))fail('Temperatura inválida.');row.temperatura=r.temperatura||null;row.observaciones=text(r.observaciones,100);
+  const productKey = row.productId ? `id:${row.productId.toLowerCase()}` : `code:${row.codigo}`;
+  if (seen.has(productKey)) fail('Este producto ya se está ingresando en esta carga. Añade la cantidad en la primera fila de ese producto o selecciona otro.');
+  seen.add(productKey);
+  return row;
  });return {operation:body.operation,header,rows};
 }
 

@@ -1,5 +1,18 @@
-import { previewProducts } from '~/data/menuPreview'
+import { previewProducts, formatPreviewMenuCode } from '~/data/menuPreview'
+import { previewRecipes, previewSuppliesById } from '~/data/menuRecipePreview'
 import { emptyOrderDetails } from '~/data/orderFlowPreview'
+function createPreviewMenu() {
+  return previewProducts.map((product, index) => ({
+    ...product,
+    code: formatPreviewMenuCode(index),
+    ingredients: (previewRecipes[product.id] ?? []).map(supplyId => ({
+      supplyId,
+      portions: 1,
+      name: previewSuppliesById.get(supplyId).nombre,
+    })),
+  }))
+}
+
 export function useOrderPreview() {
   const {session}=useAuth()
   const fresh=owner=>({owner,lines:[],nextId:1,channel:'local',step:1,details:emptyOrderDetails()})
@@ -9,30 +22,43 @@ export function useOrderPreview() {
     if(state.value.owner!==value)state.value=fresh(value)
     else if(!state.value.details)Object.assign(state.value,{channel:'local',step:1,details:emptyOrderDetails()})
   },{immediate:true})
-  const menu = useState('order-preview-menu', () => [...previewProducts])
-  watch(owner, () => { menu.value = [...previewProducts] }, { flush: 'sync' })
+  const menu = useState('order-preview-menu', createPreviewMenu)
+  watch(owner, () => { menu.value = createPreviewMenu() }, { flush: 'sync' })
   const productFor = id => menu.value.find(product => product.id === id)
   const lines=computed(()=>state.value.lines)
   const total=computed(()=>lines.value.reduce((sum,line)=>sum+line.unitPrice*line.quantity,0))
   const count=computed(()=>lines.value.reduce((sum,line)=>sum+line.quantity,0))
-  function configure(productId,quantity,optionIds,notes,id=null){
+  function configure(productId,quantity,optionIds,notes,id=null,unitIndex=null){
     const product=productFor(productId)
     if(!owner.value||!product||!Number.isInteger(quantity)||quantity<1||quantity>99||notes.length>200)return false
     if (product.active === false && id === null) return false
     const options=product.options.filter(o=>optionIds.includes(o.id))
     const line={id:id ?? state.value.nextId++,productId:product.id,quantity,optionIds:options.map(o=>o.id),notes:notes.trim(),basePrice:product.price,unitPrice:product.price+options.reduce((sum,o)=>sum+o.price,0)}
-    if(id!==null){const index=state.value.lines.findIndex(l=>l.id===id);if(index<0)return false;state.value.lines[index]=line}
+    if (id !== null) return replaceLine(id, unitIndex, line)
     else state.value.lines.push(line)
     return true
   }
-  function changeQuantity(id,delta){
-    const line=state.value.lines.find(l=>l.id===id)
-    if(line && line.quantity+delta>=1 && line.quantity+delta<=99)line.quantity+=delta
+  function replaceLine(id, unitIndex, replacement) {
+    const index = state.value.lines.findIndex(line => line.id === id)
+    if (index < 0) return false
+    const original = state.value.lines[index]
+    const next = replacement ? [replacement] : []
+    if (unitIndex !== null) {
+      if (!Number.isInteger(unitIndex) || unitIndex < 0 || unitIndex >= original.quantity) return false
+      const remainingAfter = original.quantity - unitIndex - 1
+      // Keep the other units' original price and instructions.
+      if (unitIndex > 0) next.unshift({ ...original, id: state.value.nextId++, quantity: unitIndex })
+      if (remainingAfter > 0) next.push({ ...original, id: state.value.nextId++, quantity: remainingAfter })
+    }
+    state.value.lines.splice(index, 1, ...next)
+    return true
   }
-  function remove(id){state.value.lines=state.value.lines.filter(l=>l.id!==id)}
+  function remove(id, unitIndex = null) {
+    return replaceLine(id, unitIndex, null)
+  }
   function clear(){state.value=fresh(owner.value)}
   const channel=computed({get:()=>state.value.channel,set:value=>{if(['local','delivery','pickup'].includes(value)){state.value.channel=value;state.value.step=1}}})
   const step=computed({get:()=>state.value.step,set:value=>{if([1,2,3].includes(value))state.value.step=value}})
   const details=computed(()=>state.value.details)
-  return {menu,productFor,lines,total,count,channel,step,details,configure,changeQuantity,remove,clear}
+  return {menu,productFor,lines,total,count,channel,step,details,configure,remove,clear}
 }

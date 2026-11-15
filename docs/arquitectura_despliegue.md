@@ -9,7 +9,7 @@ Esta entrega establece decisiones y criterios; no instala infraestructura. Conse
 | Componente | Estado observado en archivos |
 | --- | --- |
 | Backend | Node.js 24, Express 5, JavaScript ES Modules, pnpm y `pg` con Pool. `src/app.js` crea Express; `src/server.js` carga entorno, valida destino/identidad/versión PostgreSQL y abre HTTP. Autenticación y consultas/recepciones/ubicaciones de inventario tienen integración dentro del alcance documentado, principalmente en test. |
-| Configuración backend | Variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; `HOST` y `PORT` configurables, predeterminados locales 127.0.0.1 y 3001. Carga `.env` relativo al módulo y acepta entorno externo. |
+| Configuración backend | Variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; `HOST` y `PORT` configurables, predeterminados locales 127.0.0.1 y 3000. Carga `.env` relativo al módulo y acepta entorno externo. |
 | Ciclo de vida backend | Cierre mediante SIGINT/SIGTERM, servidor HTTP y pool, con límite de 10 segundos. `pnpm dev` observa cambios; `pnpm start` ejecuta sin observador. Ninguno instala un supervisor de producción. |
 | Frontend | Nuxt 4/Vue 3 y JavaScript. Login responsive en `/login` con autenticación real y sesiones mediante API. Estilos, SVG e imagen WebP locales. Scripts de desarrollo, compilación y previsualización presentes. |
 | Integración frontend/API | Todavía no existe; no hay dirección de API configurada en `runtimeConfig`. No es un defecto del login visual, pero queda pendiente antes de integrar. |

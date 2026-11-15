@@ -8,7 +8,7 @@ Desde la raíz del proyecto:
 pnpm --dir frontend dev
 ```
 
-Abrir http://localhost:3000/login. La ruta `/` redirige a `/login`.
+Abrir http://localhost:3001/login. La ruta `/` redirige a `/login`. Si el puerto 3001 está ocupado, el comando se detiene. Usa la instancia existente o detenla con Ctrl+C antes de arrancar otra.
 
 ```sh
 pnpm --dir frontend build
@@ -21,7 +21,7 @@ El login ahora autentica con el backend y PostgreSQL. Después de validar creden
 
 «Recordar usuario» conserva únicamente el identificador bajo `fastrestaurant.remembered-user`; desmarcarlo lo elimina. Contraseñas y tokens no van a localStorage/sessionStorage. La cookie de sesión es HttpOnly; el navegador puede aplicar sus propias preferencias de gestor de contraseñas. Recuperación de contraseña permanece deshabilitada.
 
-Mantener también el backend iniciado en una segunda terminal (`cd backend`, `pnpm dev`, desde la raíz). Nuxt reenvía `/api/**` al backend usando `runtimeConfig.apiBase`, privado. El destino predeterminado es `http://127.0.0.1:3001`; se puede cambiar con `NUXT_API_BASE` en el entorno del servidor Nuxt. No incluye credenciales ni se publica como configuración del navegador. Si cambian puerto o equipo del backend, configurar esa variable y reiniciar Nuxt. El navegador utiliza el mismo origen del frontend, también para pruebas LAN.
+Mantener también el backend iniciado en una segunda terminal (`cd backend`, `pnpm dev`, desde la raíz). Nuxt reenvía `/api/**` al backend usando `runtimeConfig.apiBase`, privado. El destino predeterminado es `http://127.0.0.1:3000`; se puede cambiar con `NUXT_API_BASE` en el entorno del servidor Nuxt. No incluye credenciales ni se publica como configuración del navegador. Si cambian puerto o equipo del backend, configurar esa variable y reiniciar Nuxt. El navegador utiliza el mismo origen del frontend, también para pruebas LAN.
 
 El dashboard incluye perfil real, menú adaptable, búsqueda por pedido/cliente/mesa, filtros de estado/tipo, paginación y actualización cada 30 segundos. Los importes dependen del permiso financiero; las consultas del mesero se limitan a pedidos tomados por él. No se crean ventas ni pedidos de demostración. Nuevo pedido abre `/pedidos/nuevo` como vista previa de menú/carrito. La gestión real de mesas, descuentos, notificaciones y recuperación de contraseña se identifican como pendientes y no simulan operaciones.
 
@@ -75,4 +75,4 @@ Resumen `/inventario` y detalle por UUID consultan la API real de la sucursal; p
 
 ## Pruebas en tablet y teléfono por LAN
 
-`pnpm dev` escucha en todas las interfaces (`0.0.0.0`). Con ambos procesos y PostgreSQL encendidos, abrir `http://<IP-local-de-la-Mac>:3000/login` desde un dispositivo en la misma red. Consultar la IP en los ajustes Wi-Fi de macOS; puede cambiar. El backend permanece en loopback y Nuxt reenvía la API, por lo que el dispositivo no necesita acceder al puerto 3001 ni a PostgreSQL. Usar una red de confianza para el servidor de desarrollo. Detener Nuxt con Ctrl+C cierra el acceso web. La Mac debe permanecer encendida y sin suspensión. Esto requiere conectividad con la Mac, aunque la red no tenga salida a internet; no implementa operación sin red.
+`pnpm dev` escucha en todas las interfaces (`0.0.0.0`). Con ambos procesos y PostgreSQL encendidos, abrir `http://<IP-local-de-la-Mac>:3001/login` desde un dispositivo en la misma red. Consultar la IP en los ajustes Wi-Fi de macOS; puede cambiar. El backend permanece en loopback y Nuxt reenvía la API, por lo que el dispositivo no necesita acceder al puerto 3000 ni a PostgreSQL. Usar una red de confianza para el servidor de desarrollo. Detener Nuxt con Ctrl+C cierra el acceso web. Para usar un nombre Bonjour en lugar de la IP, agrega `FASTRESTAURANT_LAN_HOSTNAME` al archivo local `frontend/.env` con el nombre de red de la Mac terminado en `.local` y reinicia Nuxt. La Mac debe permanecer encendida y sin suspensión. Esto requiere conectividad con la Mac, aunque la red no tenga salida a internet; no implementa operación sin red.

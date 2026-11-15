@@ -11,7 +11,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/comprobantes_compartidos" />
         </provider>
-        <activity android:name=".InventarioActivity" android:exported="false"
+        <activity android:name=".VistaWebActivity" android:exported="false"
             android:theme="@style/NormalTheme" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
         <activity

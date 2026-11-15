@@ -6,16 +6,29 @@ export function quantityUnits(value){
  const [whole,fraction='']=value.split('.');return BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,'0'));
 }
 export function quantityString(value){return `${value/1000000n}.${String(value%1000000n).padStart(6,'0')}`}
+export const outgoingReasons = Object.freeze([
+ { code: 'porciones', label: 'Para conversión a porciones' },
+ { code: 'almacenamiento', label: 'Para cambiar almacenamiento' },
+ { code: 'catering', label: 'Para atender catering' },
+ { code: 'otros', label: 'Otros (especifique)', requiresComments: true },
+].map(reason => Object.freeze({ ...reason, maxComments: 500 - reason.label.length - ' · '.length })));
+
 export function validateOutgoing(body){
  if(!body||!isUuid(body.operation)||!isUuid(body.source)||!isUuid(body.destination)||body.source===body.destination||typeof body.snapshot!=='string'||!/^[0-9a-f]{64}$/.test(body.snapshot))outgoingFail(400,'Selecciona origen, destino y actualiza el inventario.');
- if(typeof body.reason!=='string'||!body.reason.trim()||body.reason.trim().length>500)outgoingFail(400,'Indica el motivo de la salida (máximo 500 caracteres).');
+ const option = outgoingReasons.find(reason => reason.code === body.reasonCode);
+ if (!option) outgoingFail(400, 'Selecciona el motivo de la salida.');
+ if (body.comments !== undefined && typeof body.comments !== 'string') outgoingFail(400, 'Revisa los comentarios de la salida.');
+ const comments = body.comments?.trim() ?? '';
+ if (option.requiresComments && !comments) outgoingFail(400, 'Escribe un comentario para el motivo Otros.');
+ if (comments.length > option.maxComments) outgoingFail(400, `Los comentarios admiten hasta ${option.maxComments} caracteres.`);
+ const reason = comments ? `${option.label} · ${comments}` : option.label;
  if(body.confirm!==true)outgoingFail(400,'Confirma la salida física y la rebaja del origen.');
  if(!Array.isArray(body.rows)||!body.rows.length||body.rows.length>30)outgoingFail(400,'Selecciona entre 1 y 30 insumos.');
  const seen=new Set();const rows=body.rows.map(row=>{
   if(!row||!isUuid(row.productId)||seen.has(row.productId)||quantityUnits(row.quantity)<=0n)outgoingFail(400,'Revisa insumos repetidos y cantidades positivas.');
   seen.add(row.productId);return {productId:row.productId,quantity:quantityString(quantityUnits(row.quantity))};
  }).sort((a,b)=>a.productId.localeCompare(b.productId));
- return {operation:body.operation,source:body.source,destination:body.destination,snapshot:body.snapshot,reason:body.reason.trim(),confirm:true,rows};
+ return {operation:body.operation,source:body.source,destination:body.destination,snapshot:body.snapshot,reason,confirm:true,rows};
 }
 // Lots arrive in FEFO order. Never convert units, spend reservations or assume an unknown cost.
 export function allocateOutgoing(rows,lots){

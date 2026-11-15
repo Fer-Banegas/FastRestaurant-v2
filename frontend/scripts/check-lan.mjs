@@ -1,5 +1,5 @@
 // Comprobación HTTP de solo lectura; no crea sesiones ni modifica inventario.
-const base = process.env.LAN_BASE_URL || 'http://127.0.0.1:3000';
+const base = process.env.LAN_BASE_URL || 'http://127.0.0.1:3001';
 const url = new URL(base);
 if (!['http:', 'https:'].includes(url.protocol)) throw new Error('LAN_BASE_URL debe ser HTTP o HTTPS.');
 for (const path of ['/login', '/api/auth/me']) {

@@ -21,12 +21,13 @@ export function useInventoryRead(path){
   catch(e){if(token===sequence&&[401,403,404].includes(e.statusCode))data.value=null;if(token===sequence&&e.name!=='AbortError')error.value=e.statusCode===404?'No encontramos esta ubicación en tu sucursal.':e.statusCode===403?'No tienes permiso para consultar el inventario.':e.statusCode===401?'Tu sesión ha expirado. Inicia sesión nuevamente.':'No se pudo consultar el inventario. Comprueba el backend y vuelve a intentar.'}
   finally{if(token===sequence)pending.value=false}
  }
- watch([()=>toValue(path),()=>session.value?.usuario.identificador,()=>session.value?.sucursal.nombre,()=>session.value?.empresa],()=>refresh({preserveData:false}),{immediate:true})
+ const initialRead=refresh({preserveData:false})
+ watch([()=>toValue(path),()=>session.value?.usuario.identificador,()=>session.value?.sucursal.nombre,()=>session.value?.empresa],()=>refresh({preserveData:false}))
  onBeforeUnmount(()=>{
   clearTimeout(focusTimer)
   window.removeEventListener('focus',refreshWhenVisible)
   document.removeEventListener('visibilitychange',refreshWhenVisible)
   sequence++;controller?.abort();data.value=null
  })
- return {data,pending,error,refresh}
+ return {data,pending,error,refresh,initialRead}
 }

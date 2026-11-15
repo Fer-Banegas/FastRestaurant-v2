@@ -1,7 +1,8 @@
 <script setup>
-const props=defineProps({visible:Boolean,rows:{type:Array,required:true},helpers:{type:Object,required:true},errors:{type:Object,required:true},supplierOptions:{type:Array,default:()=>[]},sharedSupplier:{type:Object,required:true},categories:{type:Array,required:true},units:{type:Array,required:true},minExpiry:{type:String,required:true},busy:Boolean})
+import { vInventoryNumber } from '~/utils/inventoryNumericInput'
+const props=defineProps({visible:Boolean,resumedRowId:Number,rows:{type:Array,required:true},helpers:{type:Object,required:true},errors:{type:Object,required:true},supplierOptions:{type:Array,default:()=>[]},sharedSupplier:{type:Object,required:true},minExpiry:{type:String,required:true},busy:Boolean})
 const emit=defineEmits(['editando'])
-const activeId=ref(null),search=ref(''),quantity=ref(null),removal=ref(null),pendingRemoval=ref(null)
+const activeId=ref(null),search=ref(''),removal=ref(null),pendingRemoval=ref(null)
 const selector=ref(null), alertaDuplicado=ref(null), duplicado=ref(null), editor=ref(null)
 const selectorProveedor=ref(null), busquedaProveedor=ref('')
 const textoProveedor=computed(()=>busquedaProveedor.value.trim())
@@ -15,7 +16,6 @@ function cerrarSelectorProveedor(){
 function elegirProveedor(nombre){
   active.value.proveedor=nombre
   cerrarSelectorProveedor()
-  selectorProveedor.value?.querySelector('summary')?.focus()
 }
 watch(activeId,cerrarSelectorProveedor)
 const active=computed(()=>props.rows.find(r=>r.id===activeId.value))
@@ -30,19 +30,18 @@ const matches=computed(()=>active.value?props.helpers.productsForRow(active.valu
 watch(()=>props.errors,errors=>{const row=props.rows.find(r=>errors[r.id]);if(row)activeId.value=row.id})
 async function add(){
   if(!puedeAgregar.value)return
-  props.helpers.add('existing')
+  props.helpers.add()
   await nextTick()
   const row=props.rows.find(props.helpers.blankRow)
   if(!row)return
   edit(row)
   await nextTick()
   if(!props.visible||!selector.value)return
-  selector.value.open=true
   selector.value.querySelector('summary')?.focus({preventScroll:true})
   const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches
   editor.value?.scrollIntoView({block:'start',inline:'nearest',behavior:reduceMotion?'instant':'smooth'})
 }
-function edit(row){activeId.value=row.id;search.value=''}
+function edit(row){activeId.value=row.id;search.value=row.productId?'':row.lookup}
 async function editarDesdeListado(row) {
   edit(row)
   await nextTick()
@@ -72,28 +71,20 @@ async function editarDuplicado(){
   await nextTick()
   editor.value?.scrollIntoView({block:'start'})
 }
-async function choose(product){
+function choose(product){
   if(avisarDuplicado(product.id))return
   const row=active.value
   row.productId=product.id
   row.lookup=product.nombre
   cerrarSelector()
-  await props.helpers.chooseExisting(row)
-  await nextTick()
-  quantity.value?.focus()
+  props.helpers.chooseExisting(row)
 }
-async function newProduct(){
+function newProduct(){
   const row=active.value
   cerrarSelector()
-  if(row.productId||row.nombre){
-    props.helpers.add('new')
-    await nextTick()
-    const next=props.rows.find(r=>r.mode==='new'&&r.expanded&&!r.newRegistered)
-    if(next)activeId.value=next.id
-  }else{
-    props.helpers.newFromSearch(row)
-  }
+  if(row)return props.helpers.newFromSearch(row)
 }
+watch(()=>props.resumedRowId,id=>{if(id)activeId.value=id},{immediate:true})
 async function prepare(){
   if(avisarDuplicado(active.value.productId))return
   if(await props.helpers.prepare(active.value)){activeId.value=null;search.value=''}
@@ -137,15 +128,15 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
             <strong>Datos pendientes de completar</strong>
             <p>Pulsa el lápiz para completar los datos.</p>
           </div>
-          <p v-if="errors[row.id]" role="alert" class="inventory-validation-banner">{{ errors[row.id] }}</p>
+          <p v-if="helpers.duplicateMessage(row) || errors[row.id]" role="alert" class="inventory-validation-banner">{{ helpers.duplicateMessage(row) || errors[row.id] }}</p>
         </li>
       </ol>
     </div>
     <button v-if="mostrarAgregar" type="button" class="inventory-blue-button receipt-mobile-add" :disabled="!puedeAgregar" @click="add">+ Agregar producto</button>
   </div>
   <section v-if="active" ref="editor" class="receipt-mobile-editor" aria-label="Editar producto de la recepción">
+    <div class="receipt-select-dismiss" aria-hidden="true" @click="cerrarSelector();cerrarSelectorProveedor()" />
     <h4>{{ active.nombre||'Agregar producto' }}</h4>
-    <template v-if="active.mode==='existing'">
       <div class="receipt-product-field">
         <span id="receipt-product-label">Nombre del producto *</span>
         <details ref="selector" class="receipt-product-select" @toggle="alCambiarSelector"
@@ -172,31 +163,18 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
           </div>
         </details>
       </div>
-    </template>
-    <template v-else>
-      <label>Nombre del producto *<input v-model="active.nombre" maxlength="120" /></label>
-      <label>Categoría *<select v-model="active.categoria"><option value="">Selecciona…</option><option v-for="category in categories" :key="category">{{ category }}</option></select></label>
-      <label>Unidad o presentación *<select :value="helpers.measureChoice(active)" @change="helpers.setMeasure(active,$event.target.value)"><option value="">Selecciona…</option><option v-for="[value,label] in helpers.measureOptions(active)" :key="value" :value="value">{{ label }}</option><option v-for="value in ['porcion','caja','bote','saco','arroba']" :key="value" :value="value">{{ value==='porcion'?'Porciones':value==='arroba'?'Arroba (25 lb)':value }}</option></select></label>
-      <template v-if="!['granel','unidad',''].includes(active.presentacion)">
-        <label>Contenido por {{ active.presentacion }} *<input v-model="active.contenido" inputmode="decimal" maxlength="16" :readonly="active.presentacion==='arroba'" /></label>
-        <label>Unidad del contenido *<select v-model="active.unidad" :disabled="active.presentacion==='arroba'"><option value="">Selecciona…</option><option v-for="[value,label] in units" :key="value" :value="value">{{ label }}</option></select></label>
-      </template>
-      <label class="receipt-mobile-check"><input v-model="active.perecedero" type="checkbox" />Producto perecedero</label>
-      <label v-if="active.perecedero">Indicaciones de conservación<textarea v-model="active.conservacion" maxlength="300" rows="2" /></label>
-      <small>La ficha se incluirá en la recepción al confirmar; todavía no está registrada.</small>
-    </template>
-    <fieldset class="receipt-product-fields" :disabled="!active.productId && active.mode==='existing'">
-      <div v-if="active.productId||active.mode==='new'" class="receipt-quantity-field">
+    <fieldset class="receipt-product-fields" :disabled="!active.productId">
+      <div v-if="active.productId" class="receipt-quantity-field">
         <span>Inventario actual</span>
         <output class="receipt-quantity-box">{{ helpers.currentVisible(active) }} {{ helpers.quantityUnit(active) }}</output>
       </div>
       <label>Cantidad a ingresar *
         <span class="receipt-quantity-box">
-          <input ref="quantity" v-model="active.cantidad" inputmode="decimal" maxlength="16" placeholder="0" />
+          <input v-inventory-number v-model="active.cantidad" :inputmode="helpers.wholeReceiptQuantity(active)?'numeric':'decimal'" maxlength="16" placeholder="0" />
           <span>{{ helpers.incomingUnit(active) }}</span>
         </span>
       </label>
-      <label>Costo unitario (L) *<span class="receipt-mobile-input-unit"><input v-model="active.costo" inputmode="decimal" maxlength="16" placeholder="0.00" /><span>/ {{ helpers.priceUnit(active) }}</span></span></label>
+      <label>Costo unitario (L) *<span class="receipt-mobile-input-unit"><input v-inventory-number v-model="active.costo" inputmode="decimal" maxlength="16" placeholder="0.00" /><span>/ {{ helpers.priceUnit(active) }}</span></span></label>
       <div v-if="!sharedSupplier.enabled||!sharedSupplier.name" class="receipt-product-field">
         <span id="receipt-supplier-label">Proveedor *</span>
         <details ref="selectorProveedor" class="receipt-product-select"
@@ -226,19 +204,19 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
       </div>
       <p v-else>Proveedor: <strong>{{ sharedSupplier.name }}</strong></p>
       <CalendarioVencimiento v-model="active.vencimiento" :min="minExpiry" :required="active.perecedero" />
-      <small v-if="(active.productId||active.mode==='new')&&!active.perecedero&&!active.vencimiento">Producto no perecedero: se conservará la justificación de vencimiento no declarado.</small>
+      <small v-if="(active.productId)&&!active.perecedero&&!active.vencimiento">Producto no perecedero: se conservará la justificación de vencimiento no declarado.</small>
       <label>Estado del producto *<select v-model="active.condicion"><option value="">Selecciona…</option><option value="integro">Íntegro</option><option value="danado">Dañado</option><option value="inservible">Inservible</option></select></label>
-        <small v-if="(active.productId||active.mode==='new')&&active.condicion!=='integro'">Solo se permite registrar productos íntegros.</small>
+        <small v-if="(active.productId)&&active.condicion!=='integro'">Solo se permite registrar productos íntegros.</small>
       <details><summary>Más datos del producto</summary><div class="receipt-mobile-extra">
         <label>Lote del proveedor (opcional)<input v-model="active.lote" maxlength="100" /></label>
         <label>Fecha de fabricación<input v-model="active.fabricacion" type="date" /></label>
 
       </div></details>
-      <label>Observaciones<textarea v-model="active.observaciones" maxlength="500" rows="3" /></label>
-      <div v-if="active.productId||active.mode==='new'" class="receipt-mobile-stock"><span>Inventario proyectado: {{ helpers.projected(active) }} {{ helpers.quantityUnit(active) }}</span><strong>Subtotal: {{ helpers.money(helpers.lineCents(active)) }}</strong></div>
+      <label>Observaciones<textarea v-model="active.observaciones" maxlength="100" rows="3" /></label>
+      <div v-if="active.productId" class="receipt-mobile-stock"><span>Inventario proyectado: {{ helpers.projected(active) }} {{ helpers.quantityUnit(active) }}</span><strong>Subtotal: {{ helpers.money(helpers.lineCents(active)) }}</strong></div>
     </fieldset>
-    <p v-if="errors[active.id]" role="alert" class="inventory-validation-banner">{{ errors[active.id] }}</p>
-    <button type="button" class="inventory-blue-button" :disabled="busy||(!active.productId&&active.mode==='existing')" @click="prepare">Agregar a la carga</button>
+    <p v-if="helpers.duplicateMessage(active) || errors[active.id]" role="alert" class="inventory-validation-banner">{{ helpers.duplicateMessage(active) || errors[active.id] }}</p>
+    <button type="button" class="inventory-blue-button" :disabled="busy||(!active.productId)" @click="prepare">Agregar a la carga</button>
     <button type="button" class="inventory-secondary-button" @click="activeId=null">Cerrar ficha</button>
     <small>Agregar a la carga solo prepara el borrador; no registra existencias.</small>
   </section>
@@ -286,6 +264,7 @@ html[data-theme="dark"] .receipt-mobile-pending{
 .receipt-product-fields{border:0;padding:0;margin:0}
 .receipt-product-fields:disabled{opacity:.72}
 .receipt-product-select{
+  position:relative;
   border:1px solid var(--entry-lines,#667085);
   border-radius:12px;
   background:var(--entry-control,transparent);
@@ -304,7 +283,30 @@ html[data-theme="dark"] .receipt-mobile-pending{
 .receipt-product-select>summary::-webkit-details-marker{display:none}
 .receipt-product-select>summary svg{width:16px;height:16px;flex:none}
 .receipt-product-select[open]>summary svg{transform:rotate(180deg)}
-.receipt-product-options{display:grid;gap:8px;padding:10px;border-top:1px solid var(--entry-lines,#667085)}
+.receipt-select-dismiss {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.receipt-mobile-editor:has(.receipt-product-select[open]) > .receipt-select-dismiss {
+  display: block;
+}
+.receipt-product-select[open] {
+  z-index: 2;
+}
+.receipt-product-options {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline: 0;
+  border: 1px solid var(--entry-lines, #667085);
+  border-radius: 12px;
+  background: var(--entry-control, Canvas);
+  box-shadow: 0 8px 20px #0003;
+}
 .receipt-mobile-results{list-style:none;margin:0;padding:0;max-height:min(220px,32dvh);overflow:auto}
 .receipt-mobile-results li+li{border-top:1px solid var(--entry-lines,#667085)}
 .receipt-mobile-results button{
@@ -347,7 +349,7 @@ html[data-theme="dark"] .receipt-mobile-pending{
 .receipt-mobile-editor .receipt-quantity-box input:focus-visible{outline:none}
 .receipt-quantity-box:focus-within{border-color:#ed142c;box-shadow:0 0 0 2px #ed142c}
 .receipt-quantity-box>span{overflow-wrap:anywhere;max-width:45%}
-.receipt-mobile-editor{scroll-margin-top:16px}
+.receipt-mobile-editor{position:relative;scroll-margin-top:16px}
 
 .receipt-mobile-list-panel {
   padding: 14px;

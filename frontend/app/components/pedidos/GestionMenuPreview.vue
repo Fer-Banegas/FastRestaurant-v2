@@ -1,21 +1,17 @@
 <script setup>
-import { previewCategories, formatPreviewMoney as money } from '~/data/menuPreview'
+import { previewCategories, formatPreviewMenuCode, formatPreviewMoney as money } from '~/data/menuPreview'
+import { previewSupplies, previewSuppliesById as suppliesById, summarizePreviewRecipe } from '~/data/menuRecipePreview'
 
 const menu = defineModel({ type: Array, required: true })
 const dialog = ref(null)
 const selectedId = ref('')
 const draft = ref(null)
+const categoryDetails = computed(() => previewCategories.find(item => item.id === draft.value?.category))
 const error = ref('')
-const { hasPermission } = usePermissions()
-const { data: catalog, pending, error: catalogError, refresh } = useInventoryRead('/api/inventario/insumos')
-const canReadSupplies = computed(() => hasPermission('inventario.ver'))
-const portionedSupplies = computed(() => (catalog.value?.products ?? [])
-  .filter(item => item.unidad_base === 'PORCION')
-  .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')))
-const suppliesById = computed(() => new Map(portionedSupplies.value.map(item => [item.id, item])))
-const canAddIngredient = computed(() => canReadSupplies.value &&
+const recipeTotal = computed(() => summarizePreviewRecipe(draft.value?.ingredients).cost)
+const canAddIngredient = computed(() =>
   !draft.value?.ingredients.some(row => !row.supplyId) &&
-  portionedSupplies.value.some(item => !draft.value?.ingredients.some(row => row.supplyId === item.id)))
+  previewSupplies.some(item => !draft.value?.ingredients.some(row => row.supplyId === item.id)))
 let nextIngredientKey = 0
 
 function addIngredient() {
@@ -23,16 +19,18 @@ function addIngredient() {
 }
 
 function availableSupplies(row) {
-  return portionedSupplies.value.filter(item => item.id === row.supplyId ||
+  return previewSupplies.filter(item => item.id === row.supplyId ||
     !draft.value.ingredients.some(other => other.supplyId === item.id))
 }
 
-function edit(id) {
+function edit(id, category) {
   selectedId.value = id
-  const product = menu.value.find(item => item.id === id)
+  const index = menu.value.findIndex(item => item.id === id)
+  const product = menu.value[index]
   draft.value = {
+    code: product?.code ?? formatPreviewMenuCode(index < 0 ? menu.value.length : index),
     name: product?.name ?? '',
-    category: product?.category ?? 'alimentos',
+    category: product?.category ?? category,
     description: product?.description ?? '',
     price: product ? (product.price / 100).toFixed(2) : '',
     ingredients: (product?.ingredients ?? []).map(item => ({ ...item, key: nextIngredientKey++ })),
@@ -42,14 +40,13 @@ function edit(id) {
   error.value = ''
 }
 
-function open() {
-  edit(menu.value[0]?.id ?? '')
+function open(id = '', category = 'alimentos') {
+  edit(id, category)
   dialog.value.showModal()
-  if (canReadSupplies.value) refresh()
 }
 
 function save() {
-  const { name, category, description, price, recipe, ingredients, active } = draft.value
+  const { code, name, category, description, price, recipe, ingredients, active } = draft.value
   const cents = Math.round(Number(price) * 100)
   if (!name.trim() || price === '' || !Number.isSafeInteger(cents) || cents < 0) {
     error.value = 'Ingresa un nombre y un precio válido.'
@@ -70,6 +67,7 @@ function save() {
   const product = {
     ...existing,
     id,
+    code,
     name: name.trim(),
     category,
     description: description.trim(),
@@ -78,10 +76,10 @@ function save() {
     ingredients: ingredients.map(({ supplyId, portions, name }) => ({
       supplyId,
       portions,
-      name: suppliesById.value.get(supplyId)?.nombre ?? name,
+      name: suppliesById.get(supplyId)?.nombre ?? name,
     })),
     active,
-    icon: previewCategories.find(item => item.id === category)?.icon,
+    icon: categoryDetails.value?.icon,
     options: existing?.options ?? [],
   }
   menu.value = existing
@@ -96,28 +94,23 @@ defineExpose({ open })
 <template>
   <dialog ref="dialog" class="cart-confirm-dialog menu-admin" aria-labelledby="menu-admin-title">
     <header>
-      <h2 id="menu-admin-title">Configuración del menú</h2>
+      <div class="menu-admin-heading">
+        <h2 id="menu-admin-title">{{ categoryDetails?.singular === 'bebida' ? 'Datos de la bebida' : `Datos del ${categoryDetails?.singular ?? 'platillo'}` }}</h2>
+        <button type="button" class="dialog-close" aria-label="Cerrar formulario" @click="dialog.close()">
+          <IconoAplicacion name="close" />
+        </button>
+      </div>
+      <h3>{{ selectedId ? `Editar ${categoryDetails?.singular ?? 'platillo'}` : categoryDetails?.createLabel }}</h3>
       <p>Vista previa. Los cambios se conservan durante esta sesión de la aplicación.</p>
     </header>
 
     <form v-if="draft" @submit.prevent="save">
-      <label>
-        Platillo
-        <select :value="selectedId" @change="edit($event.target.value)">
-          <option value="">Nuevo platillo</option>
-          <option v-for="item in menu" :key="item.id" :value="item.id">
-            {{ item.name }} · {{ money(item.price) }}{{ item.active === false ? ' · Inactivo' : '' }}
-          </option>
-        </select>
-      </label>
-
       <div class="menu-admin-fields">
+        <label>Código <input :value="draft.code" readonly></label>
         <label>Nombre <input v-model="draft.name" required maxlength="100"></label>
         <label>
           Categoría
-          <select v-model="draft.category">
-            <option v-for="item in previewCategories" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
+          <input :value="categoryDetails?.name" readonly>
         </label>
         <label>Precio (L) <input v-model="draft.price" required type="number" min="0" step="0.01" inputmode="decimal"></label>
         <label class="menu-admin-active"><input v-model="draft.active" type="checkbox"> Disponible en el menú</label>
@@ -125,23 +118,15 @@ defineExpose({ open })
 
       <label>Descripción <textarea v-model="draft.description" rows="2" maxlength="300"></textarea></label>
       <fieldset class="recipe-ingredients">
-        <legend>Receta por platillo</legend>
-        <p>Indica cuántas porciones de cada insumo se necesitan para preparar un platillo.</p>
-        <p v-if="!canReadSupplies" role="status">Necesitas acceso al inventario para elegir insumos.</p>
-        <p v-else-if="pending && !catalog" role="status">Cargando insumos…</p>
-        <div v-else-if="catalogError" class="recipe-catalog-error">
-          <span role="status">{{ catalogError }}</span>
-          <button type="button" class="secondary-button" @click="refresh()">Reintentar</button>
-        </div>
-        <p v-else-if="catalog && !portionedSupplies.length">El catálogo aún no tiene insumos registrados en porciones.</p>
-
+        <legend>Receta por {{ categoryDetails?.singular ?? 'platillo' }}</legend>
+        <p>Selecciona los insumos porcionados del catálogo de prueba e indica cuántas porciones lleva cada unidad.</p>
         <div v-for="(row, index) in draft.ingredients" :key="row.key" class="recipe-ingredient">
           <label>
             Insumo
             <select v-model="row.supplyId" @change="row.name = suppliesById.get(row.supplyId)?.nombre" required :aria-label="`Insumo ${index + 1}`">
               <option value="" disabled>Seleccionar insumo…</option>
               <option v-if="row.supplyId && !suppliesById.has(row.supplyId)" :value="row.supplyId">
-                {{ row.name || 'Insumo' }} · Fuera del catálogo disponible
+                {{ row.name || 'Insumo' }} · Fuera del catálogo de prueba
               </option>
               <option v-for="item in availableSupplies(row)" :key="item.id" :value="item.id">
                 {{ item.nombre }} · {{ item.codigo }}
@@ -160,6 +145,10 @@ defineExpose({ open })
         <button type="button" class="secondary-button recipe-add" :disabled="!canAddIngredient" @click="addIngredient">
           <IconoAplicacion name="plus" /> Agregar insumo
         </button>
+        <div class="recipe-total">
+          <strong>Costo total de la receta</strong>
+          <output>{{ recipeTotal === null ? (draft.ingredients.length ? 'Por calcular' : money(0)) : money(recipeTotal) }}</output>
+        </div>
       </fieldset>
       <label>Notas de preparación <textarea v-model="draft.recipe" rows="3" maxlength="3000"></textarea></label>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -180,6 +169,21 @@ defineExpose({ open })
   text-align: start;
 }
 
+.menu-admin-heading {
+  position: relative;
+}
+
+.menu-admin-heading h2 {
+  padding-inline-end: 48px;
+}
+
+.menu-admin-heading .dialog-close {
+  top: -8px;
+  right: -8px;
+  width: 44px;
+  height: 44px;
+}
+
 .menu-admin form,
 .menu-admin label {
   display: grid;
@@ -194,7 +198,6 @@ defineExpose({ open })
 .menu-admin-fields {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
 }
 
 .menu-admin label > :is(input, select, textarea):not([type='checkbox']) {
@@ -221,7 +224,15 @@ defineExpose({ open })
 
 .recipe-ingredients legend { padding-inline: 6px; font-weight: 600; }
 .recipe-ingredients p { margin: 0; }
-.recipe-catalog-error { display: grid; gap: 6px; justify-items: start; }
+.recipe-total {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.recipe-total output { font-weight: 700; }
 .recipe-ingredient {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 90px 44px;

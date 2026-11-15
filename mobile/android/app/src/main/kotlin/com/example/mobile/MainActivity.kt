@@ -6,30 +6,30 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private var inventarioResultado: MethodChannel.Result? = null
+    private var vistaWebResultado: MethodChannel.Result? = null
     @Deprecated("Android activity result compatible con FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 7301) {
-            inventarioResultado?.success(null)
-            inventarioResultado = null
+            vistaWebResultado?.success(null)
+            vistaWebResultado = null
         }
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fastrestaurant/inventario")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fastrestaurant/vista_web")
             .setMethodCallHandler { call, result ->
                 if (call.method != "abrir") { result.notImplemented(); return@setMethodCallHandler }
                 val origen = call.argument<String>("origen") ?: ""
                 val ruta = call.argument<String>("ruta") ?: ""
                 val cookie = call.argument<String>("cookie") ?: ""
-                if (inventarioResultado != null || !InventarioActivity.configuracionValida(origen, ruta, cookie)) {
-                    result.error("INVALID_CONFIG", "No se pudo abrir inventario", null)
+                if (vistaWebResultado != null || !VistaWebActivity.configuracionValida(origen, ruta, cookie)) {
+                    result.error("INVALID_CONFIG", "No se pudo abrir esta pantalla", null)
                     return@setMethodCallHandler
                 }
-                inventarioResultado = result
+                vistaWebResultado = result
                 @Suppress("DEPRECATION")
-                startActivityForResult(Intent(this, InventarioActivity::class.java)
+                startActivityForResult(Intent(this, VistaWebActivity::class.java)
                     .putExtra("origen", origen).putExtra("ruta", ruta)
                     .putExtra("cookie", cookie).putExtra("oscuro", call.argument<Boolean>("oscuro") ?: true), 7301)
             }

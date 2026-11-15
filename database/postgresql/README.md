@@ -68,3 +68,17 @@ Migración 010: clasificación nullable de insumos por modalidad bruto/porcionad
 ## Salidas documentadas de materia prima (09/11/2026)
 
 Migraciones aditivas 012/013 aplicadas primero en test y luego en dev, con equivalencia verificada. La API de salidas permanece limitada a test. La semilla manual `013_permiso_salidas_test.mjs` asigna `inventario.salidas.registrar` solo a admin.prueba, como cuenta provisional expresamente autorizada; no se ejecuta al arrancar ni en dev. No se crean existencias en el destino. Alcance y pruebas: [salidas de materia prima](../../docs/salidas_materia_prima_v2.md).
+
+## Activación de compatibilidad por conservación
+
+La migración 015 deja pendientes las fichas y ubicaciones existentes. Desde **Insumos**, guardar uno o dos tipos por ficha activa. Desde **Gestionar ubicaciones**, guardar un tipo por ubicación operativa. Las ubicaciones de tránsito del sistema quedan fuera de esta clasificación.
+
+Antes de activar el bloqueo, verificar en la base autorizada que estas consultas no devuelvan registros:
+
+```sql
+SELECT codigo, nombre FROM insumos WHERE activo AND tipos_conservacion IS NULL;
+SELECT codigo, nombre FROM ubicaciones_inventario
+WHERE activa AND es_hoja AND tipo <> 'transito' AND tipo_conservacion IS NULL;
+```
+
+Tras verificar ambas listas, configurar `INVENTORY_ENFORCE_CONSERVATION=true` en el entorno del backend y reiniciar ese proceso. Esta opción activa el filtro y la validación de entradas y traslados. Durante la clasificación, el catálogo y las ubicaciones ya permiten guardar la configuración, mientras las operaciones siguen disponibles.
