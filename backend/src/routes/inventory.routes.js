@@ -1,3 +1,4 @@
+import {categoryCommand,migratePreview,supplyState} from '../controllers/inventory-catalog.controller.js';
 import * as outgoing from '../controllers/inventory-outgoing.controller.js';
 import * as losses from '../controllers/inventory-loss.controller.js';
 import {suppliers,manageSupplier} from '../controllers/inventory-supplier.controller.js';
@@ -5,10 +6,10 @@ import {locations as managedLocations,manage as manageLocation} from '../control
 import {Router} from 'express';
 import {requireSession,requirePermission} from '../middleware/auth.js';
 import {requireBrowserIntent} from '../middleware/auth.js';
-import {inventoryReceiptCatalog,inventorySupplyCatalog,inventoryExpiringSupplies} from '../repositories/inventory.repository.js';
-import {registerSupply,updateSupply} from '../controllers/inventory-supply.controller.js';
+import {inventoryReceiptCatalog,inventorySupplyCatalog,inventoryExpiringSupplies,inventoryRecipeCatalog} from '../repositories/inventory.repository.js';
+import {registerPortionedCategory,registerSupply,updateSupply} from '../controllers/inventory-supply.controller.js';
 import {receive} from '../controllers/inventory-receipt.controller.js';
-import {summary,location,receiptHistory,receiptDetail,receiptAttachment,activityHistory,activityDetail} from '../controllers/inventory.controller.js';
+import {notifications,summary,location,receiptHistory,receiptDetail,receiptAttachment,activityHistory,activityDetail} from '../controllers/inventory.controller.js';
 const router=Router();
 router.use(requireSession,requirePermission('inventario.ver'));
 router.get('/bajas/catalogo',losses.catalog);
@@ -24,9 +25,19 @@ router.patch('/proveedores/:id',requireBrowserIntent,requirePermission('inventar
 router.get('/ubicaciones-gestion',requirePermission('inventario.ubicaciones.gestionar'),managedLocations);
 router.post('/ubicaciones-gestion',requireBrowserIntent,requirePermission('inventario.ubicaciones.gestionar'),manageLocation);
 router.post('/recepciones',requireBrowserIntent,requirePermission('inventario.recibir'),receive);
+router.post('/catalogo/importar',requireBrowserIntent,requirePermission('inventario.recibir'),migratePreview);
+router.post('/categorias',requireBrowserIntent,categoryCommand);
 router.post('/insumos',requireBrowserIntent,requirePermission('inventario.recibir'),registerSupply);
+router.post('/insumos/categorias/alimentos-porcionados',requireBrowserIntent,requirePermission('inventario.recibir'),registerPortionedCategory);
+router.post('/insumos/:id/estado',requireBrowserIntent,requirePermission('inventario.insumos.editar'),supplyState);
 router.patch('/insumos/:id',requireBrowserIntent,requirePermission('inventario.insumos.editar'),updateSupply);
 router.get('/insumos',async(req,res)=>res.json(await inventorySupplyCatalog(req.session)));
+router.get('/insumos/recetas',async(req,res)=>{
+ if(!req.session.branch.permisos.some(permission=>['menu.gestionar','inventario.insumos.editar'].includes(permission))){
+  return res.status(403).json({message:'No tienes permiso para consultar insumos de recetas.'});
+ }
+ return res.json(await inventoryRecipeCatalog(req.session));
+});
 router.get('/insumos/vencimientos', async (req,res) => res.json(await inventoryExpiringSupplies(req.session)));
 
 router.get('/catalogo-recepcion',requirePermission('inventario.recibir'),async(req,res)=>res.json(await inventoryReceiptCatalog(req.session)));
@@ -35,6 +46,7 @@ router.get('/actividad/:kind/:id',activityDetail);
 router.get('/recepciones',receiptHistory);
 router.get("/recepciones/:id/adjunto",receiptAttachment);
 router.get("/recepciones/:id",receiptDetail);
+router.get('/notificaciones',notifications);
 router.get('/',summary);
 router.get('/ubicaciones/:id',location);
 export default router;

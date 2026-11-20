@@ -7,7 +7,7 @@ import { compatibleInventoryMode } from '~/utils/inventoryStorageMode'
 import { operationUuid } from '~/utils/operationUuid.js'
 import IlustracionCategoriaInsumo from '~/components/inventario/IlustracionCategoriaInsumo.vue'
 definePageMeta({middleware:['auth','inventory-read']})
-useHead({title:'Insumos | FastRestaurant'})
+useHead({title:'Categorías | FastRestaurant'})
 const {session}=useAuth()
 const route=useRoute()
 const receiptSupply=useState('receipt-supply-return',()=>null)
@@ -52,14 +52,23 @@ function finishEditor(){
 function closeCatalog(){
  if(saving.value||returning.value)return
  if(openedProduct&&supplyReturn.value?.path)return returnToOrigin()
+ if(creating.value)return cancelEditor()
  dialog.value.close()
 }
-function cancelEditor(){if(openedProduct&&supplyReturn.value?.path)return returnToOrigin();creating.value=false}
-function cancelDialog(event){if(saving.value||returning.value||openedProduct&&supplyReturn.value?.path){event.preventDefault();if(!saving.value)closeCatalog()}}
+function cancelEditor(){
+ if(openedProduct&&supplyReturn.value?.path)return returnToOrigin()
+ creating.value=false
+ editing.value=null
+ formError.value=''
+ highlightMinimum.value=false
+}
+function cancelDialog(event){if(saving.value||returning.value||creating.value||openedProduct&&supplyReturn.value?.path){event.preventDefault();if(!saving.value)closeCatalog()}}
 
 const search=ref(''),listSearch=ref(''),selected=ref(null),dialog=ref(null),creating=ref(false),notice=ref(''),page=ref(1)
 const {data:catalog,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario/insumos')
 const saving=ref(false)
+const registeringCategory=ref(false)
+const portionedFoodsCategoryId='alimentos-porcionados'
 const selectedStockMode=ref(null)
 const stockModes=[{id:'bruto',name:'Insumos en Bruto',label:'En bruto',description:'Productos clasificados para almacenamiento en bruto.'},{id:'porcionado',name:'Insumos Porcionados',label:'Porcionado',description:'Productos clasificados para almacenamiento por porciones.'}]
 const availableStockModes=computed(()=>receiptOrigin.value
@@ -67,10 +76,9 @@ const availableStockModes=computed(()=>receiptOrigin.value
  : stockModes)
 const stockModeLabel=value=>value==='mixto'?'Híbrida':stockModes.find(mode=>mode.id===value)?.label||'Sin modalidad'
 const modeCategories=mode=>visibleCategories.value.filter(category=>category.previewMode
- ? category.previewMode===mode&&!categoryOverrides[category.id]?.inactive
- : (['refrescos','alcoholicas'].includes(category.id)&&mode==='porcionado')||count(category.id,mode)>0)
-const mixedStockMode = { id: 'mixto', name: 'Insumos Mixtos', description: 'Productos con modalidad híbrida.' }
-const catalogModes = computed(() => [...availableStockModes.value, mixedStockMode].filter(mode =>
+ ? category.previewMode===mode&&!category.inactive&&!categoryOverrides[category.id]?.inactive
+ : count(category.id,mode)>0)
+const catalogModes = computed(() => availableStockModes.value.filter(mode =>
  !receiptOrigin.value || compatibleInventoryMode(receiptOrigin.value.mode, mode.id)))
 const catalogModeIndex = ref(0)
 const catalogMode = computed(() => catalogModes.value[catalogModeIndex.value] || catalogModes.value[0])
@@ -103,19 +111,18 @@ const registrationFormatter=computed(()=>new Intl.DateTimeFormat('es-HN',{
  dateStyle:'medium',timeStyle:'medium',timeZone:session.value?.sucursal.zonaHoraria || 'America/Tegucigalpa'
 }))
 let createRequest
-const previewChanges=reactive(new Map())
+const previewSupplies=ref([])
 const confirmationDialog=ref(null)
 const confirmation=ref(null)
 const editing=ref(null)
 const pageSize=15
 const codeOrder=new Intl.Collator('es',{numeric:true,sensitivity:'base'})
-const products=computed(()=>(catalog.value?.products||[]).map(p=>({
-  id:p.id, code:p.codigo, name:p.nombre, category:categoryKey(p.categoria),
+const products=computed(()=>[...(catalog.value?.products||[]).map(p=>({
+  id:p.id, code:p.codigo, name:p.nombre, category:catalog.value?.categories?.find(c=>c.categoria_id===p.categoria_id&&c.modalidad_stock===p.modalidad_stock)?.id||categoryKey(p.categoria),
   categoryName:p.categoria, unit:p.unidad_base, contentUnit:p.unidad_contenido, portionSize:p.contenido_presentacion, presentation:p.presentacion_tipo, perishable:p.perecedero, type:p.tipo,
-  provider:p.proveedor??'', description:p.descripcion??'', version:p.version,
+  provider:p.proveedor??'', description:p.descripcion??'', conservation:p.indicaciones_conservacion||'', version:p.version,
   stockMode:p.modalidad_stock, conservationTypes:p.tipos_conservacion, modeNeedsReview:p.modalidad_por_revisar, minimum:p.stock_minimo, stockVersion:p.stock_version, locations:p.ubicaciones,
-  ...previewChanges.get(p.id)
- })).sort((a,b)=>codeOrder.compare(a.code,b.code)))
+ })),...previewSupplies.value].sort((a,b)=>codeOrder.compare(a.code,b.code)))
 const canCreate=computed(()=>session.value?.permisos.includes('inventario.recibir'))
 const canEdit=computed(()=>session.value?.permisos.includes('inventario.insumos.editar'))
 const categories=[
@@ -128,6 +135,7 @@ const categories=[
  {id:'bebidas',name:'Bebidas',description:'Agua, jugos y otras bebidas.',tone:'#6baac0'},
  {id:'alcoholicas',name:'Bebidas alcohólicas',description:'Cervezas, vinos y licores por envase y volumen.',tone:'#c4a272'},
  {id:'refrescos',name:'Refrescos',description:'Latas y botellas de refresco por presentación y volumen.',tone:'#e76c7c'},
+ {id:portionedFoodsCategoryId,name:'Alimentos Porcionados',description:'Alimentos listos para usar en porciones individuales.',tone:'#85a0bd'},
  {id:'granos',name:'Granos básicos',description:'Arroz, frijoles, avena y otros granos.',tone:'#c4a272'},
  {id:'abarrotes',name:'Abarrotería',description:'Productos secos y suministros de despensa.',tone:'#ab94ce'},
  {id:'condimentos',name:'Condimentos',description:'Especias, sazonadores, salsas y aderezos.',tone:'#c58d62'},
@@ -137,11 +145,50 @@ const categories=[
 const normalize=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 function categoryKey(name){
  const key=normalize(name).trim()
- return ({'bebidas alcoholicas':'alcoholicas',pescados:'mariscos',pescado:'mariscos',panes:'panificacion','panes y horneados':'panificacion','granos basicos':'granos',abarroteria:'abarrotes'})[key]||key
+ return ({'alimentos porcionados':portionedFoodsCategoryId,'bebidas alcoholicas':'alcoholicas',pescados:'mariscos',pescado:'mariscos',panes:'panificacion','panes y horneados':'panificacion','granos basicos':'granos',abarroteria:'abarrotes'})[key]||key
 }
 const previewCategories=ref([])
+const persistentCategories=computed(()=>(catalog.value?.categories||[]).map(c=>({id:c.id,code:c.codigo,name:c.nombre,mode:c.modalidad_stock,previewMode:c.modalidad_stock,unit:c.unidad==='L'?'L':c.unidad.toLowerCase(),conservation:c.tipos_conservacion,comments:c.comentarios,inactive:!c.activa,real:true,version:c.actualizado_en,description:c.comentarios})))
+const importingCatalog=ref(false)
+const importStatus=ref('')
+async function importLocalCatalog(){
+ if(importingCatalog.value)return
+ importingCatalog.value=true
+ try{
+  const snapshot={version:catalogPreviewVersion,categories:JSON.parse(JSON.stringify(previewCategories.value)),supplies:JSON.parse(JSON.stringify(previewSupplies.value)),overrides:JSON.parse(JSON.stringify(categoryOverrides))}
+  sessionStorage.setItem(previewStorageKey.value+':respaldo',JSON.stringify(snapshot))
+  localStorage.setItem(previewStorageKey.value+':respaldo',JSON.stringify(snapshot))
+  const result=await $fetch('/api/inventario/catalogo/importar',{method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:snapshot})
+  await refresh({preserveData:true})
+  if(!catalog.value?.categories?.length)throw Error('Importación confirmada; vuelve a consultar el catálogo antes de continuar.')
+  previewCategories.value=[]
+  previewSupplies.value=[]
+  for(const id of Object.keys(categoryOverrides))delete categoryOverrides[id]
+  importStatus.value=`Guardados en PostgreSQL: ${result.categories} categorías y ${result.supplies} insumos. Respaldo conservado.`
+ }catch(error){importStatus.value=error.data?.message||error.message||'No se pudo importar. La vista previa se conserva.'}
+ finally{importingCatalog.value=false}
+}
 const categoryManager=ref(null)
 const categoryManagerMode=ref(null)
+const categoryManagerPanel=ref(null)
+useTabPanelMotion(categoryManagerMode,categoryManagerPanel)
+function switchCategoryManagerMode(mode){
+ categoryManagerMode.value=mode
+ categorySearch.value=''
+ categoryNotice.value=''
+}
+function navigateManagerModes(event){
+ const index=categoryModes.findIndex(mode=>mode.id===categoryManagerMode.value?.id)
+ let next=index
+ if(event.key==='ArrowRight')next=(index+1)%categoryModes.length
+ else if(event.key==='ArrowLeft')next=(index-1+categoryModes.length)%categoryModes.length
+ else if(event.key==='Home')next=0
+ else if(event.key==='End')next=categoryModes.length-1
+ else return
+ event.preventDefault()
+ switchCategoryManagerMode(categoryModes[next])
+ event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus()
+}
 const categoryName=ref('')
 const categorySearch=ref('')
 const categoryCreating=ref(false)
@@ -151,18 +198,55 @@ let categoryActionTrigger
 const categoryNotice=ref('')
 const categoryDraft=reactive({mode:'',conservation:[],unit:'',comments:''})
 const categoryOverrides=reactive({})
-const categoryModes=[...stockModes,{...mixedStockMode,label:'Mixto'}]
+const previewStorageKey=computed(()=>{
+ const user=session.value
+ if(!user?.permisos.includes('inventario.recibir'))return ''
+ return 'fastrestaurant:catalog-preview:'+JSON.stringify([user.empresa,user.sucursal.nombre,user.usuario.identificador])
+})
+const catalogPreviewVersion=3
+onMounted(()=>{
+ let loadedKey=''
+ function persistPreview(){
+  if(!loadedKey||loadedKey!==previewStorageKey.value)return
+  try{
+   sessionStorage.setItem(loadedKey,JSON.stringify({
+    version:catalogPreviewVersion,
+    categories:previewCategories.value,supplies:previewSupplies.value,overrides:categoryOverrides
+   }))
+  }catch{}
+ }
+ watch(previewStorageKey,key=>{
+  loadedKey=''
+  let saved
+  if(key){
+   try{saved=JSON.parse(sessionStorage.getItem(key))}catch{}
+  }
+  const migrate=false
+  previewCategories.value=!migrate && Array.isArray(saved?.categories)?saved.categories:[]
+  previewSupplies.value=!migrate && Array.isArray(saved?.supplies)?saved.supplies:[]
+  for(const id of Object.keys(categoryOverrides))delete categoryOverrides[id]
+  if(!migrate)Object.assign(categoryOverrides,saved?.overrides)
+  loadedKey=key
+  if(migrate)persistPreview()
+ },{immediate:true,flush:'sync'})
+ watch([previewCategories,previewSupplies,categoryOverrides],persistPreview,{deep:true,flush:'sync'})
+ if(previewCategories.value.length||previewSupplies.value.length)importLocalCatalog()
+})
+const categoryModes=[...stockModes]
 const categoryModeLabel=mode=>categoryModes.find(item=>item.id===mode)?.label||'Sin definir'
 const categoryUnits=computed(()=>inventorySupplyUnits(categoryDraft.mode))
 watch(()=>categoryDraft.mode,()=>{
  if(!categoryUnits.value.some(([unit])=>unit===categoryDraft.unit))categoryDraft.unit=''
 })
 const categoryCode=(prefix,index)=>`CAT-${prefix}-${String(index).padStart(3,'0')}`
-const nextCategoryCode=computed(()=>categoryCode('N',previewCategories.value.length+1))
-const managedCategories=computed(()=>[
+function nextPreviewNumber(records){
+ const numbers=records.map(({id})=>Number(id.split('-').at(-1))).filter(Number.isFinite)
+ return Math.max(0,...numbers)+1
+}
+const nextCategoryCode=computed(()=>categoryCode('N',nextPreviewNumber(previewCategories.value)))
+const managedCategories=computed(()=>[...persistentCategories.value,
  ...categoryModes.flatMap(({id:mode})=>categories.flatMap((category,index)=>{
-  if(!products.value.some(p=>p.category===category.id&&p.stockMode===mode) &&
-   !(mode==='porcionado'&&['refrescos','alcoholicas'].includes(category.id)))return []
+  if(!count(category.id,mode))return []
   return [{...category,id:`base-${mode}-${category.id}`,mode,code:categoryCode(mode[0].toUpperCase(),index+1)}]
  })),
  ...previewCategories.value.map(category=>({...category,mode:category.previewMode}))
@@ -171,19 +255,32 @@ const categoriesInMode=computed(()=>managedCategories.value.filter(c=>c.mode===c
 const categoryRows=computed(()=>categoriesInMode.value
  .filter(c=>normalize(`${c.code} ${c.name}`).includes(normalize(categorySearch.value.trim()))))
 const categoryNameKey=name=>normalize(name.trim().replace(/\s+/g,' '))
-const maxCategoryConservation=2
+const maxCategoryConservation=3
 const duplicateCategory=computed(()=>{
  const key=categoryNameKey(categoryName.value)
  if(!key)return false
  const edited=categoryEditing.value
  // Existing catalog categories can already appear in several modalities.
  const keepsName=edited && categoryNameKey(edited.name)===key
- if(!keepsName && categories.some(c=>categoryNameKey(c.name)===key))return true
  if(keepsName && edited.mode===categoryDraft.mode)return false
  return managedCategories.value.some(c=>c.id!==edited?.id &&
-  (!keepsName || c.mode===categoryDraft.mode) && categoryNameKey(c.name)===key)
+  c.mode===categoryDraft.mode && categoryNameKey(c.name)===key)
 })
+function blockCategorySpecialCharacters(event){
+ if(event.data && /[^\p{L}\p{M}\p{N} ]/u.test(event.data))event.preventDefault()
+}
+function cleanCategoryName(event){
+ const input=event.target
+ const caret=input.selectionStart
+ const clean=value=>value.replace(/[^\p{L}\p{M}\p{N} ]/gu,'').slice(0,80)
+ const prefix=clean(input.value.slice(0,caret))
+ input.value=clean(input.value)
+ categoryName.value=input.value
+ input.setSelectionRange(prefix.length,prefix.length)
+}
 const categoryReady=computed(()=>Boolean(categoryName.value.trim() && !duplicateCategory.value &&
+ !/[^\p{L}\p{M}\p{N} ]/u.test(categoryName.value) && categoryName.value.length<=80 &&
+ categoryDraft.comments.length<=150 && categoryDraft.mode===(categoryEditing.value?.mode||categoryManagerMode.value?.id) &&
  categoryDraft.conservation.length>0 && categoryDraft.conservation.length<=maxCategoryConservation &&
  categoryUnits.value.some(([unit])=>unit===categoryDraft.unit)))
 function showCategoryForm(category=null,event=null){
@@ -211,8 +308,9 @@ function showCategoryList(){
  })
 }
 const categoryOptionLabels=(values,options)=>options.filter(([value])=>values?.includes(value)).map(([,label])=>label).join(', ')||'Sin definir'
+const supplyUnitLabel=unit=>inventorySupplyUnits('mixto').find(([value])=>value.toUpperCase()===String(unit).toUpperCase())?.[1]||unit
 const categoryUnitLabel=category=>inventorySupplyUnits(category.mode).find(([value])=>value===category.unit)?.[1]||'Sin definir'
-function openCategoryManager(){
+function openCategoryManager(createFirst=false){
  if(!canCreate.value || !catalogMode.value)return
  categoryManagerMode.value=catalogMode.value
  categoryCreating.value=false
@@ -220,50 +318,62 @@ function openCategoryManager(){
  categorySearch.value=''
  categoryNotice.value=''
  categoryManager.value?.showModal()
+ if(createFirst)showCategoryForm()
 }
-function savePreviewCategory(){
+async function savePreviewCategory(){
  if(!canCreate.value || !categoryReady.value)return
  const name=categoryName.value.trim().replace(/\s+/g,' ')
  const {mode,unit,conservation,comments}=categoryDraft
  const changes={name,mode,unit,conservation:[...conservation],comments:comments.trim()}
  const edited=categoryEditing.value
- if(edited){
-  categoryOverrides[edited.id]={...categoryOverrides[edited.id],...changes}
-  const preview=previewCategories.value.find(category=>category.id===edited.id)
-  if(preview)Object.assign(preview,changes,{previewMode:mode})
- }else{
-  const code=nextCategoryCode.value
-  previewCategories.value.push({...changes,id:code,code,description:'Categoría de prueba',tone:'#85a0bd',previewMode:mode})
- }
+ try{
+  await $fetch('/api/inventario/categorias',{method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{...changes,id:edited?.real?edited.id:undefined,version:edited?.version}})
+  await refresh({preserveData:true})
+ }catch(error){categoryNotice.value=error.data?.message||'No se pudo guardar la categoría.';return}
  categoryManagerMode.value=categoryModes.find(item=>item.id===mode)
+ const modeIndex=catalogModes.value.findIndex(item=>item.id===mode)
+ if(modeIndex>=0){
+  catalogModeIndex.value=modeIndex
+  search.value=''
+ }
  categorySearch.value=''
- categoryNotice.value=edited?`Se actualizó «${name}» en esta vista previa.`:`Se creó «${name}» en esta vista previa.`
+ categoryNotice.value=edited?`Se actualizó «${name}» en PostgreSQL.`:`Se creó «${name}» en PostgreSQL.`
  showCategoryList()
 }
-function togglePreviewCategory(category){
- if(!canCreate.value)return
- categoryOverrides[category.id]={...categoryOverrides[category.id],inactive:!category.inactive}
- categoryNotice.value=`«${category.name}»: ${category.inactive?'activa':'inactiva'} en esta vista previa.`
+async function togglePreviewCategory(category){
+ if(!canEdit.value||!category.real)return
+ try{
+  await $fetch('/api/inventario/categorias',{method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{...category,active:Boolean(category.inactive)}})
+  await refresh({preserveData:true})
+ }catch(error){categoryNotice.value=error.data?.message||'No se pudo cambiar el estado.'}
 }
-const visibleCategories=computed(()=>[...categories,...previewCategories.value].filter(c=>normalize(c.name+' '+c.description).includes(normalize(search.value))))
+const visibleCategories=computed(()=>[...persistentCategories.value,...categories,...previewCategories.value.filter(category=>
+ categoryKey(category.name)!==portionedFoodsCategoryId||previewSupplies.value.some(supply=>supply.category===category.id)
+)].filter(c=>normalize(c.name+' '+c.description).includes(normalize(search.value))))
 const count=(id,mode)=>products.value.filter(p=>p.category===id&&(!mode||p.stockMode===mode)&&!p.inactive).length
-const form=reactive({name:'',category:'',provider:'',unit:'lb',perishable:true,conservation:'',conservationTypes:[],description:'',minimum:'',portionSize:'',packSize:'',softDrinkVolume:'',stockMode:'bruto'})
+const catalogCategories=computed(()=>catalogMode.value ? modeCategories(catalogMode.value.id) : [])
+const form=reactive({name:'',category:'',provider:'',unit:'lb',perishable:false,conservation:'',conservationTypes:[],description:'',minimum:'',portionSize:'',packSize:'',softDrinkVolume:'',stockMode:'bruto'})
 const softDrink=computed(()=>isBottledDrinkCategory(form.category))
 const volumeOptions=computed(()=>drinkVolumeOptions(form.category))
 const beveragePack=computed(()=>editing.value?editing.value.unit==='UNIDAD'&&editing.value.presentation==='caja':form.category==='bebidas'&&['caja','carton'].includes(form.unit))
 const portionCount=computed(()=>editing.value?editing.value.unit==='PORCION':form.stockMode==='porcionado'&&!beveragePack.value&&!softDrink.value)
 const legacyPortioned=computed(()=>Boolean(editing.value&&form.stockMode==='porcionado'&&!portionCount.value&&!beveragePack.value&&!softDrink.value))
-const minimumUnit=computed(()=>softDrink.value||beveragePack.value?'unidades':portionCount.value?'porciones':editing.value?.unit||form.unit)
+const lockedPhysicalUnit=computed(()=>Boolean(editing.value&&!editing.value.preview))
+const minimumUnit=computed(()=>softDrink.value||beveragePack.value?'unidades':portionCount.value?'porciones':(editing.value?.preview?form.unit:editing.value?.unit)||form.unit)
 const formUnits=computed(()=>inventorySupplyUnits(form.stockMode,form.category))
 watch([()=>form.stockMode,()=>form.category],()=>{
  if(softDrink.value)form.stockMode='porcionado'
  if(!editing.value&&!formUnits.value.some(([unit])=>unit===form.unit))form.unit=formUnits.value[0]?.[0]||''
 })
-const formCategories=computed(()=>!editing.value && selectedStockMode.value && selectedStockMode.value!=='porcionado'
- ? categories.filter(category=>!isBottledDrinkCategory(category.id))
- : categories)
-const formCategory=computed(()=>categories.find(category=>category.id===form.category))
-const selectedCategory=computed(()=>[...categories,...previewCategories.value].find(category=>category.id===selected.value))
+const selectedCategory=computed(()=>[...persistentCategories.value,...categories,...previewCategories.value].find(category=>category.id===selected.value))
+const creatingPreviewSupply=computed(()=>!editing.value&&Boolean(selectedCategory.value?.previewMode)&&!selectedCategory.value?.real)
+const canCreateInList=computed(()=>canCreate.value&&(!selectedCategory.value?.previewMode||!receiptOrigin.value))
+const formCategories=computed(()=>persistentCategories.value.length ? persistentCategories.value.filter(c=>!c.inactive&&c.mode===form.stockMode) : creatingPreviewSupply.value ? [selectedCategory.value]
+ : categories.filter(category=>{
+  if(category.id===portionedFoodsCategoryId)return editing.value ? editing.value.category===category.id||editing.value.unit==='PORCION'&&form.stockMode==='porcionado' : form.stockMode==='porcionado'
+  return editing.value||!selectedStockMode.value||selectedStockMode.value==='porcionado'||!isBottledDrinkCategory(category.id)
+ }))
+const formCategory=computed(()=>formCategories.value.find(category=>category.id===form.category))
 const formError=ref('')
 const duplicateNameMessage='Ya existe un insumo creado con este nombre.'
 const rejectedName=ref('')
@@ -271,7 +381,7 @@ const supplyNameKey=name=>name.trim().replace(/\s+/g,' ').toLowerCase()
 const duplicateName=computed(()=>{
  const name=supplyNameKey(form.name)
  if(!name||editing.value&&name===supplyNameKey(editing.value.name))return false
- return rejectedName.value===name||products.value.some(product=>product.id!==editing.value?.id&&supplyNameKey(product.name)===name)
+ return rejectedName.value===`${form.stockMode}:${name}`||products.value.some(product=>product.id!==editing.value?.id&&product.stockMode===form.stockMode&&supplyNameKey(product.name)===name)
 })
 const matchesView=product=>(!selectedStockMode.value||product.stockMode===selectedStockMode.value)&&(!selected.value||(selected.value==='materia_prima'?product.type==='materia_prima':selected.value==='perecederos'?product.perishable:product.category===selected.value))
 const selectedRows=computed(()=>products.value.filter(p=>matchesView(p)&&normalize([p.code,p.name,categories.find(c=>c.id===p.category)?.name||p.categoryName,p.provider,p.unit].join(' ')).includes(normalize(listSearch.value))))
@@ -291,22 +401,39 @@ watch(creating,(isOpen,_,onCleanup)=>{
 watch(listSearch,()=>page.value=1,{flush:'sync'})
 watch(pages,max=>page.value=Math.min(page.value,max))
 function open(id=null,mode=null){selectedStockMode.value=mode;selected.value=id;creating.value=false;listSearch.value='';page.value=1;notice.value='';dialog.value.showModal()}
-function create(){
+async function create(){
+ if(!canCreate.value||registeringCategory.value)return
  if(!dialog.value.open) open()
+ if(selectedCategory.value?.id===portionedFoodsCategoryId){
+  registeringCategory.value=true
+  try{
+   await $fetch('/api/inventario/insumos/categorias/alimentos-porcionados',{
+    method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{}
+   })
+  }catch(error){
+   notice.value=error.data?.message||'No se pudo registrar la categoría. Intenta nuevamente.'
+   return
+  }finally{
+   registeringCategory.value=false
+  }
+  if(!dialog.value.open||selected.value!==portionedFoodsCategoryId)return
+ }
  creating.value=true
  editing.value=null
  createRequest=null
  formError.value=''
  notice.value=''
  const stockMode=selectedStockMode.value||availableStockModes.value[0]?.id||'bruto'
- Object.assign(form,{name:'',category:selectedCategory.value?.id||'',provider:'',unit:inventorySupplyUnits(stockMode,selectedCategory.value?.id||'')[0][0],perishable:true,conservation:'',conservationTypes:[],description:'',minimum:'',portionSize:'',packSize:'',softDrinkVolume:'',stockMode})
+ Object.assign(form,{name:'',category:selectedCategory.value?.id||'',provider:'',unit:inventorySupplyUnits(stockMode,selectedCategory.value?.id||'')[0][0],perishable:false,conservation:'',conservationTypes:[],description:'',minimum:'',portionSize:'',packSize:'',softDrinkVolume:'',stockMode})
 }
 function openEditor(product){
+ if(product.preview){notice.value='Primero importa los datos pendientes a PostgreSQL para editarlos.';return}
  if(!canEdit.value)return
  highlightMinimum.value=false
  editing.value=product
  const {name,category,provider='',unit,perishable,conservation='',description='',minimum,stockMode,portionSize}=product
  Object.assign(form,{name,category,provider,perishable,conservation,conservationTypes:[...(product.conservationTypes||[])],description,minimum:minimum??'',stockMode,portionSize:portionSize||'',softDrinkVolume:isBottledDrinkCategory(category)?String(Number(portionSize)):'',packSize:product.presentation==='caja'&&product.unit==='UNIDAD'?String(Number(portionSize)):'',unit:isBottledDrinkCategory(category)?'ml':product.presentation==='caja'&&product.unit==='UNIDAD'?'caja':product.unit==='PORCION'?({L:'L',ML:'ml'}[product.contentUnit]||product.contentUnit.toLowerCase()):unit})
+ form.unit=formUnits.value.find(([value])=>value.toUpperCase()===String(form.unit).toUpperCase())?.[0]||form.unit
  formError.value=''
  notice.value=''
  creating.value=true
@@ -338,19 +465,20 @@ function confirmAction(){
  confirmationDialog.value.close()
  if(request?.allowed())request.apply()
 }
-function updatePreview(product,changes){
- previewChanges.set(product.id,{...previewChanges.get(product.id),...changes})
-}
 function inactivatePreview(product){
- requestConfirmation('Inactivar insumo',`¿Deseas inactivar «${product.name}» en la vista previa?`,'Inactivar',()=>{
-  updatePreview(product,{inactive:true})
-  notice.value='Insumo inactivado en la vista previa.'
- })
+ if(product.preview){formError.value='Importa la vista previa antes de modificar su estado.';return}
+ requestConfirmation('Inactivar insumo',`¿Deseas inactivar «${product.name}»?`,'Inactivar',async()=>{
+  try{
+   await $fetch(`/api/inventario/insumos/${product.id}/estado`,{method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{active:false,version:product.version}})
+   await refresh({preserveData:true})
+   notice.value='Insumo inactivado en PostgreSQL.'
+  }catch(error){notice.value=error.data?.message||'No se pudo inactivar el insumo.'}
+ },canEdit)
 }
 function save(){
  if(duplicateName.value)return
- if(form.conservationTypes.length<1||form.conservationTypes.length>2){
-  formError.value='Selecciona uno o dos tipos de conservación.'
+ if(form.conservationTypes.length<1||form.conservationTypes.length>3){
+  formError.value='Selecciona entre uno y tres tipos de conservación.'
   return
  }
  if(!editing.value&&receiptOrigin.value &&
@@ -362,12 +490,16 @@ function save(){
   formError.value='La modalidad debe corresponder a la sección desde la que abriste el formulario.'
   return
  }
- if(!editing.value&&form.minimum===''){formError.value='Introduce el stock mínimo del insumo.';minimumInput.value?.focus();return}
+ if(!legacyPortioned.value&&form.minimum===''){formError.value='Introduce el stock mínimo del insumo.';minimumInput.value?.focus();return}
  if(!editing.value&&receiptOrigin.value&&!compatibleInventoryMode(receiptOrigin.value.mode,form.stockMode)){
   formError.value='Selecciona una modalidad compatible con la ubicación de la recepción.'
   return
  }
  const name=form.name.trim()
+ if(name.length>50||form.conservation.length>150||form.description.length>150){
+  formError.value='El nombre debe tener hasta 50 caracteres; las indicaciones y observaciones, hasta 150 caracteres.'
+  return
+ }
  if(!name||!form.category){
   formError.value='Completa el nombre y selecciona una categoría.'
   return
@@ -394,10 +526,15 @@ function save(){
  }
  formError.value=''
  const changes={...form,name,minimum:legacyPortioned.value?'':form.minimum}
+ if(editing.value?.preview){formError.value='Importa esta ficha a PostgreSQL antes de editarla.';return}
  if(editing.value){
   const {id,version,stockVersion}=editing.value
   requestConfirmation('Guardar cambios','¿Deseas guardar los cambios de este insumo?','Guardar cambios',
-   ()=>saveEdit(id,{name,description:changes.description,provider:changes.provider,category:changes.category,perishable:changes.perishable,softDrinkVolume:softDrink.value?changes.softDrinkVolume:undefined,version,minimum:changes.minimum,stockVersion,stockMode:changes.stockMode,conservationTypes:changes.conservationTypes}),canEdit)
+   ()=>saveEdit(id,{name,description:changes.description,provider:changes.provider,category:changes.category,perishable:changes.perishable,softDrinkVolume:softDrink.value?changes.softDrinkVolume:undefined,version,minimum:changes.minimum,stockVersion,stockMode:changes.stockMode,conservationTypes:changes.conservationTypes,conservation:changes.conservation}),canEdit)
+  return
+ }
+ if(creatingPreviewSupply.value){
+  formError.value='Primero completa la recuperación del catálogo en PostgreSQL. No se guardarán nuevas fichas solo en el navegador.'
   return
  }
  requestConfirmation('Crear insumo','¿Está seguro de que desea crear este insumo?','Crear insumo',()=>registerSupply(changes))
@@ -409,9 +546,10 @@ async function saveEdit(id,changes){
   await $fetch(`/api/inventario/insumos/${id}`,{
    method:'PATCH',headers:{'X-FastRestaurant-Request':'1'},body:changes
   })
-  await returnToOrigin()
+  if(openedProduct&&supplyReturn.value?.path)await returnToOrigin()
+  else {await refresh({preserveData:true});creating.value=false;editing.value=null;notice.value='Cambios guardados en PostgreSQL.'}
  }catch(error){
-  if(error.data?.message===duplicateNameMessage)rejectedName.value=supplyNameKey(changes.name)
+  if(error.data?.message===duplicateNameMessage)rejectedName.value=`${changes.stockMode}:${supplyNameKey(changes.name)}`
   else formError.value=error.data?.message||'No se pudo confirmar la edición.'
   if(error.statusCode===409)await refresh({preserveData:true})
   await nextTick()
@@ -449,7 +587,7 @@ async function registerSupply(changes){
   const index=selectedRows.value.findIndex(product=>product.id===result.id)
   page.value=index<0?1:Math.floor(index/pageSize)+1
  }catch(error){
-  if(error.data?.message===duplicateNameMessage)rejectedName.value=supplyNameKey(changes.name)
+  if(error.data?.message===duplicateNameMessage)rejectedName.value=`${changes.stockMode}:${supplyNameKey(changes.name)}`
   else formError.value=error.data?.message||'No se pudo confirmar el alta. Reintenta con los mismos datos.'
  }finally{
   saving.value=false
@@ -459,57 +597,102 @@ await initialRead
 </script>
 <template>
  <EstructuraSistema v-if="session" v-model:search="search" view="inventario" search-placeholder="Buscar categoría de insumos…" search-label="Buscar categoría de insumos">
- <main class="inventory-main supply-catalog"><header class="supply-heading"><div><h1>Insumos</h1><p>Encuentra tus productos por categoría y organiza sus fichas en un solo lugar.</p></div><div class="supply-actions"><button v-if="receiptOrigin" type="button" class="inventory-secondary-button" @click="returnToReceipt">Volver a la carga</button></div></header>
- <p v-if="pending&&!catalog" role="status">Consultando catálogo…</p><p v-else-if="error" role="alert">{{ error }} <button class="inventory-secondary-button" @click="refresh()">Reintentar</button></p>
- <section class="supply-shortcuts" aria-label="Vistas del catálogo"><button @click="open()"><IconoAplicacion name="box"/><span>Todos los insumos<strong>{{ products.length }}</strong></span></button><button @click="open('perecederos')"><IconoAplicacion name="clock"/><span>Productos perecederos<strong>{{ products.filter(p=>p.perishable).length }}</strong></span></button><button @click="open('materia_prima')"><IconoAplicacion name="bag"/><span>Materias primas<strong>{{ products.filter(p=>p.type==='materia_prima').length }}</strong></span></button>
- </section>
- <section class="supply-categories"><header><div><h2>Insumos por Modalidad de Almacenamiento</h2><p>Consulta cada modalidad por categoría. Puedes cambiar su clasificación desde la ficha del insumo.</p></div>
-  <div v-if="canCreate && catalogMode" class="supply-actions supply-category-actions">
-   <button type="button" class="inventory-secondary-button" aria-label="Administrar categorías" title="Administrar categorías" @click="openCategoryManager"><IconoAplicacion name="settings"/></button>
-   <button type="button" class="inventory-primary-button" @click="createInMode(catalogMode.id)">Registrar nuevo insumo</button>
-  </div>
- </header>
-  <div class="configuration-tabs-scroll supply-mode-tabs">
-   <div class="configuration-tabs" role="tablist" aria-label="Modalidades de insumos"
-    :style="{ '--selected-tab': catalogModeIndex, '--tab-count': catalogModes.length }"
-    @keydown="navigateCatalogModes">
-    <button v-for="(mode, index) in catalogModes" :id="`supply-tab-${mode.id}`" :key="mode.id"
-     type="button" role="tab" aria-controls="supply-mode-panel" :aria-selected="catalogModeIndex === index"
-     :tabindex="catalogModeIndex === index ? 0 : -1" @click="catalogModeIndex = index">{{ mode.name }}</button>
+ <main class="inventory-main supply-catalog">
+  <header class="supply-heading supply-page-heading">
+   <div class="supply-page-title">
+    <IconoAplicacion name="box" aria-hidden="true" />
+    <div><h1>Categorías</h1><p>Administra el catálogo de insumos por modalidad y categoría.</p></div>
    </div>
+   <BotonRegresarInventario v-if="receiptOrigin"  @click="returnToReceipt">Volver a la carga</BotonRegresarInventario>
+  </header>
+  <p v-if="pending&&!catalog" role="status">Consultando catálogo…</p>
+  <p v-else-if="error" role="alert">{{ error }} <button class="inventory-secondary-button" @click="refresh()">Reintentar</button></p>
+  <p v-if="previewCategories.length || previewSupplies.length" class="supply-list-notice">Tienes {{ previewCategories.length }} categorías y {{ previewSupplies.length }} insumos locales pendientes. <button type="button" class="inventory-primary-button" :disabled="importingCatalog" @click="importLocalCatalog">{{ importingCatalog?'Guardando…':'Guardar vista previa en PostgreSQL' }}</button></p>
+  <p v-if="importStatus" role="status" class="supply-list-notice">{{ importStatus }}</p>
+  <div class="supply-navigation">
+   <div class="configuration-tabs-scroll supply-mode-tabs">
+    <div class="configuration-tabs" role="tablist" aria-label="Modalidades de insumos"
+     :style="{ '--selected-tab': catalogModeIndex, '--tab-count': catalogModes.length }"
+     @keydown="navigateCatalogModes">
+     <button v-for="(mode, index) in catalogModes" :id="`supply-tab-${mode.id}`" :key="mode.id"
+      type="button" role="tab" aria-controls="supply-mode-panel" :aria-selected="catalogModeIndex === index"
+      :tabindex="catalogModeIndex === index ? 0 : -1" @click="catalogModeIndex = index">{{ mode.name }}</button>
+    </div>
+   </div>
+   <nav class="supply-catalog-views" aria-label="Vistas del catálogo">
+    <button type="button" class="inventory-secondary-button" @click="open()">Todos los insumos</button>
+    <button type="button" class="inventory-secondary-button" @click="open('perecederos')">Perecederos</button>
+    <button type="button" class="inventory-secondary-button" @click="open('materia_prima')">Materias primas</button>
+   </nav>
   </div>
-  <section v-if="catalogMode" id="supply-mode-panel" ref="catalogPanel" role="tabpanel" tabindex="0"
+  <section v-if="catalogMode" id="supply-mode-panel" ref="catalogPanel"
+   class="inventory-list-panel inventory-detail-list supply-category-list" role="tabpanel" tabindex="0"
    :aria-labelledby="`supply-tab-${catalogMode.id}`">
-   <header class="supply-mode-heading"><div><h3 :id="`mode-${catalogMode.id}`">{{ catalogMode.name }}</h3><p>{{ catalogMode.description }}</p></div></header>
-   <div v-if="modeCategories(catalogMode.id).length" class="supply-category-grid"><button v-for="category in modeCategories(catalogMode.id)" :key="category.id" class="supply-category" :style="{'--category-color':category.tone}" @click="open(category.id,catalogMode.id)"><div class="supply-category-top"><IlustracionCategoriaInsumo :kind="category.id"/><span>{{ count(category.id,catalogMode.id) }} insumos</span></div><h3>{{ category.name }}</h3><p>{{ category.description }}</p><footer><span class="supply-category-action">Ver Insumos</span></footer></button></div>
-   <p v-else class="supply-mode-empty">{{ search ? 'No hay categorías que coincidan con la búsqueda en esta modalidad.' : 'Todavía no hay insumos en esta modalidad.' }}</p>
+   <h2 class="inventory-list-title">Listado de categorías</h2>
+   <div class="supply-category-tools">
+    <label class="supply-category-search">
+     <IconoAplicacion name="search" aria-hidden="true" />
+     <span class="sr-only">Buscar categoría</span>
+     <input v-model="search" type="search" placeholder="Buscar categoría o descripción…" />
+    </label>
+    <div v-if="canCreate" class="supply-category-actions">
+     <button type="button" class="inventory-secondary-button" aria-label="Administrar categorías" title="Administrar categorías" @click="openCategoryManager()">
+      <IconoAplicacion name="settings" aria-hidden="true" />
+     </button>
+     <button type="button" class="inventory-primary-button" @click="openCategoryManager(true)">
+      Nueva categoría
+     </button>
+    </div>
+   </div>
+   <div v-if="catalogCategories.length" class="supply-category-cards">
+    <article v-for="category in catalogCategories" :key="category.id" class="supply-category-card">
+     <h3>{{ category.name }}</h3>
+     <dl>
+      <div><dt>Tipo de conservación:</dt><dd>{{ categoryOptionLabels(category.conservation,conservationOptions) }}</dd></div>
+      <div><dt>Unidad de medida:</dt><dd>{{ categoryUnitLabel({...category,mode:category.previewMode || catalogMode.id}) }}</dd></div>
+     </dl>
+     <span class="supply-category-card-count">{{ count(category.id,catalogMode.id) }} insumos</span>
+     <button type="button" class="inventory-primary-button" :aria-label="`Ver insumos de ${category.name}`" @click="open(category.id,catalogMode.id)">Ver insumos</button>
+    </article>
+   </div>
+   <div v-if="catalog && !error && !catalogCategories.length" class="supply-category-empty">
+    <IconoAplicacion :name="search.trim() ? 'search' : 'box'" aria-hidden="true" />
+    <h3>{{ search.trim() ? 'No hay categorías que coincidan con la búsqueda' : 'Todavía no hay categorías en esta modalidad' }}</h3>
+    <button v-if="canCreate && !search.trim()" type="button" class="inventory-primary-button" @click="openCategoryManager(true)">Agregar primera categoría</button>
+   </div>
+   <p v-if="catalog && !error" class="supply-category-count" aria-live="polite">{{ catalogCategories.length }} {{ catalogCategories.length === 1 ? 'categoría' : 'categorías' }}</p>
   </section>
- </section>
  </main>
 
- <dialog ref="categoryManager" class="supply-dialog supply-category-manager" :class="{'supply-category-manager-form':categoryDetails, 'supply-category-manager-editing':categoryCreating}" aria-labelledby="supply-category-manager-title">
+ <dialog ref="categoryManager" class="supply-dialog supply-category-manager" :class="{'supply-category-manager-form':categoryDetails, 'supply-category-manager-editing':categoryCreating, 'supply-category-manager-registering':categoryCreating && !categoryEditing}" aria-labelledby="supply-category-manager-title">
   <header class="supply-heading">
-   <div><h2 id="supply-category-manager-title">{{ categoryCreating ? (categoryEditing ? 'Editar categoría' : 'Nueva categoría') : categoryDetails ? 'Detalles de la categoría' : 'Administrar categorías' }}</h2><p v-if="categoryCreating">{{ categoryModes.find(mode=>mode.id===categoryDraft.mode)?.name }}</p><p v-else>{{ categoryManagerMode?.name }} · Vista previa</p></div>
+   <div><h2 id="supply-category-manager-title">{{ categoryCreating ? (categoryEditing ? 'Editar categoría' : 'Nueva categoría') : categoryDetails ? 'Detalles de la categoría' : 'Administrar categorías' }}</h2><p v-if="categoryCreating">{{ categoryModes.find(mode=>mode.id===categoryDraft.mode)?.name }}</p><p v-else>{{ categoryManagerMode?.name }} · PostgreSQL</p></div>
    <button type="button" class="inventory-status-close" aria-label="Cerrar administración de categorías" @click="categoryManager.close()">×</button>
   </header>
+  <div v-if="!categoryCreating && !categoryDetails" class="configuration-tabs-scroll supply-manager-tabs">
+   <div class="configuration-tabs" role="tablist" aria-label="Modalidades de categorías" :style="{'--selected-tab':Math.max(0,categoryModes.findIndex(mode=>mode.id===categoryManagerMode?.id)),'--tab-count':categoryModes.length}" @keydown="navigateManagerModes">
+    <button v-for="mode in categoryModes" :id="`category-manager-tab-${mode.id}`" :key="mode.id" type="button" role="tab" aria-controls="category-manager-panel" :aria-selected="categoryManagerMode?.id===mode.id" :tabindex="categoryManagerMode?.id===mode.id?0:-1" @click="switchCategoryManagerMode(mode)">{{ mode.name }}</button>
+   </div>
+  </div>
   <form v-if="categoryCreating" class="supply-form" @submit.prevent="savePreviewCategory">
+   <p v-if="categoryNotice" class="supply-wide" role="alert">{{ categoryNotice }}</p>
    <label>Código de la categoría<input :value="categoryEditing?.code || nextCategoryCode" readonly tabindex="-1"></label>
    <label>Nombre de la categoría *
-    <input ref="categoryNameInput" v-model="categoryName" maxlength="80" required :aria-invalid="duplicateCategory" :aria-describedby="duplicateCategory ? 'supply-category-duplicate' : undefined">
+    <input ref="categoryNameInput" v-model="categoryName" @beforeinput="blockCategorySpecialCharacters" @input="cleanCategoryName" maxlength="80" required :aria-invalid="duplicateCategory" :aria-describedby="duplicateCategory ? 'supply-category-duplicate' : undefined">
     <small v-if="duplicateCategory" id="supply-category-duplicate" role="status">Ya existe una categoría con este nombre.</small>
    </label>
    <label>Modalidad de almacenamiento *
-    <select v-model="categoryDraft.mode" required><option v-for="mode in categoryModes" :key="mode.id" :value="mode.id">{{ mode.label }}</option></select>
+    <select v-model="categoryDraft.mode" disabled required><option v-for="mode in categoryModes" :key="mode.id" :value="mode.id">{{ mode.label }}</option></select>
    </label>
    <fieldset class="supply-manager-options" aria-describedby="category-conservation-limit">
     <legend>Tipos de conservación permitidos *</legend>
-    <small id="category-conservation-limit">Selecciona una o dos opciones.</small>
+    <small id="category-conservation-limit">Selecciona de una a tres opciones.</small>
     <label v-for="[value,label] in conservationOptions" :key="value"><input v-model="categoryDraft.conservation" type="checkbox" :value="value" :disabled="categoryDraft.conservation.length >= maxCategoryConservation && !categoryDraft.conservation.includes(value)">{{ label }}</label>
    </fieldset>
    <label>Unidad de medida *
     <select v-model="categoryDraft.unit" required><option value="" disabled>Selecciona una unidad…</option><option v-for="[value,label] in categoryUnits" :key="value" :value="value">{{ label }}</option></select>
    </label>
-   <label>Comentarios<textarea v-model="categoryDraft.comments" rows="3" maxlength="300"></textarea></label>
+   <label>Comentarios<textarea v-model="categoryDraft.comments" rows="3" maxlength="150"></textarea></label>
    <footer class="supply-actions">
     <button type="button" class="inventory-secondary-button" @click="showCategoryList">Cancelar</button>
     <button type="submit" class="inventory-primary-button" :disabled="!categoryReady">{{ categoryEditing ? 'Guardar cambios' : 'Crear categoría' }}</button>
@@ -525,9 +708,9 @@ await initialRead
     <dt>Comentarios</dt><dd>{{ categoryDetails.comments || '—' }}</dd>
     <dt>Estado</dt><dd>{{ categoryDetails.inactive ? 'Inactiva' : 'Activa' }}</dd>
    </dl>
-   <button ref="categoryBackButton" type="button" class="inventory-secondary-button" @click="showCategoryList">Volver al listado</button>
+   <BotonRegresarInventario ref="categoryBackButton"  @click="showCategoryList">Volver al listado</BotonRegresarInventario>
   </section>
-  <section v-else class="inventory-list-panel inventory-detail-list supply-catalog-table supply-manager-list" aria-labelledby="supply-category-list-title">
+  <section v-else id="category-manager-panel" ref="categoryManagerPanel" role="tabpanel" :aria-labelledby="`category-manager-tab-${categoryManagerMode?.id}`" class="inventory-list-panel inventory-detail-list supply-catalog-table supply-manager-list">
    <div class="supply-list-heading">
     <h3 id="supply-category-list-title" class="inventory-list-title">Listado de categorías</h3>
     <button ref="categoryCreateButton" type="button" class="inventory-primary-button" @click="showCategoryForm()">Nueva categoría</button>
@@ -563,42 +746,43 @@ await initialRead
  </div><button class="inventory-status-close" aria-label="Cerrar catálogo" :disabled="saving" @click="closeCatalog">×</button></header>
  <form v-if="creating" class="supply-form" @submit.prevent="save">
   <fieldset :disabled="saving" class="supply-form-fields">
+  <p v-if="creatingPreviewSupply" class="supply-mode-note">Vista previa. La ficha se conserva en esta pestaña del navegador.</p>
   <div class="supply-form-category" :style="{'--category-color':formCategory?.tone}">
    <IlustracionCategoriaInsumo :kind="formCategory?.id"/>
    <strong>{{ formCategory?.name || editing?.categoryName || 'Selecciona una categoría' }}</strong>
   </div>
-  <label>Nombre del producto *<input v-model="form.name" required maxlength="120" placeholder="Nombre del producto" :aria-invalid="duplicateName || undefined" :aria-describedby="duplicateName ? 'supply-duplicate-name' : undefined"/><small v-if="duplicateName" id="supply-duplicate-name" class="supply-duplicate-name" role="status">{{ duplicateNameMessage }}</small></label>
-  <label>Categoría *<select v-model="form.category" :disabled="!editing && Boolean(selectedCategory)" required><option value="">Selecciona…</option><option v-if="editing && !formCategory" :value="form.category">{{ editing.categoryName }}</option><option v-for="c in formCategories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+  <label>Nombre del producto *<input v-model="form.name" required maxlength="50" placeholder="Nombre del producto" :aria-invalid="duplicateName || undefined" :aria-describedby="duplicateName ? 'supply-duplicate-name' : undefined"/><small v-if="duplicateName" id="supply-duplicate-name" class="supply-duplicate-name" role="status">{{ duplicateNameMessage }}</small></label>
+  <label>Categoría *<select v-model="form.category" :disabled="Boolean(selectedCategory) || Boolean(editing)" required><option value="">Selecciona…</option><option v-if="editing && !formCategory" :value="form.category">{{ editing.categoryName }}</option><option v-for="c in formCategories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
   <label class="supply-provider-search">Proveedor de referencia<SelectorProveedor v-model="form.provider" :options="catalog?.suppliers || []" label="Proveedor de referencia" /></label>
-  <label>Modalidad de almacenamiento *<select v-model="form.stockMode" :disabled="softDrink || (!editing && Boolean(selectedStockMode))" required><option v-if="form.stockMode==='mixto'" value="mixto" :disabled="Boolean(editing)">Híbrida</option><option v-for="mode in (editing ? stockModes : availableStockModes)" :key="mode.id" :value="mode.id">{{ mode.label }}</option></select><small>{{ softDrink ? 'Porcionado: cada lata o botella se cuenta como una unidad.' : !editing && selectedStockMode ? 'Modalidad fijada por la sección desde la que abriste el formulario.' : 'Clasifica el insumo; no convierte unidades ni existencias.' }}</small></label>
+  <label>Modalidad de almacenamiento *<select v-model="form.stockMode" :disabled="softDrink || form.category===portionedFoodsCategoryId || Boolean(editing) || Boolean(selectedStockMode)" required><option v-if="form.stockMode==='mixto'" value="mixto" :disabled="Boolean(editing)">Híbrida</option><option v-for="mode in (editing ? stockModes : availableStockModes)" :key="mode.id" :value="mode.id">{{ mode.label }}</option></select><small>{{ softDrink ? 'Porcionado: cada lata o botella se cuenta como una unidad.' : form.category===portionedFoodsCategoryId ? 'Esta categoría controla el inventario en porciones.' : !editing && selectedStockMode ? 'Modalidad fijada por la sección desde la que abriste el formulario.' : 'Clasifica el insumo; no convierte unidades ni existencias.' }}</small></label>
   <fieldset class="supply-conservation-options">
    <legend>Tipos de conservación permitidos *</legend>
-   <small>Selecciona una o dos opciones.</small>
+   <small>Selecciona de una a tres opciones.</small>
    <label v-for="[value,label] in conservationOptions" :key="value" class="supply-conservation-option">
     <input v-model="form.conservationTypes" type="checkbox" :value="value"
-     :disabled="form.conservationTypes.length>=2 && !form.conservationTypes.includes(value)">
+     :disabled="form.conservationTypes.length>=3 && !form.conservationTypes.includes(value)">
     {{ label }}
    </label>
   </fieldset>
   <p v-if="editing?.modeNeedsReview" class="supply-mode-note">Modalidad inicial sugerida según la presentación de la ficha anterior. Confírmala al guardar.</p>
   <label v-if="softDrink">Volumen *<select v-model="form.softDrinkVolume" required><option value="">Selecciona una presentación…</option><option v-for="[volume,label] in volumeOptions" :key="volume" :value="volume">{{ label }}</option></select><small>El volumen corresponde a una lata o botella. El inventario y el mínimo se cuentan en unidades individuales. Si la ficha ya tiene recepciones, un volumen diferente requiere una ficha nueva.</small></label>
-  <label v-if="portionCount && !softDrink">Peso, volumen o contenido por porción *<input v-inventory-number v-model="form.portionSize" :disabled="Boolean(editing)" inputmode="decimal" maxlength="16" required placeholder="Ej. 8"/><small>Cada tamaño debe tener su propia ficha: res de 8 oz, arroz de 150 g, camarones de 6 oz, etc.</small></label>
-  <label v-if="!softDrink">{{ portionCount ? 'Unidad del contenido de la porción' : 'Unidad de medida' }}<select v-model="form.unit" :disabled="Boolean(editing)" required><option v-if="editing && !formUnits.some(([unit])=>unit===form.unit)" :value="form.unit">{{ form.unit }} · Unidad actual</option><option v-for="[unit,label] in formUnits" :key="unit" :value="unit">{{ label }}</option></select><small v-if="editing">La unidad actual se conserva para mantener el historial y las existencias.</small><small v-else-if="!beveragePack && ['caja','carton'].includes(form.unit)">Se registra el número de cajas o cartones completos, sin convertir su contenido a peso, volumen ni unidades sueltas.</small></label>
-  <label v-if="beveragePack">Unidades por caja o cartón *<input v-inventory-number v-model="form.packSize" :disabled="Boolean(editing)" inputmode="numeric" maxlength="6" required placeholder="Ej. 24"/><small>El inventario y el mínimo se cuentan en unidades individuales. Ejemplo: 2 cajas de 24 = 48 unidades.</small></label>
+  <label v-if="portionCount && !softDrink">Peso, volumen o contenido por porción *<input v-inventory-number v-model="form.portionSize" :disabled="lockedPhysicalUnit" inputmode="decimal" maxlength="16" required placeholder="Ej. 8"/><small>Cada tamaño debe tener su propia ficha: res de 8 oz, arroz de 150 g, camarones de 6 oz, etc.</small></label>
+  <label v-if="!softDrink">{{ portionCount ? 'Unidad del contenido de la porción' : 'Unidad de medida' }}<select v-model="form.unit" :disabled="lockedPhysicalUnit" required><option v-if="editing && !formUnits.some(([unit])=>unit===form.unit)" :value="form.unit">{{ form.unit }} · Unidad actual</option><option v-for="[unit,label] in formUnits" :key="unit" :value="unit">{{ label }}</option></select><small v-if="lockedPhysicalUnit">La unidad actual se conserva para mantener el historial y las existencias.</small><small v-else-if="!beveragePack && ['caja','carton'].includes(form.unit)">Se registra el número de cajas o cartones completos, sin convertir su contenido a peso, volumen ni unidades sueltas.</small></label>
+  <label v-if="beveragePack">Unidades por caja o cartón *<input v-inventory-number v-model="form.packSize" :disabled="lockedPhysicalUnit" inputmode="numeric" maxlength="6" required placeholder="Ej. 24"/><small>El inventario y el mínimo se cuentan en unidades individuales. Ejemplo: 2 cajas de 24 = 48 unidades.</small></label>
   <p v-if="legacyPortioned" class="supply-mode-note">Esta ficha anterior controla existencias en {{ editing.unit }}, no porciones. Registra una ficha de porciones para definir su mínimo por cantidad; los saldos anteriores se conservan.</p>
   <p v-if="softDrink" class="supply-mode-note">Unidad de almacenamiento: <strong>Unidades</strong>. El volumen describe el contenido de cada envase.</p>
-  <label>Stock mínimo ({{ minimumUnit }}){{ !editing ? ' *' : '' }}<input v-inventory-number ref="minimumInput" :class="{'minimum-guided':minimumGuided,'minimum-attention':highlightMinimum}" :required="!editing" @input="highlightMinimum=false" :disabled="legacyPortioned" v-model="form.minimum" type="text" :inputmode="portionCount||beveragePack||softDrink?'numeric':'decimal'" maxlength="21" :placeholder="editing && editing.minimum == null ? 'Sin mínimo uniforme' : 'Ingresa el mínimo'" aria-describedby="supply-minimum-help"/>
+  <label>Stock mínimo ({{ minimumUnit }}){{ legacyPortioned ? '' : ' *' }}<input v-inventory-number ref="minimumInput" :class="{'minimum-guided':minimumGuided,'minimum-attention':highlightMinimum}" :required="!legacyPortioned" @input="highlightMinimum=false" :disabled="legacyPortioned" v-model="form.minimum" type="text" :inputmode="portionCount||beveragePack||softDrink?'numeric':'decimal'" maxlength="21" :placeholder="editing && editing.minimum == null ? 'Sin mínimo uniforme' : 'Ingresa el mínimo'" :aria-describedby="legacyPortioned ? undefined : 'supply-minimum-help'"/>
    <small v-if="beveragePack || softDrink">Ejemplo: mínimo 50 = 50 latas o botellas individuales.</small><small v-if="portionCount">Ejemplo: mínimo 20 = 20 porciones de {{ form.portionSize || '…' }} {{ form.unit }} listas para usar.</small>
-   <small id="supply-minimum-help">Se aplica a todas las ubicaciones activas de esta sucursal, en {{ minimumUnit }}. {{ editing ? 'Dejar vacío conserva los mínimos existentes.' : 'Obligatorio al crear el insumo; puedes indicar cero.' }}</small>
+   <small v-if="!legacyPortioned" id="supply-minimum-help">{{ creatingPreviewSupply ? 'Indica un mínimo de referencia para la vista previa. Puedes indicar cero.' : `Mínimo del catálogo de esta sucursal, en ${minimumUnit}. Se usa donde ingreses este insumo; no lo asigna a ninguna ubicación. Puedes indicar cero.` }}</small>
   </label>
   <div class="supply-perishable">
   <label class="supply-checkbox"><input v-model="form.perishable" type="checkbox"/>Producto perecedero</label>
-  <label v-if="form.perishable && !editing" class="supply-conservation">Indicaciones de conservación<textarea v-model="form.conservation" rows="4" maxlength="300" placeholder="Ej. Mantener refrigerado según las indicaciones del fabricante."/></label>
+  <label v-if="form.perishable" class="supply-conservation">Indicaciones de conservación<textarea v-model="form.conservation" rows="4" maxlength="150" placeholder="Ej. Mantener refrigerado según las indicaciones del fabricante."/></label>
   </div>
-   <label>Observaciones<textarea v-model="form.description" rows="4" :maxlength="editing ? 815 : 500" placeholder="Comentarios sobre el producto…"/></label>
+   <label>Observaciones<textarea v-model="form.description" rows="4" maxlength="150" placeholder="Comentarios sobre el producto…"/></label>
    <div class="supply-form-actions">
     <footer><button type="submit" class="inventory-primary-button" :disabled="saving || duplicateName">{{ saving ? 'Registrando…' : editing ? 'Guardar cambios' : 'Crear insumo' }}</button><button type="button" class="inventory-secondary-button" @click="cancelEditor">Cancelar</button></footer>
-    <small>El lote, el vencimiento y el estado del producto se registran al recibir inventario.</small>
+    <small v-if="!creatingPreviewSupply">El lote, el vencimiento y el estado del producto se registran al recibir inventario.</small>
    </div>
   <p v-if="formError" class="supply-wide" role="alert">{{ formError }}</p>
   <dl v-if="registrationTime" class="supply-registration">
@@ -612,7 +796,7 @@ await initialRead
   <section class="inventory-list-panel inventory-detail-list supply-catalog-table" aria-labelledby="supply-list-title">
    <div class="supply-list-heading">
     <h3 id="supply-list-title" class="inventory-list-title">Listado de insumos</h3>
-    <button v-if="canCreate && !selectedCategory?.previewMode && selectedStockMode !== 'mixto'" type="button" class="inventory-primary-button" @click="create">Registrar nuevo insumo</button>
+    <button v-if="canCreateInList" type="button" class="inventory-primary-button" :disabled="registeringCategory" @click="create">{{ registeringCategory ? 'Preparando categoría…' : 'Registrar nuevo insumo' }}</button>
    </div>
   <div class="supply-list-tools">
    <input v-model="listSearch" type="search" aria-label="Buscar insumo" placeholder="Buscar por código, nombre, categoría o proveedor…"/>
@@ -625,17 +809,17 @@ await initialRead
     <tbody>
      <tr v-for="p in visibleRows" :key="p.id">
       <td class="supply-code">{{ p.code }}</td>
-      <td><strong>{{ p.name }}</strong><small v-if="p.inactive" class="supply-row-status">Inactivo · vista previa</small></td>
-      <td>{{ categories.find(c=>c.id===p.category)?.name || p.categoryName }}</td>
-      <td>{{ stockModeLabel(p.stockMode) }}<small v-if="!p.conservationTypes" class="supply-row-status">Conservación pendiente</small></td><td>{{ isBottledDrinkCategory(p.category)&&p.unit==='UNIDAD' ? `${Number(p.portionSize)} ml / unidad` : p.presentation==='caja'&&p.unit==='UNIDAD' ? `Caja/cartón de ${Number(p.portionSize)} unidades` : p.unit==='PORCION' ? `Porción de ${Number(p.portionSize)} ${p.contentUnit.toLowerCase()}` : p.unit }}</td><td>{{ p.minimum == null ? 'Sin mínimo uniforme' : new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(p.minimum)) }}</td>
+      <td><strong>{{ p.name }}</strong><small v-if="p.inactive || p.preview" class="supply-row-status">{{ p.inactive ? 'Inactivo · vista previa' : 'Vista previa' }}</small></td>
+      <td>{{ selectedCategory?.id===p.category ? selectedCategory.name : categories.find(c=>c.id===p.category)?.name || p.categoryName }}</td>
+      <td>{{ stockModeLabel(p.stockMode) }}<small v-if="!p.conservationTypes" class="supply-row-status">Conservación pendiente</small></td><td>{{ isBottledDrinkCategory(p.category)&&p.unit==='UNIDAD' ? `${Number(p.portionSize)} ml / unidad` : p.presentation==='caja'&&p.unit==='UNIDAD' ? `Caja/cartón de ${Number(p.portionSize)} unidades` : p.unit==='PORCION' ? `Porción de ${Number(p.portionSize)} ${String(p.contentUnit).toUpperCase()==='UNIDAD' ? (Number(p.portionSize)===1?'unidad':'unidades') : p.contentUnit.toLowerCase()}` : supplyUnitLabel(p.unit) }}</td><td class="supply-cell-centered">{{ p.minimum == null ? 'Sin mínimo uniforme' : new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(p.minimum)) }}</td>
       <td>{{ p.provider || 'Sin definir' }}</td>
-      <td>{{ p.perishable ? 'Sí' : 'No' }}</td>
+      <td class="supply-cell-centered">{{ p.perishable ? 'Sí' : 'No' }}</td>
       <td v-if="canCreate || canEdit">
        <div v-if="!p.inactive" class="supply-row-actions">
-        <button v-if="canEdit" type="button" class="inventory-secondary-button" :aria-label="`Editar ${p.name}`" title="Editar insumo" @click="openEditor(p)">
+        <button v-if="p.preview ? canCreate : canEdit" type="button" class="inventory-secondary-button" :aria-label="`Editar ${p.name}`" title="Editar insumo" @click="openEditor(p)">
          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M7 8h3M7 12h1M11 15l1-4 7-7a2 2 0 0 1 3 3l-7 7-4 1zM18 5l3 3"/></svg>
         </button>
-        <button v-if="canCreate" type="button" class="inventory-secondary-button supply-inactivate" :aria-label="`Inactivar ${p.name}`" title="Inactivar insumo" @click="inactivatePreview(p)">
+        <button v-if="canEdit" type="button" class="inventory-secondary-button supply-inactivate" :aria-label="`Inactivar ${p.name}`" title="Inactivar insumo" @click="inactivatePreview(p)">
          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>
         </button>
        </div>
@@ -687,19 +871,14 @@ await initialRead
 .supply-catalog,.supply-dialog{--supply-panel:#fff;--supply-soft:#f5f7fb;--supply-line:#e0e6ef;--supply-ink:#24344b;--supply-muted:#7c8ba2;color:var(--supply-ink)}
 :global(html[data-theme=dark] .supply-catalog),:global(html[data-theme=dark] .supply-dialog){--supply-panel:#22232e;--supply-soft:#2b2e3e;--supply-line:#ffffff20;--supply-ink:#e4e8f0;--supply-muted:#b0b8c8}
 .supply-actions{display:flex;flex-wrap:wrap;gap:10px}
-.supply-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:22px}.supply-heading h1{font-size:clamp(26px,3vw,36px);margin:7px 0}.supply-heading h2{font-size:25px;margin:7px 0}.supply-heading p,.supply-categories header p{font-size:13px;color:var(--supply-muted);line-height:1.6;margin:6px 0}.supply-eyebrow{font-size:10px;letter-spacing:2px;font-weight:700;color:#ed142c}.supply-preview{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--supply-muted);line-height:1.6;margin:0 0 22px}.supply-preview>span{border:1px solid var(--supply-line);padding:4px 9px;border-radius:7px;white-space:nowrap}
-.supply-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:24px}.supply-shortcuts button{display:flex;align-items:center;text-align:left;gap:14px;padding:16px;border:1px solid var(--supply-line);border-radius:12px;background:var(--supply-panel);color:var(--supply-ink);cursor:pointer}.supply-shortcuts svg{width:28px;height:28px;color:#ed142c}.supply-shortcuts span{font-size:12px}.supply-shortcuts strong{display:block;font-size:22px;margin-top:5px}.supply-categories{background:var(--supply-panel);border:1px solid var(--supply-line);border-radius:15px;padding:20px}.supply-categories>header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:18px}.supply-categories > header{flex-wrap:wrap}
-.supply-categories > header > div:first-child{flex:1 1 26rem;min-width:0}
-.supply-categories > header h2{margin:0}
-.supply-category-actions{margin-inline-start:auto;justify-content:flex-end}
-.supply-category-actions svg{width:1.25rem;height:1.25rem}
+.supply-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:22px}.supply-heading h1{font-size:clamp(26px,3vw,36px);margin:7px 0}.supply-heading h2{font-size:25px;margin:7px 0}.supply-heading p{font-size:13px;color:var(--supply-muted);line-height:1.6;margin:6px 0}.supply-eyebrow{font-size:10px;letter-spacing:2px;font-weight:700;color:#ed142c}.supply-preview{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--supply-muted);line-height:1.6;margin:0 0 22px}.supply-preview>span{border:1px solid var(--supply-line);padding:4px 9px;border-radius:7px;white-space:nowrap}
 dialog.supply-category-manager{width:min(68rem, calc(100% - 2rem));box-sizing:border-box}
 dialog.supply-category-manager-form{width:min(38rem, calc(100% - 2rem))}
-.supply-category-manager{padding-block-start:16px}
+.supply-category-manager:not(.supply-category-manager-registering){padding-block-start:16px}
 .supply-category-manager .supply-heading{margin-bottom:14px;flex-wrap:nowrap}
 .supply-category-manager .supply-heading h2{margin:0;font-size:clamp(1.65rem,3.4vw,2.2rem);line-height:1.15}
 .supply-category-manager .supply-heading p{font-size:1rem}
-dialog.supply-category-manager-editing{width:min(29rem, calc(100% - 2rem));padding:clamp(16px,2.5vw,24px)}
+dialog.supply-category-manager-editing:not(.supply-category-manager-registering){width:min(29rem, calc(100% - 2rem));padding:clamp(16px,2.5vw,24px)}
 .supply-category-manager-editing .supply-heading{align-items:flex-start;gap:10px;margin-bottom:14px}
 .supply-category-manager-editing .supply-heading p{margin:4px 0 0;line-height:1.35}
 .supply-category-manager-editing .supply-form{width:100%;box-sizing:border-box;padding:0;border:0;gap:12px}
@@ -725,18 +904,11 @@ dialog.supply-category-manager-editing{width:min(29rem, calc(100% - 2rem));paddi
 .supply-manager-options legend{font-weight:700}
 .supply-form .supply-manager-options label{flex-direction:row;align-items:center;min-height:44px}
 .supply-form .supply-manager-options input{flex:none;width:18px;height:18px;min-height:0;padding:0;accent-color:#ed142c}
-.supply-categories h2{font-size:clamp(24px,2.35vw,33px)}.supply-categories>header>span{font-size:12px;color:var(--supply-muted);white-space:nowrap}.supply-category-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.supply-category{display:flex;flex-direction:column;text-align:left;background:var(--supply-soft);border:1px solid var(--supply-line);border-radius:12px;padding:17px;color:var(--supply-ink);cursor:pointer;transition:transform .2s ease,border-color .2s ease}.supply-category:hover{transform:translateY(-3px);border-color:var(--category-color)}.supply-category:focus-visible{outline:2px solid #ed142c;outline-offset:3px}.supply-category-top{display:flex;align-items:start;justify-content:space-between;gap:8px}.supply-category svg{width:56px;height:56px;padding:9px;box-sizing:border-box;border-radius:14px;background:color-mix(in srgb,var(--category-color) 19%,var(--supply-panel));color:var(--category-color)}.supply-category-top>span{font-size:10px;border:1px solid var(--supply-line);padding:4px 7px;border-radius:15px;white-space:nowrap}.supply-category h3{font-size:16px;margin:12px 0 6px}.supply-category p{font-size:12px;line-height:1.6;color:var(--supply-muted);margin:0 0 16px}.supply-category footer{display:flex;justify-content:space-between;font-size:12px;padding-top:12px;border-top:1px solid var(--supply-line);margin-top:auto}.supply-dialog{width:min(1080px,95vw);max-height:92dvh;overflow:auto;padding:25px;border:1px solid var(--supply-line);border-radius:16px;background:var(--supply-panel)}.supply-dialog::backdrop{background:#050b18a6;backdrop-filter:blur(4px)}.supply-form{display:grid;grid-template-columns:1fr 1fr;gap:18px}.supply-form label{display:flex;flex-direction:column;gap:8px;font-size:12px}.supply-form :is(input,select,textarea),.supply-list-tools input{width:100%;min-width:0;min-height:40px;padding:10px 12px;background:var(--supply-soft);border:1px solid var(--supply-line);border-radius:8px;font:inherit;color:var(--supply-ink)}.supply-form textarea{resize:vertical}.supply-form .supply-checkbox{flex-direction:row;align-items:center}.supply-checkbox input{width:18px;height:18px;min-height:18px;accent-color:#ed142c}.supply-wide{grid-column:1/-1}.supply-form footer{display:flex;justify-content:flex-end;gap:10px}.supply-list-tools{display:flex;gap:12px;justify-content:space-between;margin-bottom:20px}.supply-list-tools input{max-width:530px;font-size:13px}.supply-list-empty{text-align:center;padding:30px;white-space:normal}.supply-list-empty svg{width:35px;height:35px;color:var(--supply-muted)}.supply-list-empty h3{margin:10px 0}.supply-list-empty p{color:var(--supply-muted);line-height:1.6}
+.supply-dialog{width:min(1080px,95vw);max-height:92dvh;overflow:auto;padding:25px;border:1px solid var(--supply-line);border-radius:16px;background:var(--supply-panel)}.supply-dialog::backdrop{background:#050b18a6;backdrop-filter:blur(4px)}.supply-form{display:grid;grid-template-columns:1fr 1fr;gap:18px}.supply-form label{display:flex;flex-direction:column;gap:8px;font-size:12px}.supply-form :is(input,select,textarea),.supply-list-tools input{width:100%;min-width:0;min-height:40px;padding:10px 12px;background:var(--supply-soft);border:1px solid var(--supply-line);border-radius:8px;font:inherit;color:var(--supply-ink)}.supply-form textarea{resize:vertical}.supply-form .supply-checkbox{flex-direction:row;align-items:center}.supply-checkbox input{width:18px;height:18px;min-height:18px;accent-color:#ed142c}.supply-wide{grid-column:1/-1}.supply-form footer{display:flex;justify-content:flex-end;gap:10px}.supply-list-tools{display:flex;gap:12px;justify-content:space-between;margin-bottom:20px}.supply-list-tools input{max-width:530px;font-size:13px}.supply-list-empty{text-align:center;padding:30px;white-space:normal}.supply-list-empty svg{width:35px;height:35px;color:var(--supply-muted)}.supply-list-empty h3{margin:10px 0}.supply-list-empty p{color:var(--supply-muted);line-height:1.6}
 @media(max-width:1100px){.supply-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.supply-category{padding:13px}}
-@media(max-width:700px){.supply-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.supply-heading{flex-wrap:wrap}.supply-dialog{padding:18px}.supply-category-top{flex-wrap:wrap}.supply-shortcuts{gap:8px}.supply-shortcuts button{flex-direction:column;align-items:start;padding:12px}.supply-form{grid-template-columns:1fr}.supply-list-tools{flex-wrap:wrap}.supply-preview{align-items:start}}
-@media(max-width:390px){.supply-category-grid{gap:9px}.supply-category svg{width:65px;height:65px}.supply-category h3{font-size:14px}.supply-categories{padding:12px}}
-@media(prefers-reduced-motion:reduce){.supply-category{transition:none}.supply-category:hover{transform:none}}
-.supply-category-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-.supply-category{padding:clamp(12px,1.4vw,20px);text-align:center}
-.supply-category-top{position:relative;display:flex;justify-content:center;align-items:center;width:100%;padding-top:26px}
-.supply-category-top>span{position:absolute;top:0;right:0}
-.supply-category svg{width:clamp(60px,7vw,94px);height:clamp(60px,7vw,94px);padding:14px;border-radius:24px}
-@media(max-width:740px){.supply-shortcuts,.supply-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.supply-heading{flex-wrap:wrap}.supply-dialog{padding:18px}.supply-form{grid-template-columns:1fr}.supply-list-tools{flex-wrap:wrap}.supply-preview{align-items:start}}
 .supply-dialog-editing{width:min(500px,94vw)}
+dialog.supply-category-manager-registering,
 .supply-dialog-registering{width:min(550px,94vw)}
 .supply-dialog .supply-eyebrow{font-size:16px}
 .supply-form{grid-template-columns:minmax(0,1fr);padding:clamp(12px,2vw,22px);border:1px solid var(--supply-line);border-radius:12px}
@@ -776,14 +948,17 @@ dialog.supply-category-manager-editing{width:min(29rem, calc(100% - 2rem));paddi
   overscroll-behavior: contain;
 }
 
-.supply-catalog-table table { min-width: 810px; }
-.supply-catalog-table :is(th, td) { padding: 9px clamp(6px, .7cqi, 12px); }
-.supply-catalog-table tbody td { font-size: clamp(12px, 1.2cqi, 16px); }
+.supply-catalog-table table { min-width: 810px; table-layout: auto; }
+.supply-catalog-table :is(th, td) { padding: 9px clamp(6px, .7cqi, 12px); white-space: nowrap; }
+.supply-catalog-table th { font-size: clamp(12px, 1.2cqi, 16px); }
+.supply-catalog-table tbody td { font-size: clamp(13px, 1.3cqi, 17px); }
+.supply-catalog-table .supply-list-empty { white-space: normal; }
 .supply-catalog-table th:first-child { width: 10%; }
 .supply-catalog-table th:nth-child(2),
 .supply-catalog-table th:nth-child(7) { width: 16%; }
 .supply-catalog-table th:nth-child(9) { width: 108px; }
 .supply-code { white-space: nowrap; }
+.supply-table-scroll td.supply-cell-centered{text-align:center}
 .supply-row-status{display:block;color:var(--supply-muted);margin-top:4px}
 .supply-row-actions{display:flex;gap:6px}
 .supply-row-actions button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;padding:0}
@@ -801,8 +976,27 @@ dialog.supply-category-manager-editing{width:min(29rem, calc(100% - 2rem));paddi
 .supply-dialog-list .supply-heading h2 { font-size: 34px; line-height: 1.2; }
 .supply-dialog-list .supply-heading p,
 .supply-dialog-editing .supply-heading p { font-size: 16px; margin-block: 4px; }
+.supply-dialog-editing > .supply-heading { flex-wrap: nowrap; align-items: flex-start; }
+.supply-dialog-editing > .supply-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .supply-dialog-editing .supply-heading h2 { font-size: clamp(28px, 5vw, 34px); line-height: 1.2; }
-.supply-dialog-list .supply-heading > button { flex-shrink: 0; }
+.supply-dialog > .supply-heading > button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: flex-start;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--supply-line);
+  border-radius: 12px;
+  background: var(--supply-soft);
+  color: var(--supply-ink);
+  font-size: 32px;
+  line-height: 1;
+  cursor: pointer;
+}
+.supply-dialog > .supply-heading > button:hover:not(:disabled) { color: #ed142c; border-color: #ed142c; }
+.supply-dialog > .supply-heading > button:focus-visible { outline: 2px solid #ed142c; outline-offset: 3px; }
 .supply-list-heading {
   display: flex;
   justify-content: space-between;
@@ -830,17 +1024,123 @@ dialog.supply-category-manager-editing{width:min(29rem, calc(100% - 2rem));paddi
 .supply-registration > div:last-child{text-align:right}
 .supply-registration dt{color:var(--supply-muted)}
 .supply-registration dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
-.supply-category footer{justify-content:center}
-.supply-category-action{display:inline-flex;align-items:center;justify-content:center;background:#ed142c;color:#fff;border:1px solid #ed142c;border-radius:8px;padding:10px 20px;min-height:44px;font-weight:600}
-.supply-category:hover .supply-category-action{background:#d70f25}
 .supply-form label small{color:var(--supply-muted);line-height:1.5}
 .supply-form label .supply-duplicate-name{color:#bb1633;font-weight:600}
 :global(html[data-theme=dark] .supply-form label .supply-duplicate-name){color:#ff9ba8}
-.supply-mode-tabs { margin-bottom: 20px; }
-.supply-mode-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
-.supply-mode-heading h3{margin:0;font-size:clamp(20px,2vw,28px)}
-.supply-mode-heading p,.supply-mode-empty,.supply-mode-note{color:var(--supply-muted);font-size:13px;line-height:1.6}
-.supply-mode-heading p{margin:6px 0 0}
+.supply-catalog { container: supply-catalog / inline-size; }
+.supply-page-heading { margin-bottom:20px; }
+.supply-page-title { display:flex; align-items:center; gap:12px; min-width:0; }
+.supply-page-title > svg { width:36px; height:36px; color:#ed142c; flex:none; }
+.supply-page-title h1 { margin:0; }
+.supply-page-title p { margin:6px 0 0; font-size:14px; }
+.supply-navigation {
+ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+ gap:10px 16px; margin-bottom:20px; border-bottom:1px solid var(--supply-line);
+}
+.supply-navigation .supply-mode-tabs { min-width:0; max-width:100%; margin:0; }
+.supply-navigation .configuration-tabs { border-bottom:0; margin:0; }
+.supply-navigation .configuration-tabs button { font-weight:600; }
+.supply-catalog-views { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:6px; }
+.supply-category-list { min-width:0; background:var(--supply-panel); }
+.supply-category-list:focus { outline:none; }
+.supply-category-tools, .supply-category-actions {
+ display:flex; align-items:stretch; flex-wrap:wrap; gap:10px;
+}
+.supply-category-tools { margin-bottom:20px; }
+.supply-category-actions { margin-inline-start:auto; }
+.supply-category-tools button, .supply-catalog-views button, .supply-category-empty button { min-height:44px; }
+.supply-category-actions svg { width:19px; height:19px; flex:none; }
+.supply-category-search {
+ display:flex; align-items:center; gap:9px; flex:0 1 40%; min-width:0; min-height:44px;
+ padding-inline:11px; border:1px solid var(--supply-line); border-radius:9px; background:var(--supply-soft);
+}
+.supply-category-search svg { width:18px; height:18px; color:var(--supply-muted); flex:none; }
+.supply-category-search input {
+ width:100%; min-width:0; min-height:42px; border:0; background:transparent; color:inherit; font:inherit;
+}
+.supply-category-search input::placeholder { color:var(--supply-muted); }
+.supply-category-search:focus-within { outline:2px solid #ed142c; outline-offset:2px; }
+.supply-category-search input:focus-visible { outline:none; }
+.supply-manager-tabs { max-width:100%; margin:0 0 20px; }
+.supply-category-cards {
+ display:grid;
+ grid-template-columns:repeat(auto-fill,minmax(min(100%, 220px),1fr));
+ gap:16px;
+}
+.supply-category-card {
+ display:flex;
+ flex-direction:column;
+ min-width:0;
+ padding:20px;
+ border:1px solid #e5e7eb;
+ border-radius:12px;
+ background:#fff;
+ box-shadow:0 2px 8px #18233708;
+ color:inherit;
+ font:inherit;
+ text-align:start;
+ overflow-wrap:anywhere;
+ transition:transform 190ms ease,box-shadow 190ms ease,border-color 190ms ease;
+}
+html[data-theme=dark] .supply-category-card {
+ background:#1c2532;
+ border-color:#364456;
+ box-shadow:0 3px 10px #080e1826;
+}
+@media (hover:hover) and (pointer:fine) {
+ .supply-category-card:hover {
+  transform:translateY(-3px) scale(1.012);
+  border-color:#ed142c;
+  box-shadow:0 8px 20px #18233712;
+ }
+ html[data-theme=dark] .supply-category-card:hover {
+  border-color:#ed142c;
+  box-shadow:0 8px 20px #080e184d;
+ }
+}
+@media (prefers-reduced-motion:reduce) {
+ .supply-category-card { transition:none; }
+ .supply-category-card:hover { transform:none; }
+}
+.supply-category-card h3 { margin:6px 0 20px; font-size:28px; line-height:1.3; }
+.supply-category-card dl { display:grid; gap:14px; margin:0; }
+.supply-category-card dl > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px; }
+.supply-category-card dt { font-size:14px; color:var(--supply-muted); }
+.supply-category-card dd { margin:0; font-size:14px; line-height:1.5; }
+.supply-category-card-count { margin-top:auto; padding-top:18px; font-size:13px; font-weight:600; color:var(--supply-muted); }
+.supply-category-card > button {
+ align-self:center;
+ min-height:44px;
+ margin-top:16px;
+ background:#fff;
+ color:#d90d26;
+ border:1px solid #ed142c;
+ box-shadow:0 1px 3px #24344b0a;
+}
+.supply-category-card > button:hover { background:#fff5f6; border-color:#ed142c; }
+.supply-category-card > button:active { background:#ffe9ed; }
+.supply-category-card > button:focus-visible { outline:2px solid #ed142c; outline-offset:3px; }
+html[data-theme=dark] .supply-category-card > button {
+ background:#32333d;
+ color:#ff8191;
+ border-color:#db5366;
+ box-shadow:none;
+}
+html[data-theme=dark] .supply-category-card > button:hover { background:#412e38; border-color:#ff8191; }
+html[data-theme=dark] .supply-category-card > button:active { background:#4e303c; }
+.supply-category-card:focus-within { border-color:var(--supply-muted); }
+.supply-category-empty { padding:42px 12px; text-align:center; }
+.supply-category-empty > svg { width:42px; height:42px; color:#ed142c; }
+.supply-category-empty h3 { margin:14px 0 16px; font-size:17px; line-height:1.4; }
+.supply-category-count { margin:16px 0 0; color:var(--supply-muted); font-size:12px; }
+.supply-mode-note { color:var(--supply-muted); font-size:13px; line-height:1.6; }
+@container supply-catalog (max-width:650px) {
+ .supply-category-search { flex:1 1 100%; }
+ .supply-category-actions { margin-inline-start:0; }
+}
+@media (pointer:coarse) {
+ .supply-category-search input { font-size:16px; }
+}
 .supply-provider-search {
   --entry-lines: var(--supply-line);
   --entry-control: var(--supply-soft);

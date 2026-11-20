@@ -32,3 +32,5 @@ export async function activityDetail(req,res){
  if(!['salida','traslado','baja'].includes(req.params.kind)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))return res.status(400).json({message:'Movimiento inválido.'});
  const result=await inventoryActivityDetail(req.session,req.params.kind,req.params.id);if(!result)return res.status(404).json({message:'Movimiento no disponible en tu sucursal.'});res.json(result);
 }
+
+export async function notifications(req,res){res.set('Cache-Control','private, no-store').json(await inventory.notifications(req.session))}

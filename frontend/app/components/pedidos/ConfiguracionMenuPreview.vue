@@ -1,11 +1,20 @@
 <script setup>
 import { previewCategories, formatPreviewMenuCode, formatPreviewMoney as money } from '~/data/menuPreview'
-import { previewSuppliesById, summarizePreviewRecipe } from '~/data/menuRecipePreview'
+import { summarizePreviewRecipe } from '~/data/menuRecipePreview'
 
 const menu = defineModel({ type: Array, required: true })
 defineEmits(['back'])
 const editor = ref(null)
 const heading = ref(null)
+const {data, pending, error, refresh}=useInventoryRead('/api/inventario/insumos/recetas')
+const {hasPermission}=usePermissions()
+const catalogError=computed(()=>hasPermission('inventario.ver')?error.value:'Tu cuenta requiere permiso de lectura de inventario para consultar insumos.')
+const supplies=computed(()=>(data.value?.supplies??[]).map(supply=>({
+  ...supply,
+  stock:Number(supply.stock),
+  cost:supply.cost===null ? null : Number(supply.cost),
+})))
+const suppliesById=computed(()=>new Map(supplies.value.map(supply=>[supply.id,supply])))
 const columns = [
   { key: 'number', label: '#' },
   { key: 'code', label: 'Código', value: row => row.code },
@@ -22,7 +31,7 @@ const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' })
 const rows = computed(() => menu.value.map((item, index) => ({
   item,
   code: item.code ?? formatPreviewMenuCode(index),
-  ...summarizePreviewRecipe(item.ingredients),
+  ...summarizePreviewRecipe(item.ingredients, suppliesById.value),
 })))
 
 function toggleSort(section, key) {
@@ -87,7 +96,7 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
     <header class="configuration-heading">
       <div>
         <h1 ref="heading" tabindex="-1">Configuración del menú</h1>
-        <p>Vista previa con costos y existencias de ejemplo. Los cambios se conservan durante esta sesión.</p>
+        <p>Las recetas consultan el inventario de la sucursal. Los cambios del menú se conservan durante esta sesión.</p>
       </div>
       <div class="configuration-actions">
         <button type="button" class="secondary-button" @click="$emit('back')">Volver al pedido</button>
@@ -106,6 +115,8 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
       </div>
     </div>
     <p class="sr-only" role="status">{{ feedback }}</p>
+    <p v-if="pending && !data" role="status">Consultando insumos porcionados…</p>
+    <p v-else-if="catalogError" role="alert">{{ catalogError }} <button v-if="error" type="button" class="secondary-button" @click="refresh()">Reintentar</button></p>
     <section id="menu-category-panel" ref="panel" role="tabpanel" tabindex="0"
       class="inventory-list-panel inventory-detail-list" :aria-labelledby="'menu-tab-' + section.id">
       <h2 :id="'menu-config-' + section.id" class="inventory-list-title">{{ section.name }}</h2>
@@ -143,7 +154,7 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
               <td>
                 <ul v-if="item.ingredients?.length" class="recipe-list">
                   <li v-for="ingredient in item.ingredients" :key="ingredient.supplyId">
-                    {{ ingredient.portions }} × {{ previewSuppliesById.get(ingredient.supplyId)?.nombre ?? ingredient.name ?? 'Insumo' }}
+                    {{ ingredient.portions }} × {{ suppliesById.get(ingredient.supplyId)?.nombre ?? ingredient.name ?? 'Insumo' }}
                   </li>
                 </ul>
                 <span v-else>Sin receta</span>
@@ -171,7 +182,7 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
       </div>
       <p v-else>Esta sección aún no tiene productos.</p>
     </section>
-    <GestionMenuPreview ref="editor" v-model="menu" />
+    <GestionMenuPreview ref="editor" v-model="menu" :supplies="supplies" :pending="pending" :catalog-error="catalogError" />
   </main>
 </template>
 

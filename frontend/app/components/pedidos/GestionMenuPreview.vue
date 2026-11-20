@@ -1,26 +1,64 @@
 <script setup>
 import { previewCategories, formatPreviewMenuCode, formatPreviewMoney as money } from '~/data/menuPreview'
-import { previewSupplies, previewSuppliesById as suppliesById, summarizePreviewRecipe } from '~/data/menuRecipePreview'
+import { summarizePreviewRecipe } from '~/data/menuRecipePreview'
 
 const menu = defineModel({ type: Array, required: true })
+const props=defineProps({
+  supplies:{type:Array,required:true},
+  pending:Boolean,
+  catalogError:{type:String,default:''},
+})
 const dialog = ref(null)
 const selectedId = ref('')
 const draft = ref(null)
 const categoryDetails = computed(() => previewCategories.find(item => item.id === draft.value?.category))
 const error = ref('')
-const recipeTotal = computed(() => summarizePreviewRecipe(draft.value?.ingredients).cost)
+const suppliesById=computed(()=>new Map(props.supplies.map(supply=>[supply.id,supply])))
+const recipeTotal = computed(() => summarizePreviewRecipe(draft.value?.ingredients,suppliesById.value).cost)
 const canAddIngredient = computed(() =>
   !draft.value?.ingredients.some(row => !row.supplyId) &&
-  previewSupplies.some(item => !draft.value?.ingredients.some(row => row.supplyId === item.id)))
+  props.supplies.some(item => !draft.value?.ingredients.some(row => row.supplyId === item.id)))
 let nextIngredientKey = 0
 
 function addIngredient() {
-  draft.value.ingredients.push({ key: nextIngredientKey++, supplyId: '', portions: 1 })
+  draft.value.ingredients.push({ key: nextIngredientKey++, supplyId: '', portions: 1, search: '' })
 }
 
 function availableSupplies(row) {
-  return previewSupplies.filter(item => item.id === row.supplyId ||
-    !draft.value.ingredients.some(other => other.supplyId === item.id))
+  const normalize=value=>value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
+  const query=normalize(row.search.trim())
+  return props.supplies.filter(item =>
+    (item.id === row.supplyId || !draft.value.ingredients.some(other => other.supplyId === item.id)) &&
+    normalize(`${item.nombre} ${item.codigo}`).includes(query))
+}
+
+function toggleSupplyPicker(event,row){
+  const picker=event.currentTarget
+  if(!picker.open){row.search='';return}
+  for(const other of dialog.value.querySelectorAll('.recipe-picker[open]')){
+    if(other!==picker)other.open=false
+  }
+  picker.querySelector('input')?.focus({preventScroll:true})
+}
+
+function closeSupplyPicker(event){
+  const picker=event.currentTarget.closest('details')
+  picker.open=false
+  picker.querySelector('summary')?.focus({preventScroll:true})
+}
+
+function dismissSupplyPicker(event){
+  const picker=event.currentTarget
+  if(!picker.open)return
+  event.stopPropagation()
+  event.preventDefault()
+  closeSupplyPicker(event)
+}
+
+function chooseSupply(event,row,supply){
+  row.supplyId=supply.id
+  row.name=supply.nombre
+  closeSupplyPicker(event)
 }
 
 function edit(id, category) {
@@ -33,7 +71,7 @@ function edit(id, category) {
     category: product?.category ?? category,
     description: product?.description ?? '',
     price: product ? (product.price / 100).toFixed(2) : '',
-    ingredients: (product?.ingredients ?? []).map(item => ({ ...item, key: nextIngredientKey++ })),
+    ingredients: (product?.ingredients ?? []).map(item => ({ ...item, key: nextIngredientKey++, search: '' })),
     recipe: product?.recipe ?? '',
     active: product?.active !== false,
   }
@@ -73,10 +111,11 @@ function save() {
     description: description.trim(),
     price: cents,
     recipe: recipe.trim(),
-    ingredients: ingredients.map(({ supplyId, portions, name }) => ({
+    ingredients: ingredients.map(({ supplyId, portions, name, inventory }) => ({
       supplyId,
       portions,
-      name: suppliesById.get(supplyId)?.nombre ?? name,
+      name: suppliesById.value.get(supplyId)?.nombre ?? name,
+      inventory: suppliesById.value.has(supplyId) || Boolean(inventory),
     })),
     active,
     icon: categoryDetails.value?.icon,
@@ -119,20 +158,31 @@ defineExpose({ open })
       <label>Descripción <textarea v-model="draft.description" rows="2" maxlength="300"></textarea></label>
       <fieldset class="recipe-ingredients">
         <legend>Receta por {{ categoryDetails?.singular ?? 'platillo' }}</legend>
-        <p>Selecciona los insumos porcionados del catálogo de prueba e indica cuántas porciones lleva cada unidad.</p>
+        <p>Selecciona los insumos porcionados del inventario e indica cuántas porciones lleva cada unidad.</p>
+        <p v-if="pending && !supplies.length" role="status">Consultando inventario…</p>
+        <p v-else-if="catalogError" role="alert">{{ catalogError }}</p>
+        <p v-else-if="!supplies.length">No hay insumos porcionados disponibles en el catálogo.</p>
         <div v-for="(row, index) in draft.ingredients" :key="row.key" class="recipe-ingredient">
-          <label>
-            Insumo
-            <select v-model="row.supplyId" @change="row.name = suppliesById.get(row.supplyId)?.nombre" required :aria-label="`Insumo ${index + 1}`">
-              <option value="" disabled>Seleccionar insumo…</option>
-              <option v-if="row.supplyId && !suppliesById.has(row.supplyId)" :value="row.supplyId">
-                {{ row.name || 'Insumo' }} · Fuera del catálogo de prueba
-              </option>
-              <option v-for="item in availableSupplies(row)" :key="item.id" :value="item.id">
-                {{ item.nombre }} · {{ item.codigo }}
-              </option>
-            </select>
-          </label>
+          <div class="recipe-picker-field">
+            <span>Insumo</span>
+            <details class="recipe-picker" @toggle="toggleSupplyPicker($event,row)" @keydown.esc="dismissSupplyPicker">
+              <summary :aria-label="`Seleccionar insumo ${index + 1}: ${suppliesById.get(row.supplyId)?.nombre || row.name || 'sin seleccionar'}`">
+                <span>{{ suppliesById.get(row.supplyId)?.nombre || row.name || 'Seleccionar insumo…' }}</span>
+                <span aria-hidden="true">⌄</span>
+              </summary>
+              <div class="recipe-picker-options">
+                <input v-model="row.search" type="search" aria-label="Buscar insumo por nombre o código" placeholder="Buscar nombre o código…" @keydown.enter.prevent>
+                <div class="recipe-picker-results">
+                  <button v-for="item in availableSupplies(row)" :key="item.id" type="button"
+                    :class="{ 'is-selected': row.supplyId===item.id }" @click="chooseSupply($event,row,item)">
+                    <strong>{{ item.nombre }}</strong><small>{{ item.codigo }} · {{ item.stock }} porciones disponibles</small>
+                  </button>
+                  <p v-if="!availableSupplies(row).length" role="status">No hay insumos que coincidan.</p>
+                </div>
+              </div>
+            </details>
+            <small v-if="row.supplyId && !suppliesById.has(row.supplyId)">Sin vínculo disponible con el inventario.</small>
+          </div>
           <label>
             Porciones
             <input v-model.number="row.portions" type="number" min="1" step="1" inputmode="numeric" required :aria-label="`Porciones del insumo ${index + 1}`">
@@ -241,12 +291,70 @@ defineExpose({ open })
 }
 
 .recipe-remove { min-width: 44px; min-height: 44px; padding: 0; }
+.recipe-picker-field { display: grid; gap: 6px; min-width: 0; }
+.recipe-picker-field small { color: var(--recipe-picker-muted, #546680); }
+.recipe-picker {
+  --recipe-picker-surface: #fff;
+  --recipe-picker-border: #d8e1ee;
+  --recipe-picker-muted: #546680;
+  min-width: 0;
+}
+:global(html[data-theme=dark]) .recipe-picker {
+  --recipe-picker-surface: #252b39;
+  --recipe-picker-border: #ffffff38;
+  --recipe-picker-muted: #c0cbde;
+}
+.recipe-picker summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--recipe-picker-border);
+  border-radius: 8px;
+  background: var(--recipe-picker-surface);
+  list-style: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.recipe-picker summary::-webkit-details-marker { display: none; }
+.recipe-picker[open] summary { border-color: #ed142c; }
+.recipe-picker-options {
+  display: grid;
+  gap: 6px;
+  margin-top: 5px;
+  padding: 6px;
+  border: 1px solid var(--recipe-picker-border);
+  border-radius: 9px;
+  background: var(--recipe-picker-surface);
+  box-shadow: 0 5px 16px #0002;
+}
+.recipe-picker-options input { width: 100%; min-width: 0; min-height: 44px; }
+.recipe-picker-results { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.recipe-picker-results button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.recipe-picker-results button:is(:hover, :focus-visible, .is-selected) { background: #ed142c14; }
+.recipe-picker-results small { color: var(--recipe-picker-muted); }
 .recipe-add { justify-self: start; min-height: 44px; }
 .recipe-ingredients button svg { width: 16px; height: 16px; }
 
 @media (max-width: 420px) {
   .recipe-ingredient { grid-template-columns: minmax(0, 1fr) 44px; }
-  .recipe-ingredient label:first-child { grid-column: 1 / -1; }
+  .recipe-picker-field { grid-column: 1 / -1; }
 }
 
 .menu-admin footer {

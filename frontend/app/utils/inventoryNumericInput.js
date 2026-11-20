@@ -7,9 +7,13 @@ export const vInventoryNumber = {
     listeners.set(input, controller)
     let previous = input.value
 
-    const valid = value => input.inputMode === 'numeric'
-      ? /^\d*$/.test(value)
-      : /^\d*(?:\.\d*)?$/.test(value)
+    const valid = value => {
+      const integerLimit = Number(input.dataset.maxIntegerDigits) || Infinity
+      if (value.split('.')[0].length > integerLimit) return false
+      return input.inputMode === 'numeric'
+        ? /^\d*$/.test(value)
+        : /^\d*(?:\.\d*)?$/.test(value)
+    }
 
     function canInsert(text) {
       return valid(input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd))

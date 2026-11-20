@@ -20,7 +20,7 @@ export async function listInventoryLocations(s,connection){const c=connection??a
  from ubicaciones_inventario z
  left join lateral (select usuario_id,actor_tipo from auditoria_eventos where empresa_id=z.empresa_id and sucursal_id=z.sucursal_id and entidad='ubicaciones_inventario' and registro_id=z.id and accion='INSERT' order by ocurrido_en,id limit 1) a on true
  left join usuarios u on u.empresa_id=z.empresa_id and u.id=a.usuario_id
- where z.empresa_id=$1 and z.sucursal_id=$2 and z.es_hoja and z.tipo<>'transito' order by z.nombre`,scope(s))).rows;for(const l of locations){const rows=await stocks(c,s,l.id);l.snapshot=fingerprint(rows);l.products=rows.filter(r=>Number(r.cantidad)>0||Number(r.cantidad_reservada)>0)}return {locations,conservationEnforced:conservationEnforced()}}finally{if(!connection)c.release()}}
+ where z.empresa_id=$1 and z.sucursal_id=$2 and z.es_hoja and z.tipo<>'transito' order by z.nombre`,scope(s))).rows;for(const l of locations){const rows=await stocks(c,s,l.id);l.snapshot=fingerprint(rows);l.configuration_locked=rows.length>0;l.products=rows.filter(r=>Number(r.cantidad)>0||Number(r.cantidad_reservada)>0)}return {locations,conservationEnforced:conservationEnforced()}}finally{if(!connection)c.release()}}
 export async function manageInventoryLocation(s,body,connection){
  if(!body||!uuid(body.operation)||!['create','update','deactivate'].includes(body.action))fail(400,'Operación inválida.');
  const c=connection??await pool.connect();const insert=async(table,row)=>{const keys=Object.keys(row);return(await c.query(`insert into ${table}(${keys.join(',')}) values(${keys.map((_,i)=>'$'+(i+1)).join(',')}) returning *`,Object.values(row))).rows[0]};
@@ -51,11 +51,15 @@ export async function manageInventoryLocation(s,body,connection){
  if(!uuid(body.source)||typeof body.expectedUpdate!=='string')fail(400,'Actualiza y selecciona la ubicación.');
  const old=(await c.query("select * from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and id=$3 and es_hoja and tipo<>'transito' for update",[...scope(s),body.source])).rows[0];
  if(!old)fail(404,'Ubicación no disponible.');
+ const configurationLocked=(await stocks(c,s,old.id,true)).length>0;
+ const configurationChanged=old.clase_almacenaje!==kind||old.modalidad_stock!==modality||old.tipo_conservacion!==conservationType||old.unidad_pesaje_preferida!==weightUnit||old.unidad_porcionado_preferida!==portionUnit||old.comentarios!==comments||old.direccion_fisica!==address;
+ if(configurationLocked&&configurationChanged)fail(409,'Esta ubicación ya tiene historial de inventario. Solo puedes cambiar su nombre.');
+
  const unchanged=old.nombre===name&&old.clase_almacenaje===kind&&old.modalidad_stock===modality&&old.tipo_conservacion===conservationType&&old.unidad_pesaje_preferida===weightUnit&&old.unidad_porcionado_preferida===portionUnit&&old.comentarios===comments&&old.direccion_fisica===address;
- if(unchanged&&new RegExp('^'+prefix+' \\d{2,}$').test(old.codigo)){result={id:old.id,repeated:true}}
+ if(unchanged&&(configurationLocked||new RegExp('^'+prefix+' \\d{2,}$').test(old.codigo))){result={id:old.id,repeated:true}}
  else{
  if(old.actualizado_en.toISOString()!==body.expectedUpdate)fail(409,'La configuración cambió. Actualiza el listado y revisa nuevamente.');
- const code=new RegExp('^'+prefix+' \\d{2,}$').test(old.codigo)?old.codigo:await codeFor();
+ const code=configurationLocked||new RegExp('^'+prefix+' \\d{2,}$').test(old.codigo)?old.codigo:await codeFor();
  await c.query('update ubicaciones_inventario set codigo=$1,nombre=$2,tipo=$3,direccion_fisica=$4,clase_almacenaje=$5,modalidad_stock=$6,comentarios=$7,unidad_pesaje_preferida=$8,unidad_porcionado_preferida=$9,tipo_conservacion=$10 where id=$11',[code,name,type,address,kind,modality,comments,weightUnit,portionUnit,conservationType,old.id]);result={id:old.id,codigo:code};
  }
  }

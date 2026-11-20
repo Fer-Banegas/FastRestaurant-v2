@@ -1,4 +1,6 @@
 <script setup>
+import {inventoryDraftScope,inventoryDraftNotice,inventoryDraftCountdown,INVENTORY_DRAFT_CHANGED} from '~/utils/inventoryDraftStore.js'
+import {inventoryHistoryLongDate,inventoryHistoryMatcher} from '~/utils/inventoryHistorySearch'
 import HistorialActividadInventario from '~/components/inventario/HistorialActividadInventario.vue'
 import SalidaMateriaPrima from '~/components/inventario/SalidaMateriaPrima.vue'
 import AvisoStockMinimo from '~/components/inventario/AvisoStockMinimo.vue'
@@ -11,6 +13,35 @@ import {inventoryLocationPresentation} from '~/utils/inventoryLocationPresentati
 definePageMeta({middleware:['auth','inventory-read'],scrollToTop:(to,from)=>!(from.path==='/inventario/insumos'&&from.query.editar)})
 useHead({title:'Inventario | FastRestaurant',htmlAttrs:{lang:'es'}})
 const {session}=useAuth()
+const pendingReceiptDraft=ref(null),draftClock=ref(Date.now()),dismissedDraftNotices=ref({})
+const receiptDraftScope=computed(()=>inventoryDraftScope(session.value))
+let draftClockTimer
+function refreshPendingReceiptDraft(){
+ draftClock.value=Date.now()
+ try{pendingReceiptDraft.value=inventoryDraftNotice(window.localStorage,receiptDraftScope.value,draftClock.value)}catch{pendingReceiptDraft.value=null}
+}
+function locationHasPendingReceipt(locationId){
+ return canReceive.value&&pendingReceiptDraft.value?.expiresAt>draftClock.value&&pendingReceiptDraft.value.locations.includes(locationId)&&dismissedDraftNotices.value[locationId]!==pendingReceiptDraft.value.expiresAt
+}
+function dismissDraftNotice(locationId){
+ dismissedDraftNotices.value={...dismissedDraftNotices.value,[locationId]:pendingReceiptDraft.value?.expiresAt}
+}
+const pendingReceiptCountdown=computed(()=>pendingReceiptDraft.value?inventoryDraftCountdown(pendingReceiptDraft.value.expiresAt,draftClock.value):'')
+onMounted(()=>{
+ refreshPendingReceiptDraft()
+ draftClockTimer=setInterval(()=>{draftClock.value=Date.now()},1000)
+ window.addEventListener('storage',refreshPendingReceiptDraft)
+ window.addEventListener('focus',refreshPendingReceiptDraft)
+ window.addEventListener(INVENTORY_DRAFT_CHANGED,refreshPendingReceiptDraft)
+})
+watch(receiptDraftScope,()=>{if(import.meta.client)refreshPendingReceiptDraft()})
+onBeforeUnmount(()=>{
+ clearInterval(draftClockTimer)
+ window.removeEventListener('storage',refreshPendingReceiptDraft)
+ window.removeEventListener('focus',refreshPendingReceiptDraft)
+ window.removeEventListener(INVENTORY_DRAFT_CHANGED,refreshPendingReceiptDraft)
+})
+
 const {data,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario')
 const {data:expiry,pending:expiryPending,error:expiryError,refresh:refreshExpiry,initialRead:initialExpiry}=useInventoryRead('/api/inventario/insumos/vencimientos')
 const expiryDialog=ref(null), horizon=ref(14)
@@ -67,6 +98,7 @@ const canRegisterOutgoing=computed(()=>session.value?.permisos.includes('inventa
 const canReceive=computed(()=>session.value?.permisos.includes('inventario.recibir'))
 const entryForm=ref(null)
 const statusList=ref(null),locationManager=ref(null)
+const locationWorkspaceActive=ref(false)
 const canManageLocations=computed(()=>session.value?.permisos.includes('inventario.ubicaciones.gestionar'))
 const receiptDialog=ref(null)
 const receiptDetail=ref(null)
@@ -331,22 +363,19 @@ const receiptTotal = new Intl.NumberFormat('es-HN', { minimumFractionDigits: 2, 
 const receiptAmount = value => 'L ' + receiptTotal.format(value)
 const money=value=>new Intl.NumberFormat('es-HN',{style:'currency',currency:'HNL'}).format(value)
 const receiptDate=value=>new Intl.DateTimeFormat('es-HN',{dateStyle:'short',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(value))
-const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const recentReceipts = computed(() => {
  const timeZone = session.value?.sucursal.zonaHoraria || 'America/Tegucigalpa'
  const dateFilter = new Intl.DateTimeFormat('sv-SE', { timeZone })
- const terms = normalize(historySearch.value.trim()).split(/\s+/).filter(Boolean)
+ const matches = inventoryHistoryMatcher(historySearch.value)
  return (history.value?.receipts || []).filter(receipt => {
   const day = dateFilter.format(new Date(receipt.recibido_en))
   if ((historyFrom.value && day < historyFrom.value) || (historyTo.value && day > historyTo.value)) return false
-  if (!terms.length) return true
-
-  const searchable = normalize([
-   receiptDate(receipt.recibido_en), day, receipt.codigo, receipt.responsable,
+  return matches(
+   receiptDate(receipt.recibido_en), day, inventoryHistoryLongDate(day),
+   receipt.codigo, folioCorto(receipt.codigo), receipt.responsable,
    receipt.ubicaciones || 'Sin detalle', receiptAmount(receipt.total),
    receipt.total, receiptStatus(receipt.estado), receipt.documento_proveedor
-  ].join(' '))
-  return terms.every(term => searchable.includes(term))
+  )
  })
 })
 watch(historyPages,n=>{historyPage.value=Math.min(historyPage.value,n)})
@@ -386,11 +415,17 @@ const locationSections=computed(()=>storageModes.map(mode=>{
 }))
 const storageModeIndex=ref(minimumOrigin?.returning && minimumOrigin.minimumList && minimumOrigin.path===route.fullPath
  ? minimumOrigin.storageModeIndex ?? 0
- : 0)
+ : Math.max(0,storageModes.findIndex(mode=>mode.id===route.query.modalidad)))
 const storagePanel=ref(null)
 const storagePanelMinHeight=ref(0)
 const selectedStorage=computed(()=>locationSections.value[storageModeIndex.value])
 useTabPanelMotion(storageModeIndex,storagePanel)
+watch([storageModeIndex,historyOpen,locationWorkspaceActive],()=>{
+ if(historyOpen.value||locationWorkspaceActive.value)return
+ dismissedDraftNotices.value={}
+ if(import.meta.client)refreshPendingReceiptDraft()
+})
+
 
 async function selectStorageMode(index){
  if(index===storageModeIndex.value)return
@@ -435,7 +470,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
 </script>
 <template>
  <EstructuraSistema v-if="session" :show-search="false" view="inventario">
-  <main v-show="!historyOpen" class="inventory-main inventory-home" :aria-busy="pending">
+  <main v-show="!historyOpen && !locationWorkspaceActive" class="inventory-main inventory-home" :aria-busy="pending">
    <header class="inventory-page-heading"><div><div class="inventory-title-row"><h1>Inventario</h1><button class="inventory-refresh-button" :disabled="refreshing" :aria-busy="refreshing" :aria-label="refreshing?'Actualizando inventario':'Actualizar inventario'" @click="updateAll"><span class="inventory-secondary-button inventory-refresh-frame"><IconoAplicacion name="refresh" :class="{'is-refreshing':refreshing}" /></span></button></div><p>Resumen de existencias de {{ session.sucursal.nombre }}.</p></div></header>
    <p v-if="pending && !data" role="status" class="management-feedback">Consultando inventario…</p><div v-else-if="error" role="alert" class="inventory-validation-banner">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></div>
    <template v-if="data">
@@ -446,6 +481,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
      </button>
     </section>
     <AvisoStockMinimo :count="Number(data.summary.sin_minimo||0)" interactive count-link @filter="openMinimumList" /><section class="inventory-storage-panel"><header class="inventory-storage-heading inventory-locations-heading"><div class="inventory-storage-heading-copy"><h2 class="inventory-storage-title"><IconoAplicacion name="fridge" class="inventory-storage-fridge" /><span>Ubicaciones de Almacenamiento</span></h2><p>Insumos y disponibilidad por modalidad de almacenamiento.</p></div><div class="inventory-location-actions"><button type="button" class="inventory-secondary-button" aria-label="Últimos ingresos" title="Últimos ingresos" @click="showHistory"><IconoAplicacion name="list" /><span>Últimos ingresos</span></button><button v-if="canManageLocations" type="button" class="inventory-secondary-button inventory-manage-locations" aria-label="Gestionar ubicaciones" title="Gestionar ubicaciones" @click="locationManager.open()"><IconoAplicacion name="settings" /><span>Gestionar ubicaciones</span></button></div></header>
+     <div class="inventory-storage-navigation">
      <div class="configuration-tabs-scroll inventory-storage-tabs">
       <div class="configuration-tabs" role="tablist" aria-label="Modalidades de almacenamiento"
        :style="{ '--selected-tab': storageModeIndex, '--tab-count': storageModes.length }" @keydown="navigateStorageModes">
@@ -454,14 +490,18 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
         :tabindex="storageModeIndex===index ? 0 : -1" @click="selectStorageMode(index)">{{ mode.title }}</button>
       </div>
      </div>
+      <button v-if="canManageLocations" type="button" class="inventory-primary-button" @click="locationManager.openCreate(selectedStorage.id)">Agregar ubicación</button>
+     </div>
      <section id="storage-mode-panel" ref="storagePanel" class="inventory-location-section" role="tabpanel" tabindex="0"
       :aria-labelledby="'storage-tab-'+selectedStorage.id" :style="{minHeight:storagePanelMinHeight+'px'}">
-      <h3>{{ selectedStorage.title }}</h3>
+      <div class="inventory-storage-mode-heading">
+       <h3>{{ selectedStorage.title }}</h3>
+      </div>
       <div v-if="selectedStorage.total" class="inventory-location-grid">
-      <article v-for="location in selectedStorage.visible" :key="location.id" class="inventory-location-card"><header><span :class="['inventory-location-icon',location.tone]"><IconoAplicacion :name="location.icon" /></span><div class="inventory-location-heading-copy"><div class="location-name-state"><h3>{{ location.name }}</h3><span class="inventory-active-tag" :class="{'location-inactive':location.activa===false}">{{ location.activa===false?'Inactivo':'Activo' }}</span></div><p>{{ location.total }} insumos en esta ubicación</p><p class="inventory-location-mode"><strong>Modalidad:</strong> {{ {bruto:'En bruto',porcionado:'Porcionado',mixto:'Híbrida'}[location.modalidad_stock] || 'Sin modalidad definida' }}</p></div><div class="location-card-controls"><button v-if="canManageLocations" type="button" class="inventory-secondary-button location-config-button" :aria-label="`Configurar ${location.name}`" title="Configurar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="settings" /></button></div></header><div class="location-stock-heading"><h4>Insumos con stock normal</h4><AvisoStockMinimo :count="Number(location.sin_minimo||0)" compact /></div><div class="inventory-capacity-row"><div class="inventory-capacity-bar" role="progressbar" :aria-label="`Productos con stock normal en ${location.name}`" :aria-valuenow="location.percent" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`${location.normal} de ${location.total} productos con stock normal`"><span :class="location.tone" :style="{width:location.percent+'%'}" /></div><strong>{{ location.percent }}%</strong></div><p class="inventory-capacity-description">{{ location.normal }} de {{ location.total }} insumos con stock normal. La barra depende del stock mínimo, no de la capacidad física.</p><div class="inventory-location-totals"><button @click="statusList.open('normal',location.id)"><span>Stock normal</span><strong>{{ location.normal }}</strong></button><button @click="statusList.open('bajo',location.id)"><span>Stock bajo</span><strong class="inventory-amber-text">{{ location.bajo }}</strong></button><button @click="statusList.open('sin_stock',location.id)"><span>Sin stock</span><strong class="inventory-red-text">{{ location.sin_stock }}</strong></button></div><footer class="inventory-zone-actions" :class="{'has-receive':canReceive,'has-transfer':location.modalidad_stock==='bruto'&&canRegisterOutgoing}">
-       <NuxtLink class="inventory-secondary-button inventory-location-details" :to="`/inventario/ubicaciones/${location.id}`" :aria-label="`Ver detalles de ${location.name}`"><IconoAplicacion name="eye" aria-hidden="true" /><span>Ver detalles</span></NuxtLink>
-       <NuxtLink v-if="canReceive" class="inventory-primary-button" :aria-label="`Ingresar inventario en ${location.name}`" :to="{path:'/inventario/cargar-zona',query:{ubicacion:location.id}}"><IconoAplicacion name="plus" aria-hidden="true" /><span>Ingresar inventario</span></NuxtLink>
-       <NuxtLink class="inventory-secondary-button location-discount-button" :to="{path:'/inventario/descontar',query:{ubicacion:location.id}}" :aria-label="`Descontar inventario de ${location.name}`"><IconoAplicacion name="minus" aria-hidden="true" /><span>Descontar inventario</span></NuxtLink>
+      <article v-for="location in selectedStorage.visible" :key="location.id" class="inventory-location-card"><header><span :class="['inventory-location-icon',location.tone]"><IconoAplicacion :name="location.icon" /></span><div class="inventory-location-heading-copy"><div class="location-name-state"><h3>{{ location.name }}</h3><span class="inventory-active-tag" :class="{'location-inactive':location.activa===false}">{{ location.activa===false?'Inactivo':'Activo' }}</span></div><p>{{ location.total }} insumos en esta ubicación</p><p class="inventory-location-mode"><strong>Modalidad:</strong> {{ {bruto:'En bruto',porcionado:'Porcionado',mixto:'Híbrida'}[location.modalidad_stock] || 'Sin modalidad definida' }}</p></div><div class="location-card-controls"><button v-if="canManageLocations" type="button" class="inventory-secondary-button location-config-button" :aria-label="`Configurar ${location.name}`" title="Configurar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="settings" /></button></div><div v-if="locationHasPendingReceipt(location.id)" class="inventory-pending-receipt" role="note" aria-label="Carga de inventario pendiente"><button type="button" class="inventory-pending-close" aria-label="Cerrar aviso de carga pendiente" @click.stop="dismissDraftNotice(location.id)">×</button><p class="inventory-pending-message"><strong>Tienes una carga de inventario pendiente de completar.</strong> <span>El borrador se elimina en <time>{{ pendingReceiptCountdown }}</time></span></p></div></header><div class="location-stock-heading"><h4>Insumos con stock normal</h4><AvisoStockMinimo :count="Number(location.sin_minimo||0)" compact /></div><div class="inventory-capacity-row"><div class="inventory-capacity-bar" role="progressbar" :aria-label="`Productos con stock normal en ${location.name}`" :aria-valuenow="location.percent" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`${location.normal} de ${location.total} productos con stock normal`"><span :class="location.tone" :style="{width:location.percent+'%'}" /></div><strong>{{ location.percent }}%</strong></div><p class="inventory-capacity-description">{{ location.normal }} de {{ location.total }} insumos con stock normal. La barra depende del stock mínimo, no de la capacidad física.</p><div class="inventory-location-totals"><button @click="statusList.open('normal',location.id)"><span>Stock normal</span><strong>{{ location.normal }}</strong></button><button @click="statusList.open('bajo',location.id)"><span>Stock bajo</span><strong class="inventory-amber-text">{{ location.bajo }}</strong></button><button @click="statusList.open('sin_stock',location.id)"><span>Sin stock</span><strong class="inventory-red-text">{{ location.sin_stock }}</strong></button></div><footer class="inventory-zone-actions" :class="{'has-receive':canReceive,'has-transfer':location.modalidad_stock==='bruto'&&canRegisterOutgoing}">
+       <NuxtLink class="inventory-secondary-button inventory-location-details" :to="{path:`/inventario/ubicaciones/${location.id}`,query:{modalidad:selectedStorage.id}}" :aria-label="`Ver detalles de ${location.name}`"><IconoAplicacion name="eye" aria-hidden="true" /><span>Ver detalles</span></NuxtLink>
+       <NuxtLink v-if="canReceive" class="inventory-primary-button" :aria-label="`Ingresar inventario en ${location.name}`" :to="{path:'/inventario/cargar-zona',query:{ubicacion:location.id,desde:'resumen',modalidad:selectedStorage.id}}"><IconoAplicacion name="plus" aria-hidden="true" /><span>Ingresar inventario</span></NuxtLink>
+       <NuxtLink class="inventory-secondary-button location-discount-button" :to="{path:'/inventario/descontar',query:{ubicacion:location.id,desde:'resumen',modalidad:selectedStorage.id}}" :aria-label="`Descontar inventario de ${location.name}`"><IconoAplicacion name="minus" aria-hidden="true" /><span>Descontar inventario</span></NuxtLink>
        <button v-if="location.modalidad_stock==='bruto'&&canRegisterOutgoing" type="button" class="inventory-blue-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" aria-hidden="true" /><span>Transferir inventario</span></button>
       </footer></article>
       </div>
@@ -470,20 +510,19 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
        :pages="selectedStorage.pages" :label="'Paginación de '+selectedStorage.title.toLowerCase()" />
      </section>
 
-     <button v-if="!allLocations.length && canManageLocations" class="inventory-primary-button" @click="locationManager.open()">Agregar primera ubicación</button>
      <p class="inventory-preview-note">Disponible: saldo menos reservado, excluyendo lotes bloqueados o vencidos. No se suman cantidades de unidades diferentes.</p>
     </section>
    </template>
 
   </main>
-  <main v-show="historyOpen" class="inventory-main inventory-history-main"><section ref="historyDialog" class="inventory-status-dialog inventory-history-browser" aria-labelledby="inventory-history-title">
+  <main v-show="historyOpen && !locationWorkspaceActive" class="inventory-main inventory-history-main"><section ref="historyDialog" class="inventory-status-dialog inventory-history-browser" aria-labelledby="inventory-history-title">
    <section class="inventory-storage-panel inventory-history-panel">
     <header class="inventory-storage-heading inventory-history-heading">
      <div>
       <h2 id="inventory-history-title" ref="historyHeading" tabindex="-1">Historial de inventario</h2>
       <p>Ingresos, transferencias y bajas de esta sucursal · 10 por página.</p>
      </div>
-     <button type="button" class="inventory-blue-button history-back-button" @click="closeHistory">Regresar</button>
+     <BotonRegresarInventario class="history-back-button" @click="closeHistory" />
     </header>
     <div class="inventory-activity-tabs tab-motion" role="tablist" aria-label="Categorías del historial" :style="{ '--active-tab-index': activeActivityIndex }"><button v-for="(item,index) in activityTabs" :id="'inventory-tab-'+item.id" :key="item.id" type="button" role="tab" :aria-selected="activityTab===item.id" :aria-controls="'inventory-panel-'+item.id" :tabindex="activityTab===item.id?0:-1" @click="activityTab=item.id" @keydown="moveActivityTab($event,index)">{{ item.label }}</button></div>
     <div ref="activityPanel" :id="'inventory-panel-'+activityTab" role="tabpanel" :aria-labelledby="'inventory-tab-'+activityTab">
@@ -491,7 +530,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     <div class="history-toolbar">
      <div class="history-date-filters"><CalendarioVencimiento v-model="historyFrom" label="Desde" :max="historyTo" permite-fechas-pasadas hasta-hoy :zona-horaria="session?.sucursal.zonaHoraria" ocultar-texto-vacio />
       <CalendarioVencimiento v-model="historyTo" label="Hasta" :min="historyFrom" permite-fechas-pasadas hasta-hoy :zona-horaria="session?.sucursal.zonaHoraria" ocultar-texto-vacio /><button class="inventory-secondary-button" @click="clearHistoryFilters">Limpiar filtros</button></div>
-     <div class="history-export-actions history-export-mobile"><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('pdf')">Exportar PDF</button><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('print')">Imprimir</button><details><summary class="inventory-primary-button">Compartir</summary><div class="history-share-options"><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('share')">Compartir PDF…</button><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('whatsapp')">WhatsApp · enviar listado</button></div></details></div>
+     <AccionesHistorialInventario class="history-export-mobile" :disabled="historyExportBusy||!recentReceipts.length" @exportar="exportHistory" />
     </div>
     <p v-if="historyExportError" role="status">{{ historyExportError }}</p>
     <p v-if="historyPending && !history" role="status">Consultando historial…</p><p v-else-if="historyError" role="alert">{{ historyError }} <button class="inventory-secondary-button" @click="refreshHistory">Reintentar</button></p>
@@ -499,11 +538,8 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
       aria-label="Listado de recepciones" tabindex="0" :style="{minHeight:historyTableHeight ? historyTableHeight+'px' : undefined}">
      <h3 class="inventory-list-title">Últimas recepciones</h3>
      <div class="history-search-row">
-      <label class="inventory-history-search">
-       <span class="sr-only">Buscar en todas las columnas de recepciones</span>
-       <input v-model="historySearch" type="search" />
-      </label>
-      <div class="history-export-actions history-export-desktop"><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('pdf')">Exportar PDF</button><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('print')">Imprimir</button><details><summary class="inventory-primary-button">Compartir</summary><div class="history-share-options"><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('share')">Compartir PDF…</button><button class="inventory-secondary-button" :disabled="historyExportBusy||!recentReceipts.length" @click="exportHistory('whatsapp')">WhatsApp · enviar listado</button></div></details></div>
+      <BuscadorHistorialInventario v-model="historySearch" />
+      <AccionesHistorialInventario class="history-export-desktop" :disabled="historyExportBusy||!recentReceipts.length" @exportar="exportHistory" />
      </div>
      <table class="inventory-list-table">
       <thead><tr>
@@ -542,7 +578,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     </div>
    </section>
   </section></main>
-  <GestionUbicacionesInventario v-if="canManageLocations" ref="locationManager" @changed="updateAll" @receive="openEntry" />
+  <GestionUbicacionesInventario v-if="canManageLocations" ref="locationManager" @workspace-active="locationWorkspaceActive=$event" @changed="updateAll" @receive="openEntry" />
  <dialog ref="expiryDialog" class="inventory-status-dialog inventory-status-report inventory-list-dialog" aria-labelledby="expiry-title">
   <header class="inventory-dialog-heading">
    <div><h2 id="expiry-title">Productos próximos a vencer</h2><p class="inventory-status-description">Lotes con existencias en la sucursal, ordenados por fecha de vencimiento.</p></div>
@@ -680,7 +716,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
    </template>
    <button v-if="attachment" type="button" class="inventory-secondary-button" @click="downloadStatus(attachment.original, attachment.name)">Descargar adjunto</button>
   </dialog>
-  <SalidaMateriaPrima ref="outgoingForm" @registered="updateAll" />
+  <SalidaMateriaPrima ref="outgoingForm" @workspace-active="locationWorkspaceActive=$event" @registered="updateAll" />
   <dialog ref="entryDialog" class="inventory-entry-modal" aria-label="Ingresar inventario" @cancel.prevent="closeEntry"><header class="inventory-modal-heading entry-close-only"><button type="button" class="inventory-secondary-button" :disabled="entryBusy" aria-label="Cerrar ingreso" @click="closeEntry"><IconoAplicacion name="close" />Cerrar</button></header><Suspense v-if="entryMounted" :key="entryKey" @resolve="showEntry"><IngresoInventarioTabla ref="entryForm" embedded :location-id="entryLocation" @registered="registered" @completed="entryDialog.close()" @draft="entrySaved=false" @busy="entryBusy=$event" /></Suspense></dialog>
   <dialog ref="lowDialog" class="inventory-small-dialog" aria-labelledby="low-title"><header class="inventory-dialog-heading"><h2 id="low-title">Dar de baja inventario</h2><button class="dialog-close" aria-label="Cerrar baja" @click="lowDialog.close()"><IconoAplicacion name="close" /></button></header><p>Selecciona la ubicación para preparar la solicitud de baja.</p><label class="flow-field">Ubicación<select v-model="lowLocation"><option value="">Selecciona…</option><option v-for="l in allLocations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label><p class="inventory-preview-note">La baja se aplica cuando la aprueba un supervisor distinto del solicitante.</p><NuxtLink v-if="lowLocation" class="inventory-primary-button" :to="{path:'/inventario/descontar',query:{ubicacion:lowLocation}}">Preparar solicitud</NuxtLink></dialog>
   <dialog ref="locationsDialog" class="inventory-small-dialog" aria-labelledby="locations-title"><header class="inventory-dialog-heading"><div><h2 id="locations-title">Ubicaciones de almacenamiento</h2><p>Ubicaciones activas de tu sucursal.</p></div><button class="dialog-close" aria-label="Cerrar ubicaciones" @click="locationsDialog.close()"><IconoAplicacion name="close" /></button></header><div class="inventory-location-list"><div v-for="l in allLocations" :key="l.id"><IconoAplicacion :name="l.icon" /><strong>{{ l.name }}</strong><span class="inventory-active-tag">Activo</span></div></div><p class="inventory-preview-note">Consulta de solo lectura. La edición de ubicaciones y la capacidad física siguen pendientes.</p><button class="inventory-secondary-button" @click="locationsDialog.close()">Cerrar</button></dialog>

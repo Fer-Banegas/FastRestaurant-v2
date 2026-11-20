@@ -1,4 +1,6 @@
 <script setup>
+import {inventoryDraftScope,readInventoryDraft,writeInventoryDraft,removeInventoryDraft,INVENTORY_DRAFT_TTL} from '~/utils/inventoryDraftStore.js'
+import {inventoryReceiptReturn} from '~/utils/inventoryReceiptReturn.js'
 import {parseInventoryDecimal, displayInventoryDecimal} from '~/utils/inventoryDecimal'
 import {operationUuid} from '~/utils/operationUuid'
 
@@ -8,6 +10,7 @@ useHead({title:'Descontar inventario | FastRestaurant'})
 const route = useRoute()
 const {session} = useAuth()
 const locationId = String(route.query.ubicacion ?? '')
+const inventoryReturn=computed(()=>inventoryReceiptReturn(route.query))
 const {data, pending, error, refresh, initialRead} = useInventoryRead(
  () => '/api/inventario/bajas/catalogo?ubicacion=' + encodeURIComponent(locationId)
 )
@@ -25,6 +28,51 @@ const message = ref('')
 const actionError = ref('')
 const selectedVersions = new Map()
 let requestPayload
+// Separate scope from receipts and from other locations; returning never renews expiry.
+const lossDraftScope=computed(()=>session.value?inventoryDraftScope(session.value)+':loss:'+locationId:'')
+let lossDraftReady=false,lossDraftUpdatedAt=0,lossDraftTimer
+function lossDraftStorage(){try{return window.localStorage}catch{return null}}
+function clearLossDraft(){removeInventoryDraft(lossDraftStorage(),lossDraftScope.value);clearTimeout(lossDraftTimer)}
+function expireLossDraft(){
+ if(submitting.value){lossDraftTimer=setTimeout(expireLossDraft,1000);return}
+ lossDraftReady=false
+ for(const key of Object.keys(quantities))delete quantities[key]
+ selectedVersions.clear();reason.value='';requestPayload=null;action.value=null
+ reviewDialog.value?.close();clearLossDraft()
+ message.value='El borrador de descuento venció tras dos horas sin editar.'
+ nextTick(()=>{lossDraftReady=true})
+}
+function persistLossDraft(){
+ if(!lossDraftReady||!lossDraftScope.value)return
+ if(!Object.keys(quantities).length&&!reason.value.trim()){clearLossDraft();return}
+ const ok=writeInventoryDraft(lossDraftStorage(),lossDraftScope.value,{
+  header:{reason:reason.value,location:locationId},
+  rows:Object.keys(quantities).length?Object.entries(quantities).map(([id,quantity])=>({id,quantity:String(quantity),version:selectedVersions.get(id)})):[{pending:true}],
+  requestPayload
+ },lossDraftUpdatedAt||Date.now())
+ if(!ok){message.value='No se pudo guardar el borrador de descuento en este navegador.';return}
+ clearTimeout(lossDraftTimer)
+ lossDraftTimer=setTimeout(expireLossDraft,Math.max(0,lossDraftUpdatedAt+INVENTORY_DRAFT_TTL-Date.now()))
+}
+watch([quantities,reason],()=>{if(lossDraftReady){lossDraftUpdatedAt=Date.now();persistLossDraft()}},{deep:true,flush:'post'})
+onMounted(()=>{
+ const draft=readInventoryDraft(lossDraftStorage(),lossDraftScope.value)
+ if(draft&&draft.data.header.location===locationId){
+  reason.value=typeof draft.data.header.reason==='string'?draft.data.header.reason:''
+  for(const row of draft.data.rows){
+   if(typeof row.id!=='string'||typeof row.quantity!=='string'||typeof row.version!=='string')continue
+   quantities[row.id]=row.quantity;selectedVersions.set(row.id,row.version)
+  }
+  requestPayload=draft.data.requestPayload||null
+  lossDraftUpdatedAt=draft.updatedAt
+  lossDraftTimer=setTimeout(expireLossDraft,Math.max(0,draft.expiresAt-Date.now()))
+  message.value='Se recuperó tu descuento pendiente. Revisa los saldos antes de solicitarlo.'
+ }
+ nextTick(()=>{lossDraftReady=true})
+ window.addEventListener('pagehide',persistLossDraft)
+})
+onBeforeUnmount(()=>{persistLossDraft();clearTimeout(lossDraftTimer);window.removeEventListener('pagehide',persistLossDraft)})
+
 
 function decimal(value) {
  return parseInventoryDecimal(String(value ?? '').trim().replace(',', '.'))
@@ -112,11 +160,13 @@ async function confirm() {
    }))}
    const signature=JSON.stringify(body)
    if (requestPayload?.signature!==signature) requestPayload={signature,operation:operationUuid()}
+   persistLossDraft()
    await $fetch('/api/inventario/bajas',{...options,body:{...body,operation:requestPayload.operation}})
    for (const id of Object.keys(quantities)) delete quantities[id]
    selectedVersions.clear()
    reason.value=''
    requestPayload=null
+   clearLossDraft()
    message.value='Solicitud registrada. Queda pendiente de aprobación.'
   } else {
    await $fetch('/api/inventario/bajas/'+current.request.id+'/revision',{
@@ -145,7 +195,7 @@ await initialRead
   <main class="inventory-main loss-main">
    <header class="inventory-page-heading loss-heading">
     <div><h1>Descontar inventario</h1><p v-if="data">{{ data.location.nombre }}</p></div>
-    <NuxtLink class="inventory-secondary-button" to="/inventario">Volver al inventario</NuxtLink>
+    <BotonRegresarInventario  :to="inventoryReturn" />
    </header>
    <p v-if="error" class="inventory-validation-banner" role="alert">{{ error }} <button type="button" class="inventory-secondary-button" @click="refresh()">Reintentar</button></p>
    <template v-if="data">
@@ -217,7 +267,7 @@ await initialRead
      <p v-else-if="action.kind==='approve'">Al confirmar, se descontarán estas cantidades de los lotes indicados.</p>
      <p v-if="actionError" class="inventory-validation-banner" role="alert">{{ actionError }}</p>
      <div class="loss-actions">
-      <button type="button" class="inventory-secondary-button" :disabled="submitting" @click="reviewDialog.close()">Volver</button>
+      <BotonRegresarInventario  :disabled="submitting" @click="reviewDialog.close()">Volver</BotonRegresarInventario>
       <button class="inventory-primary-button" :disabled="submitting || (action.kind==='reject' && !rejection.trim())" type="submit">
        {{ submitting ? 'Guardando…' : {request:'Enviar a aprobación',approve:'Aprobar y descontar',reject:'Confirmar rechazo'}[action.kind] }}
       </button>

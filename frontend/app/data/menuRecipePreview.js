@@ -21,16 +21,16 @@ export const previewRecipes = {
   'extra-papas-fritas': ['papas'],
 }
 
-export function summarizePreviewRecipe(ingredients) {
+export function summarizePreviewRecipe(ingredients, suppliesById = previewSuppliesById) {
   if (!ingredients?.length) return { cost: null, capacity: null }
   let cost = 0
   let capacity = Infinity
   for (const { supplyId, portions } of ingredients) {
-    const supply = previewSuppliesById.get(supplyId)
+    const supply = suppliesById.get(supplyId)
     if (!supply || !Number.isSafeInteger(portions) || portions < 1) {
       return { cost: null, capacity: null }
     }
-    cost += supply.cost * portions
+    cost = cost === null || supply.cost === null ? null : cost + supply.cost * portions
     capacity = Math.min(capacity, Math.floor(supply.stock / portions))
   }
   return { cost, capacity }

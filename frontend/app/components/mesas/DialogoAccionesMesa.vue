@@ -1,7 +1,7 @@
 <script setup>
 import {tablesPreview,tableStatusLabels} from '~/data/tablesPreview'
 import {branchLocalMinute} from '~/data/orderFlowPreview'
-import {previewProducts,formatPreviewMoney as money} from '~/data/menuPreview'
+import {formatPreviewMoney as money} from '~/data/menuPreview'
 const emit=defineEmits(['prepare'])
 const {session}=useAuth()
 const cart=useOrderPreview()
@@ -22,7 +22,7 @@ const otherTables=computed(()=>tablesPreview.filter(t=>t.id!==selected.value?.id
 const localLines=computed(()=>cart.channel.value==='local'&&cart.details.value.local.tableId===selected.value?.id?cart.lines.value:[])
 const localCount=computed(()=>localLines.value.reduce((sum,line)=>sum+line.quantity,0))
 const localTotal=computed(()=>localLines.value.reduce((sum,line)=>sum+line.unitPrice*line.quantity,0))
-const productFor=id=>previewProducts.find(p=>p.id===id)
+const {productFor}=cart
 const title=computed(()=>({menu:selected.value?.name,reserve:'Reservar mesa',current:'Pedido actual',edit:'Editar mesa',merge:'Unir mesas',release:'Liberar mesa'}[view.value]))
 const subtitle=computed(()=>({menu:'',reserve:'Completa la información para reservar la mesa.',current:selected.value?.name,edit:'Modifica la información y el estado de la mesa.',merge:'Selecciona la mesa actual y una o más mesas que deseas unir.',release:'Revisa los requisitos para marcar la mesa como disponible.'}[view.value]))
 function open(table){

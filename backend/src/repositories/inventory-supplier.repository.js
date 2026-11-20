@@ -23,8 +23,19 @@ export async function saveSupplier(session,input,connection){
    const [retry]=await rows(`SELECT ${fields} FROM proveedores WHERE empresa_id=$1 AND id=$2`,[session.empresa_id,input.operation]);
    if(retry){if(Object.keys(input).filter(key=>!['operation','id','version'].includes(key)).some(key=>(retry[key]??'')!==input[key]))throw new ReceiptError(409,'La solicitud ya se utilizó con otros datos.');if(!connection)await client.query('COMMIT');return retry}
   }
-  const duplicate=await rows(`SELECT id FROM proveedores WHERE empresa_id=$1 AND id<>$2 AND (lower(trim(nombre))=lower($3) OR ($4<>'' AND lower(trim(identificacion_fiscal))=lower($4)))`,[session.empresa_id,input.id||input.operation,input.name,input.taxId]);
-  if(duplicate.length)throw new ReceiptError(409,'Ya existe un proveedor con ese nombre o identificación fiscal.');
+  const [duplicate]=await rows(`SELECT
+   bool_or(lower(trim(nombre))=lower($3)) AS name,
+   bool_or($4<>'' AND lower(trim(identificacion_fiscal))=lower($4)) AS "taxId",
+   bool_or($5<>'' AND trim(telefono)=$5) AS phone,
+   bool_or($6<>'' AND lower(trim(correo))=lower($6)) AS email
+   FROM proveedores WHERE empresa_id=$1 AND id<>$2`,
+   [session.empresa_id,input.id||input.operation,input.name,input.taxId,input.phone,input.email]);
+  const duplicateFields=Object.keys(duplicate).filter(field=>duplicate[field]);
+  if(duplicateFields.length){
+   const error=new ReceiptError(409,'Hay datos vinculados a otro proveedor. Revisa los campos señalados.');
+   error.fields=duplicateFields;
+   throw error;
+  }
   await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.clave_operacion',$3,true),set_config('app.sesion_id',$4,true)",[session.usuario_id,input.id?'Edición de proveedor':'Alta de proveedor',input.operation,session.id||'']);
   const values=[input.name,input.taxId||null,input.business||null,input.phone||null,input.email||null,input.contact||null,input.position||null,input.address||null,input.city||null,input.region||null,input.active];
   const [result]=input.id?await rows(`UPDATE proveedores SET nombre=$1,identificacion_fiscal=$2,giro=$3,telefono=$4,correo=$5,contacto=$6,cargo=$7,direccion=$8,ciudad=$9,departamento=$10,activo=$11 WHERE empresa_id=$12 AND id=$13 RETURNING ${fields}`,[...values,session.empresa_id,input.id]):await rows(`INSERT INTO proveedores(nombre,identificacion_fiscal,giro,telefono,correo,contacto,cargo,direccion,ciudad,departamento,activo,empresa_id,id) VALUES(${Array.from({length:13},(_,i)=>'$'+(i+1)).join(',')}) RETURNING ${fields}`,[...values,session.empresa_id,input.operation]);

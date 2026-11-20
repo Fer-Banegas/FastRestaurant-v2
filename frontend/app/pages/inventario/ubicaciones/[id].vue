@@ -1,4 +1,5 @@
 <script setup>
+import {inventoryReceiptReturn} from '~/utils/inventoryReceiptReturn.js'
 import SalidaMateriaPrima from '~/components/inventario/SalidaMateriaPrima.vue'
 import ListadoEstadoInventario from '~/components/inventario/ListadoEstadoInventario.vue'
 import {inventoryLocationPresentation} from '~/utils/inventoryLocationPresentation'
@@ -10,6 +11,7 @@ const route=useRoute()
 const supplyReturn=useState('supply-edit-return',()=>null)
 const {session}=useAuth()
 const locationManager=ref(null)
+const locationWorkspaceActive=ref(false)
 const canManageLocation=computed(()=>session.value?.permisos.includes('inventario.ubicaciones.gestionar'))
 const {data,pending,error,refresh,initialRead}=useInventoryRead(()=>`/api/inventario/ubicaciones/${encodeURIComponent(route.params.id)}`)
 const statusList=ref(null)
@@ -35,9 +37,10 @@ const metrics=computed(()=>[
  {name:'Sin stock',value:location.value?.sin_stock,icon:'stock-empty',tone:'red',state:'sin_stock'}
 ])
 const location=computed(()=>data.value?inventoryLocationPresentation(data.value.location):null)
+const inventoryReturn=computed(()=>inventoryReceiptReturn({modalidad:route.query.modalidad},location.value?.modalidad_stock))
 useHead({title:()=>`${location.value?.name||'Detalle de ubicación'} | Inventario`})
-const search=ref(''),availability=ref('')
-const sortKey=ref('nombreVisible'),sortDirection=ref('asc')
+const search=ref(typeof route.query.insumo==='string'?route.query.insumo:''),availability=ref(route.query.estado==='bajo'?'bajo':'')
+const sortKey=ref(null),sortDirection=ref('asc')
 const restore=supplyReturn.value?.returning&&supplyReturn.value.path===route.fullPath?supplyReturn.value:null
 if(restore?.snapshot)data.value=restore.snapshot
 if(restore){search.value=restore.search;availability.value=restore.availability;sortKey.value=restore.sortKey;sortDirection.value=restore.sortDirection}
@@ -45,12 +48,33 @@ const productPage=ref(restore?.productPage??1)
 function rememberSupplyOrigin(){supplyReturn.value={path:route.fullPath,locationId:route.params.id,search:search.value,availability:availability.value,sortKey:sortKey.value,sortDirection:sortDirection.value,productPage:productPage.value,scrollY:window.scrollY,returning:false}}
 
 const columns=[['codigo','Código'],['nombreVisible','Nombre'],['unidadVisible','Peso / presentación'],['categoria','Categoría'],['fisico','Inventario actual'],['costo_unitario','Costo unitario'],['valor_inventario','Valor en inventario'],['minimo','Stock mínimo'],['ultima_edicion','Última edición'],['estado','Estado']].map(([key,label])=>({key,label}))
-const productColumnWidths=[8,13,9,8,10,15,11,8,9,9]
+const productColumnWidths=[8,12,11,9,10,13,11,8,9,9]
 const numericFields=new Set(['fisico','costo_unitario','valor_inventario','minimo'])
 const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'})
 function compareDecimal(a,b){const parts=v=>{const [whole,fraction='']=String(v).split('.');return BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,'0').slice(0,6))};const x=parts(a),y=parts(b);return x<y?-1:x>y?1:0}
-function toggleSort(key){sortDirection.value=sortKey.value===key&&sortDirection.value==='asc'?'desc':'asc';sortKey.value=key}
-const sorted=computed(()=>[...filtered.value].sort((a,b)=>{const key=sortKey.value,x=a[key],y=b[key];if(x==null||y==null)return x==null?(y==null?0:1):-1;const order=numericFields.has(key)?compareDecimal(x,y):collator.compare(key==='estado'?stateLabel[x]:x,key==='estado'?stateLabel[y]:y);return order*(sortDirection.value==='asc'?1:-1)||collator.compare(a.codigo,b.codigo)}))
+function toggleSort(key) {
+ if (sortKey.value !== key) {
+  sortKey.value = key
+  sortDirection.value = 'asc'
+ } else if (sortDirection.value === 'asc') {
+  sortDirection.value = 'desc'
+ } else {
+  sortKey.value = null
+  sortDirection.value = 'asc'
+ }
+}
+
+const sorted = computed(() => {
+ const key = sortKey.value ?? 'nombreVisible'
+ const direction = sortDirection.value === 'asc' ? 1 : -1
+ return [...filtered.value].sort((a, b) => {
+  const x = a[key], y = b[key]
+  if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1
+  const order = numericFields.has(key) ? compareDecimal(x, y)
+   : collator.compare(key === 'estado' ? stateLabel[x] : x, key === 'estado' ? stateLabel[y] : y)
+  return order * direction || collator.compare(a.codigo, b.codigo)
+ })
+})
 const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const products=computed(()=>(data.value?.products??[]).map(inventoryProductPresentation))
 onMounted(async()=>{
@@ -95,12 +119,33 @@ const filtered = computed(() => {
    terms.every(term => content.includes(term)))
   .map(({ product }) => product)
 })
-const productPageSize=15
+const productPageSize=10
 const productPages=computed(()=>Math.max(1,Math.ceil(sorted.value.length/productPageSize)))
 const productOffset=computed(()=>(productPage.value-1)*productPageSize)
 const visibleProducts=computed(()=>sorted.value.slice(productOffset.value,productOffset.value+productPageSize))
-watch([search,availability,sortKey,sortDirection,()=>route.params.id],()=>{productPage.value=1})
-watch(productPages,pages=>{productPage.value=Math.min(productPage.value,pages)})
+const desktopProductTable = ref(null)
+const compactProductTable = ref(null)
+
+const tableHeight = reactive({ desktop: 0, compact: 0 })
+
+async function changeProductPage(page) {
+ const scrollTop = window.scrollY
+ // Reserve the current height in the same render that replaces the rows.
+ tableHeight.desktop = Math.ceil(desktopProductTable.value?.getBoundingClientRect().height ?? 0)
+ tableHeight.compact = Math.ceil(compactProductTable.value?.getBoundingClientRect().height ?? 0)
+ productPage.value = page
+ await nextTick()
+ if (window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: 'instant' })
+}
+
+watch([search, availability, sortKey, sortDirection, () => route.params.id], () => {
+ tableHeight.desktop = 0
+ tableHeight.compact = 0
+ productPage.value = 1
+})
+watch(productPages, pages => {
+ if (productPage.value > pages) productPage.value = pages
+})
 
 const exportPending=ref(false)
 const exportError=ref('')
@@ -111,7 +156,7 @@ const stockAlerts=computed(()=>[
  {state:'sin_minimo',count:Number(location.value?.sin_minimo||0),label:'sin stock mínimo'},
  {state:'bajo',count:Number(location.value?.bajo||0),label:'con stock bajo'}
 ].filter(alert=>alert.count&&!dismissedAlerts.value.includes(alert.state)))
-function isStockAlert(state){return state==='sin_minimo'||state==='bajo'}
+const editMinimumRoute=id=>({path:'/inventario/insumos',query:{editar:id,campo:'minimo'}})
 const totals=computed(()=>{
  const cents=sorted.value.reduce((sum,p)=>{
   if(p.valor_inventario==null)return sum
@@ -189,16 +234,16 @@ async function exportLocation(action){
  }finally{exportPending.value=false}
 }
 watch(()=>route.params.id,()=>{clear();dismissedAlerts.value=[]})
-function clear(){search.value='';availability.value='';sortKey.value='nombreVisible';sortDirection.value='asc'}
+function clear(){search.value='';availability.value='';sortKey.value=null;sortDirection.value='asc'}
 await Promise.all([initialRead, initialExpiry])
 </script>
 <template>
- <EstructuraSistema v-if="session" v-model:search="search" view="inventario" search-label="Buscar insumos en esta ubicación" search-placeholder="Buscar en el listado…">
-  <main class="inventory-main inventory-zone-main" :class="{'zone-native-inventory':nativeInventory}" :aria-busy="pending"><header class="inventory-page-heading zone-heading">
+ <EstructuraSistema v-if="session" :show-search="!locationWorkspaceActive" v-model:search="search" view="inventario" search-label="Buscar insumos en esta ubicación" search-placeholder="Buscar en el listado…">
+  <main v-show="!locationWorkspaceActive" class="inventory-main inventory-zone-main" :class="{'zone-native-inventory':nativeInventory}" :aria-busy="pending"><header class="inventory-page-heading zone-heading">
    <div class="zone-title-row"><h1>{{ location?.name||'Detalle de ubicación' }}</h1>
     <button type="button" class="inventory-secondary-button zone-refresh" :disabled="pending" :aria-busy="pending" aria-label="Actualizar inventario de la ubicación" @click="updateLocation"><IconoAplicacion name="refresh" :class="{'is-refreshing':pending}" /></button>
    <button v-if="canManageLocation&&location" type="button" class="inventory-secondary-button zone-refresh" aria-label="Editar datos de la ubicación" title="Editar ubicación" @click="locationManager.open(location.id)"><IconoAplicacion name="settings" /></button></div>
-   <NuxtLink class="inventory-secondary-button zone-back" to="/inventario">Regresar</NuxtLink>
+   <BotonRegresarInventario class="zone-back" :to="inventoryReturn" />
   </header>
    <div v-if="pending&&!data" class="inventory-white-grid"><div role="status" class="inventory-table-loading"><span class="inventory-loading-spinner" aria-hidden="true" />Cargando tabla de productos…</div></div><div v-else-if="error" role="alert" class="inventory-validation-banner">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></div>
    <template v-if="location">
@@ -220,9 +265,9 @@ await Promise.all([initialRead, initialExpiry])
     </button>
    </section>
      <div class="inventory-heading-actions zone-product-actions zone-compact-actions">
-      <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
+      <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
       <button v-if="canTransfer" type="button" class="inventory-secondary-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
-      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
+      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
      </div>
     <section id="zone-products" ref="productPanel" class="inventory-storage-panel"><header class="inventory-storage-heading"><div><h2 class="zone-section-title">Productos en {{ location.name }}</h2><p>Cantidades por producto, valoración estimada y disponibilidad de esta ubicación.</p></div>
     </header>
@@ -238,22 +283,36 @@ await Promise.all([initialRead, initialExpiry])
       </select></label>
      </div>
      <div class="inventory-heading-actions zone-product-actions zone-desktop-actions">
-      <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
+      <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
       <button v-if="canTransfer" type="button" class="inventory-secondary-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
-      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
+      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
      </div>
     </div>
-     <div class="management-table inventory-zone-table inventory-white-grid receipt-grid zone-desktop-list inventory-list-panel inventory-detail-list" :aria-busy="pending"><h2 id="zone-desktop-list-title" class="inventory-list-title zone-desktop-list-title">Listado de productos</h2><table class="inventory-list-table" aria-label="Listado de productos"><colgroup><col v-for="(column,index) in columns" :key="column.key" :style="{width:productColumnWidths[index]+'%'}" /></colgroup><thead><tr><th v-for="column in columns" :key="column.key" scope="col" :aria-sort="sortKey===column.key?(sortDirection==='asc'?'ascending':'descending'):'none'"><button class="inventory-sort-button" :aria-label="`Ordenar por ${column.label}`" @click="toggleSort(column.key)">{{ column.label }}<span aria-hidden="true">{{ sortKey===column.key?(sortDirection==='asc'?'↑':'↓'):'↕' }}</span></button></th></tr></thead><tbody><tr v-for="p in visibleProducts" :key="p.id">
+     <div class="management-table inventory-zone-table inventory-white-grid receipt-grid zone-desktop-list inventory-list-panel inventory-detail-list" :aria-busy="pending"><h2 id="zone-desktop-list-title" class="inventory-list-title zone-desktop-list-title">Listado de productos</h2>
+      <div ref="desktopProductTable" class="zone-product-table-scroll"
+       :style="productPages > 1 && tableHeight.desktop ? { minBlockSize: tableHeight.desktop + 'px' } : undefined"
+       role="region" aria-label="Tabla de productos" tabindex="0">
+       <table class="inventory-list-table" aria-label="Listado de productos"><colgroup><col v-for="(column,index) in columns" :key="column.key" :style="{width:productColumnWidths[index]+'%'}" /></colgroup><thead><tr>
+      <th v-for="column in columns" :key="column.key" scope="col" :aria-sort="sortKey===column.key?(sortDirection==='asc'?'ascending':'descending'):undefined">
+       <button type="button" class="inventory-sort-button" @click="toggleSort(column.key)">
+        <span class="zone-sort-label">{{ column.label }}</span>
+        <span class="zone-sort-arrow" aria-hidden="true">{{ sortKey===column.key?(sortDirection==='asc'?'↑':'↓'):'↕' }}</span>
+       </button>
+      </th>
+     </tr></thead><tbody :key="productPage" class="zone-product-rows"><tr v-for="p in visibleProducts" :key="p.id">
 <td data-label="Código">{{ p.codigo }}</td><td data-label="Nombre"><span class="zone-product-name">{{ p.nombreVisible }}</span></td><td data-label="Peso / presentación">{{ p.unidadVisible }}</td><td data-label="Categoría">{{ p.categoria }}</td>
 <td class="zone-amount" data-label="Inventario actual"><strong>{{ quantity(p,p.fisicoVisible) }}</strong></td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ inventoryValueMoney(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
-<td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="rememberSupplyOrigin" :to="{path:'/inventario/insumos',query:{editar:p.id,campo:'minimo'}}">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
-<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><a v-if="isStockAlert(p.estado)" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta zona' }}</h3></div></div>
+<td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="rememberSupplyOrigin" :to="editMinimumRoute(p.id)">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
+<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table></div><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta zona' }}</h3></div></div>
      <section class="zone-compact-list inventory-list-panel" aria-labelledby="zone-compact-list-title" :aria-busy="pending">
       <h2 id="zone-compact-list-title" class="inventory-list-title">Listado de productos</h2>
+      <div ref="compactProductTable" class="zone-product-table-scroll"
+       :style="productPages > 1 && tableHeight.compact ? { minBlockSize: tableHeight.compact + 'px' } : undefined"
+       role="region" aria-labelledby="zone-compact-list-title" tabindex="0">
       <table class="zone-compact-table inventory-list-table" aria-labelledby="zone-compact-list-title">
        <colgroup><col class="zone-compact-index"><col class="zone-compact-name"><col><col class="zone-compact-value"><col></colgroup>
        <thead><tr><th scope="col">#</th><th scope="col">Nombre</th><th scope="col">Inventario actual</th><th scope="col">Valor en inventario</th><th scope="col">Estado</th></tr></thead>
-       <tbody>
+       <tbody :key="productPage" class="zone-product-rows">
         <tr v-for="(p,index) in visibleProducts" :key="p.id">
          <td>{{ productOffset+index+1 }}</td>
          <th scope="row">{{ p.nombreVisible }}</th>
@@ -262,15 +321,16 @@ await Promise.all([initialRead, initialExpiry])
           <template v-else>{{ quantity(p,p.fisicoVisible) }}</template>
          </td>
          <td>{{ inventoryValueMoney(p.valor_inventario) }}</td>
-         <td><a v-if="isStockAlert(p.estado)" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
+         <td><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
         </tr>
         <tr v-if="!sorted.length">
          <td colspan="5">{{ products.length ? 'Sin coincidencias para estos filtros' : 'Sin insumos en esta zona' }}</td>
         </tr>
        </tbody>
       </table>
+      </div>
      </section>
-     <PaginacionSistema v-if="productPages > 1" v-model="productPage" :pages="productPages" label="Paginación del listado de productos">
+     <PaginacionSistema v-if="productPages > 1" :model-value="productPage" :pages="productPages" @update:model-value="changeProductPage" label="Paginación del listado de productos">
       {{ productOffset + 1 }}–{{ productOffset + visibleProducts.length }} de {{ filtered.length }} insumos
      </PaginacionSistema>
      <div class="inventory-list-summary" aria-label="Totales del listado">
@@ -288,8 +348,8 @@ await Promise.all([initialRead, initialExpiry])
     </section>
    </template>
   </main>
-  <SalidaMateriaPrima v-if="canTransfer" ref="outgoingForm" @registered="updateLocation" />
-  <GestionUbicacionesInventario v-if="canManageLocation" ref="locationManager" @changed="updateLocation" />
+  <SalidaMateriaPrima v-if="canTransfer" ref="outgoingForm" @workspace-active="locationWorkspaceActive=$event" @registered="updateLocation" />
+  <GestionUbicacionesInventario v-if="canManageLocation" ref="locationManager" @workspace-active="locationWorkspaceActive=$event" @changed="updateLocation" />
   <ListadoEstadoInventario ref="statusList" :locations="location ? [location] : []" />
   <dialog ref="expiryDialog" class="inventory-status-dialog inventory-status-report zone-expiry-dialog" aria-labelledby="zone-expiry-title">
    <header class="inventory-dialog-heading"><div><h2 id="zone-expiry-title">Productos a vencer en {{ location?.name }}</h2><p>Lotes con existencias que vencen en los próximos 14 días.</p></div><button type="button" class="inventory-status-close" aria-label="Cerrar vencimientos" @click="expiryDialog.close()">×</button></header>
@@ -326,7 +386,6 @@ await Promise.all([initialRead, initialExpiry])
 .inventory-zone-main .inventory-zone-table th:nth-child(n){width:auto;min-width:0}
 .inventory-zone-main .inventory-zone-table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:clamp(6px,.7cqi,12px)}
 .inventory-zone-main .inventory-zone-table .inventory-sort-button{width:100%;min-width:0;white-space:normal;gap:4px}
-.inventory-zone-main .inventory-sort-button > span{flex:none}
 .inventory-zone-main .inventory-zone-table .management-tag{display:inline-block;box-sizing:border-box;max-width:100%;height:auto;white-space:normal;overflow-wrap:normal;line-height:1.4;padding:5px 7px}
 @container zone-detail (max-width:700px){.inventory-zone-main .inventory-zone-table table{min-width:760px}}
 
@@ -411,7 +470,6 @@ await Promise.all([initialRead, initialExpiry])
   background: transparent;
  }
  .inventory-zone-main .zone-desktop-list.receipt-grid table tr,
- .inventory-zone-main .zone-desktop-list.receipt-grid table thead th,
  .inventory-zone-main .zone-desktop-list.receipt-grid table tbody tr td,
  .inventory-zone-main .zone-desktop-list.receipt-grid table tbody tr:is(:nth-child(even), :hover) td {
   background: transparent;
@@ -437,6 +495,55 @@ await Promise.all([initialRead, initialExpiry])
  }
 }
 
+.inventory-zone-main :is(.zone-desktop-list .inventory-list-table, .zone-compact-table) thead {
+ clip-path: inset(0 round 8px);
+}
+.inventory-zone-main .zone-desktop-list.receipt-grid table thead th,
+.inventory-zone-main .zone-compact-table thead th {
+ background: #d61129;
+ color: #fff;
+ font-weight: 800;
+}
+.inventory-zone-main .zone-desktop-list.receipt-grid table thead th {
+ padding-inline: clamp(6px, .6cqi, 8px);
+ font-size: clamp(12px, 1.15cqi, 14px);
+}
+.inventory-zone-main .zone-compact-table thead th {
+ font-size: clamp(13px, 1.95cqi, 17px);
+}
+.inventory-zone-main .zone-desktop-list.receipt-grid thead .inventory-sort-button {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) .8em;
+ gap: clamp(4px, .4cqi, 6px);
+ align-items: center;
+ padding-inline-end: 3px;
+ font-size: inherit;
+ font-weight: inherit;
+}
+.zone-sort-label { overflow-wrap: normal; }
+.zone-sort-arrow { text-align: center; font-weight: 600; }
+.inventory-zone-main .zone-desktop-list.receipt-grid thead .inventory-sort-button,
+.inventory-zone-main .zone-desktop-list.receipt-grid thead .inventory-sort-button > span {
+ color: inherit;
+}
+.inventory-zone-main .zone-desktop-list.receipt-grid thead .inventory-sort-button:focus-visible {
+ outline-color: currentColor;
+}
+
+.zone-product-table-scroll {
+ min-width: 0;
+ overflow-x: auto;
+ overflow-anchor: none;
+ overscroll-behavior-inline: contain;
+}
+@media (prefers-reduced-motion: no-preference) {
+ .zone-product-rows { animation: zone-product-page-in 200ms ease-out; }
+}
+@keyframes zone-product-page-in {
+ from { opacity: .4; transform: translateY(5px); }
+ to { opacity: 1; transform: translateY(0); }
+}
+
 /* The compact list is independent of the desktop grid and its striped rows. */
 .inventory-zone-main .zone-section-title{font-size:clamp(21.186px,2.9425cqi,28.248px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
 .zone-compact-list{display:none}
@@ -455,4 +562,34 @@ await Promise.all([initialRead, initialExpiry])
  :is(.zone-desktop-list,.zone-desktop-actions){display:none}
  .zone-compact-actions{display:flex}
 }
+.inventory-zone-main .zone-product-actions .inventory-location-blue-action {
+ background:transparent; border-color:#3478db; color:#2463bd;
+}
+.inventory-zone-main .zone-product-actions .inventory-location-blue-action:hover:not(:disabled) {
+ background:#2463bd0d; border-color:#2463bd;
+}
+html[data-theme=dark] .inventory-zone-main .zone-product-actions .inventory-location-blue-action {
+ color:#8dbaff; border-color:#568cda; background:transparent;
+}
+html[data-theme=dark] .inventory-zone-main .zone-product-actions .inventory-location-blue-action:hover:not(:disabled) {
+ background:#568cda14; border-color:#8dbaff;
+}
+.zone-desktop-actions > .inventory-primary-button { margin-inline-end:10px; }
+
+.zone-heading .zone-back {
+  background: #2864b8;
+  border-color: #2864b8;
+  color: #fff;
+}
+.zone-heading .zone-back:hover {
+  background: #20549e;
+  border-color: #20549e;
+}
+.zone-heading .zone-back:focus-visible {
+  outline: 2px solid #79aaf0;
+  outline-offset: 3px;
+}
+
+.zone-heading .zone-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.zone-back-arrow { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 </style>

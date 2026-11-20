@@ -1,6 +1,7 @@
 <script setup>
 import {inventoryTablePdf,inventoryTableXlsx,downloadStatus,printInventoryHtml} from '~/utils/inventoryStatusExport.client'
 import {escapeHtml} from '~/utils/inventoryStatusReport'
+import {inventoryHistoryLongDate,inventoryHistoryMatcher} from '~/utils/inventoryHistorySearch'
 import {receiptQuantity} from '~/utils/inventoryReceiptReport'
 const props=defineProps({category:{type:String,required:true}})
 const {session}=useAuth()
@@ -13,11 +14,22 @@ const title=computed(()=>props.category==='transferidos'?'Inventarios transferid
 const money=value=>value==null?'Sin costo registrado':new Intl.NumberFormat('es-HN',{style:'currency',currency:'HNL'}).format(value)
 const listMoney=new Intl.NumberFormat('es-HN',{minimumFractionDigits:2,maximumFractionDigits:2})
 const date=value=>new Intl.DateTimeFormat('es-HN',{dateStyle:'short',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(value))
-const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase()
-const records=computed(()=>(data.value?.records||[]).filter(r=>{
- const day=new Intl.DateTimeFormat('sv-SE',{timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(r.fecha))
- return r.category===props.category&&(!from.value||day>=from.value)&&(!to.value||day<=to.value)&&normalize([r.codigo,date(r.fecha),r.responsable,r.origen,r.destino,money(r.total),r.estado].join(' ')).includes(normalize(search.value))
-}))
+const listAmount = value => value == null ? 'Sin costo' : 'L ' + listMoney.format(value)
+const listStatus = status => status === 'Destino previsto · sin ingreso automático' ? 'Destino previsto' : status
+const records = computed(() => {
+ const matches = inventoryHistoryMatcher(search.value)
+ const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: session.value?.sucursal.zonaHoraria || 'America/Tegucigalpa' })
+ return (data.value?.records || []).filter(record => {
+  if (record.category !== props.category) return false
+  const day = dayFormat.format(new Date(record.fecha))
+  if ((from.value && day < from.value) || (to.value && day > to.value)) return false
+  return matches(
+   date(record.fecha), day, inventoryHistoryLongDate(day), record.codigo,
+   record.responsable, record.origen, record.destino, record.productos,
+   listAmount(record.total), record.total, money(record.total), listStatus(record.estado), record.estado
+  )
+ })
+})
 const pages=computed(()=>Math.max(1,Math.ceil(records.value.length/10)))
 const visible=computed(()=>records.value.slice((page.value-1)*10,page.value*10))
 const detailPages=computed(()=>Math.max(1,Math.ceil((detail.value?.rows.length||0)/15)))
@@ -110,9 +122,7 @@ async function exportReport(action,report,message){
  }catch(e){if(e.name!=='AbortError')message.value='No se pudo preparar el reporte.'}finally{busy.value=false}
 }
 
-function closeShareMenu(event){const menu=event.currentTarget.closest('details');if(menu){menu.open=false;if(event.type==='keydown')menu.querySelector('summary')?.focus()}}
-function leaveShareMenu(event){if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false}
-function dismissShareMenus(event){for(const menu of [detailDialog.value?.closest('.activity-history')].filter(Boolean).flatMap(root=>[...root.querySelectorAll('.share-dropdown[open]')])){if(!menu.contains(event.target))menu.open=false}}
+function dismissShareMenus(event){for(const menu of [detailDialog.value?.closest('.activity-history')].filter(Boolean).flatMap(root=>[...root.querySelectorAll('.history-share-menu[open]')])){if(!menu.contains(event.target))menu.open=false}}
 onMounted(()=>document.addEventListener('pointerdown',dismissShareMenus))
 onBeforeUnmount(()=>document.removeEventListener('pointerdown',dismissShareMenus))
 await initialRead
@@ -125,26 +135,15 @@ await initialRead
     <CalendarioVencimiento v-model="to" label="Hasta" :min="from" permite-fechas-pasadas hasta-hoy :zona-horaria="session?.sucursal.zonaHoraria" ocultar-texto-vacio />
     <button type="button" class="inventory-secondary-button" @click="search='';from='';to=''">Limpiar filtros</button>
    </div>
-   <div class="history-export-actions">
-    <button type="button" class="inventory-secondary-button" :disabled="busy||!records.length" @click="exportList('pdf')">Exportar PDF</button>
-    <button type="button" class="inventory-secondary-button" :disabled="busy||!records.length" @click="exportList('print')">Imprimir</button>
-    <details class="share-dropdown" @keydown.esc.prevent.stop="closeShareMenu" @focusout="leaveShareMenu">
-     <summary class="inventory-primary-button">Compartir</summary>
-     <div class="detail-share-options" @click="closeShareMenu">
-      <button :disabled="busy||!records.length" @click="exportList('share')">Compartir PDF…</button>
-      <button :disabled="busy||!records.length" @click="exportList('whatsapp')">WhatsApp · enviar listado</button>
-     </div>
-    </details>
-   </div>
+   <AccionesHistorialInventario class="history-export-mobile" :disabled="busy||!records.length" @exportar="exportList" />
   </div>
-  <p v-if="category==='bajas'" class="activity-note">Bajas registradas por merma, ajuste o consumo manual. Las salidas con destino previsto se consultan en Transferidos. El valor mostrado es una referencia del costo del lote.</p>
   <p v-if="feedback" role="status">{{ feedback }}</p><p v-if="pending && !data" role="status">Consultando movimientos…</p><p v-else-if="error" role="alert">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></p>
   <section v-else class="inventory-list-panel inventory-history-table" :aria-label="listTitle">
    <h3 class="inventory-list-title">{{ listTitle }}</h3>
-   <label class="inventory-history-search">
-    <span class="sr-only">Buscar en los movimientos</span>
-    <input v-model="search" type="search" />
-   </label>
+   <div class="history-search-row">
+    <BuscadorHistorialInventario v-model="search" />
+    <AccionesHistorialInventario class="history-export-desktop" :disabled="busy||!records.length" @exportar="exportList" />
+   </div>
    <div class="activity-table">
     <table class="inventory-list-table" :class="{ 'activity-transfers-table': isTransfer }">
      <thead><tr>
@@ -167,8 +166,8 @@ await initialRead
         </template>
        </td>
        <td class="history-code-col">{{ r.productos }}</td>
-       <td class="activity-value"><span v-if="r.total!=null" class="activity-amount">L {{ listMoney.format(r.total) }}</span><span v-else>Sin costo</span></td>
-       <td class="activity-state" :title="r.estado"><span v-if="r.estado === 'Destino previsto · sin ingreso automático'">Destino previsto</span><template v-else>{{ r.estado }}</template></td>
+       <td class="activity-value"><span :class="{ 'activity-amount': r.total!=null }">{{ listAmount(r.total) }}</span></td>
+       <td class="activity-state" :title="r.estado">{{ listStatus(r.estado) }}</td>
       </tr>
       <tr v-if="!records.length"><td colspan="7">No hay movimientos registrados que coincidan con los filtros.</td></tr>
      </tbody>
@@ -227,13 +226,6 @@ await initialRead
 </template>
 <style scoped>
 .activity-note { font-size:12px; line-height:1.5; opacity:.8; }
-.activity-history .inventory-history-search { width:100%; max-width:none; margin:0 0 8px; }
-.activity-history .inventory-history-search input {
- min-height:44px;
- background:transparent;
- color:inherit;
- border-color:var(--border-color,var(--border,#d9e3f1));
-}
 .activity-date-link {
  min-height:44px;
  padding:0;
@@ -321,5 +313,4 @@ await initialRead
  .detail-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
  .detail-actions button { min-width:0; padding:5px 2px; font-size:.75rem; line-height:1.2; overflow-wrap:anywhere; }
 }
-.share-dropdown{position:relative;flex:none}.share-dropdown summary{list-style:none;cursor:pointer}.share-dropdown summary::-webkit-details-marker{display:none}.detail-share-options{position:absolute;top:calc(100% + 6px);right:0;z-index:20;display:grid;width:max-content;min-width:190px;max-width:calc(100vw - 48px);padding:5px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#172238;box-shadow:0 8px 24px #10182726}.detail-share-options button{display:block;width:100%;min-height:40px;margin:0;padding:10px 12px;border:0;border-radius:5px;background:transparent;color:inherit;text-align:left;font:inherit;font-size:13px;cursor:pointer}.detail-share-options button:hover,.detail-share-options button:focus-visible{background:#ed172712;color:#ed1727}.detail-share-options button:disabled{opacity:.5;cursor:default}:global(html[data-theme=dark] .detail-share-options){background:#282c39;color:#e6edf8;border-color:#43516a}
 </style>

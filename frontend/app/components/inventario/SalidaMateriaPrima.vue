@@ -5,8 +5,10 @@ import PaginacionSistema from '~/components/comunes/PaginacionSistema.vue'
 import {operationUuid} from '~/utils/operationUuid'
 import {outgoingReport,outgoingPrintHtml,outgoingColumns,outgoingResultRowCount,outgoingMoney,outgoingQuantityTotals,outgoingReviewLines} from '~/utils/inventoryOutgoingReport'
 import {printInventoryHtml,inventoryTablePdf,downloadStatus} from '~/utils/inventoryStatusExport.client'
-const emit=defineEmits(['registered'])
+const emit=defineEmits(['registered','workspace-active'])
 const {session}=useAuth()
+const workspaceActive=ref(false)
+watch(workspaceActive,active=>emit('workspace-active',active),{flush:'sync'})
 const dialog=ref(null),sourceId=ref(''),catalog=ref(null),detail=ref(null),loading=ref(false),saving=ref(false),exporting=ref(false),error=ref(''),search=ref(''),destination=ref(''),reasonCode=ref(''),comments=ref(''),confirmed=ref(false),operation=ref('')
 const review=ref(null),successDialog=ref(null),successActive=ref(false)
 const displayDetail=computed(()=>detail.value||review.value)
@@ -33,33 +35,6 @@ const quantities=reactive({}),selected=reactive({})
 const canRegister=computed(()=>session.value?.permisos?.includes('inventario.salidas.registrar'))
 const transferOrigin=computed(()=>detail.value?.document.origen_nombre||catalog.value?.source.nombre||'Ubicación de origen')
 const transferDestination=computed(()=>detail.value?.document.destino_nombre||catalog.value?.destinations.find(place=>place.id===destination.value)?.nombre||'Seleccionar destino')
-function closeOutgoingSelect(menu) {
- menu.open = false
- menu.querySelector('summary').focus()
-}
-
-function chooseDestination(place, event) {
- destination.value = place.id
- closeOutgoingSelect(event.currentTarget.closest('details'))
-}
-
-function chooseReason(option, event) {
- reasonCode.value = option.code
- closeOutgoingSelect(event.currentTarget.closest('details'))
-}
-
-function dismissOutgoingSelect(event) {
- const menu = event.currentTarget
- if (!menu.open) return
- event.preventDefault()
- event.stopPropagation()
- closeOutgoingSelect(menu)
-}
-
-function closeOutgoingSelectOnBlur(event) {
- if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-}
-
 let request=0
 const number=v=>new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(v))
 const products=computed(()=>{
@@ -236,6 +211,7 @@ const estimated=computed(()=>{
 function resetSelection(){destination.value='';reasonCode.value='';comments.value='';confirmed.value=false;operation.value=operationUuid();for(const key of Object.keys(quantities))delete quantities[key];for(const key of Object.keys(selected))delete selected[key]}
 async function open(source) {
  const current = ++request
+ workspaceActive.value = true
  review.value = null
  successActive.value = false
  shareFeedback.value = ''
@@ -259,18 +235,12 @@ async function open(source) {
  }
 
  await nextTick()
- if (current !== request || !dialog.value || dialog.value.open) return
- dialog.value.showModal()
- dialog.value.scrollTop = 0
+ if (current !== request || !dialog.value) return
+ dialog.value.scrollIntoView({block:'start'})
 }
-function close(){if(saving.value)return;confirmationDialog.value?.close();successDialog.value?.close();successActive.value=false;request++;dialog.value.close()}
-function continueReview(){if(saving.value||invalid.value||!confirmed.value||!canRegister.value)return;error.value='';try{review.value={...outgoingReviewLines(rows.value,catalog.value.lots),document:{origen_nombre:transferOrigin.value,destino_nombre:transferDestination.value,responsable_nombre:session.value.usuario.nombre,motivo:reasonSummary.value}};detailPage.value=1;dialog.value.scrollTop=0}catch(e){error.value=e.message}}
-const route = useRoute()
-async function finishOutgoing() {
- if (saving.value) return
- close()
- if (route.path !== '/inventario') await navigateTo('/inventario')
-}
+function close(){if(saving.value)return;confirmationDialog.value?.close();successDialog.value?.close();successActive.value=false;request++;workspaceActive.value=false}
+function continueReview(){if(saving.value||invalid.value||!confirmed.value||!canRegister.value)return;error.value='';try{review.value={...outgoingReviewLines(rows.value,catalog.value.lots),document:{origen_nombre:transferOrigin.value,destino_nombre:transferDestination.value,responsable_nombre:session.value.usuario.nombre,motivo:reasonSummary.value}};detailPage.value=1;dialog.value?.scrollIntoView({block:'start'})}catch(e){error.value=e.message}}
+function finishOutgoing() { close() }
 function requestConfirmation(){if(!review.value||saving.value||invalid.value||!confirmed.value||!canRegister.value)return;confirmationDialog.value.showModal()}
 async function approveOutgoing(){confirmationDialog.value.close();await save()}
 async function save(){if(!review.value||saving.value||invalid.value||!confirmed.value||!canRegister.value)return;saving.value=true;error.value='';try{
@@ -317,7 +287,7 @@ async function pdf(action = 'download') {
  shareFeedback.value = ''
  try {
   const blob = await outgoingPdf(receipt)
-  const isCurrent = () => dialog.value?.open && report.value === receipt &&
+  const isCurrent = () => workspaceActive.value && report.value === receipt &&
    (!fromSuccess || successDialog.value?.open)
   if (!isCurrent()) return
   const name = `FastRestaurant-${receipt.code}.pdf`
@@ -350,8 +320,8 @@ async function pdf(action = 'download') {
 defineExpose({open, loading})
 </script>
 <template>
- <dialog ref="dialog" class="outgoing-dialog" aria-labelledby="outgoing-title" @cancel.prevent="close">
-  <header class="outgoing-heading" :class="{ 'outgoing-heading--compact': !detail || successActive }"><div><h2 id="outgoing-title">Transferir inventario</h2><p>Salida de materia prima: <span class="outgoing-source-name">{{ catalog?.source.nombre || 'Ubicación de origen' }}</span></p></div><div class="outgoing-heading-actions"><template v-if="detail&&!successActive"><button type="button" class="inventory-secondary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir comprobante</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Exportar PDF</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf('share')">Compartir</button></template><button type="button" class="inventory-secondary-button outgoing-close" :disabled="saving" aria-label="Cerrar transferencia" @click="close"><IconoAplicacion name="close" aria-hidden="true" /></button></div></header>
+ <main v-show="workspaceActive" ref="dialog" class="inventory-main outgoing-dialog outgoing-workspace" aria-labelledby="outgoing-title">
+  <header class="outgoing-heading" :class="{ 'outgoing-heading--compact': !detail || successActive }"><div><h2 id="outgoing-title">Transferir inventario</h2><p>Salida de materia prima: <span class="outgoing-source-name">{{ catalog?.source.nombre || 'Ubicación de origen' }}</span></p></div><div class="outgoing-heading-actions"><template v-if="detail&&!successActive"><button type="button" class="inventory-secondary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir comprobante</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Exportar PDF</button><button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf('share')">Compartir</button></template><BotonRegresarInventario :disabled="saving" @click="close" /></div></header>
   <p v-if="shareFeedback" role="status" class="outgoing-share-feedback">{{ shareFeedback }}</p>
   <dl class="outgoing-user"><div><dt>Usuario:</dt><dd>{{ session?.usuario.nombre }}</dd></div><div><dt>Cuenta:</dt><dd>{{ session?.usuario.identificador }}</dd></div><div><dt>Sucursal:</dt><dd>{{ session?.sucursal.nombre }}</dd></div></dl>
   <figure v-if="displayDetail" class="outgoing-flow" aria-label="Origen y destino previsto de la salida">
@@ -434,28 +404,25 @@ defineExpose({open, loading})
     <strong>Insumos: {{ detailProducts.length }}</strong>
     <strong>Costo total: {{ outgoingMoney(displayDetail.total) }}</strong>
    </div>
-   <div v-if="review" class="outgoing-buttons outgoing-review-actions"><button type="button" class="inventory-secondary-button" :disabled="saving" @click="review=null">Volver a editar</button><button type="button" class="inventory-primary-button" :disabled="saving||invalid" @click="requestConfirmation">{{ saving?'Registrando…':'Confirmar salida de inventario' }}</button></div>
+   <div v-if="review" class="outgoing-buttons outgoing-review-actions"><BotonRegresarInventario  :disabled="saving" @click="review=null">Volver a editar</BotonRegresarInventario><button type="button" class="inventory-primary-button" :disabled="saving||invalid" @click="requestConfirmation">{{ saving?'Registrando…':'Confirmar salida de inventario' }}</button></div>
   </template>
   <template v-else-if="catalog">
     <form @submit.prevent="continueReview">
      <fieldset :disabled="saving||loading||!canRegister" class="outgoing-fields">
       <div class="outgoing-destination">
-       <strong id="outgoing-destination-label">Destino</strong>
-       <details v-if="catalog.destinations.length" class="outgoing-select"
-        @keydown.esc="dismissOutgoingSelect"
-        @focusout="closeOutgoingSelectOnBlur">
-        <summary aria-labelledby="outgoing-destination-label outgoing-destination-value">
-         <span id="outgoing-destination-value">{{ transferDestination }}</span>
-        </summary>
-        <ul>
-         <li v-for="place in catalog.destinations" :key="place.id">
-          <button type="button" :aria-pressed="destination === place.id" @click="chooseDestination(place, $event)">
-           {{ place.nombre }} · {{ place.modalidad_stock === 'mixto' ? 'Mixto' : 'Porcionado' }}
-          </button>
-         </li>
-        </ul>
-       </details>
-       <p v-else>No hay ubicaciones de destino disponibles.</p>
+       <label v-if="catalog.destinations.length" class="outgoing-select">
+        <strong>Destino</strong>
+        <select v-model="destination" required>
+         <option disabled value="">Seleccionar destino</option>
+         <option v-for="place in catalog.destinations" :key="place.id" :value="place.id">
+          {{ place.nombre }} · {{ place.modalidad_stock === 'mixto' ? 'Mixto' : 'Porcionado' }}
+         </option>
+        </select>
+       </label>
+       <template v-else>
+        <strong>Destino</strong>
+        <p>No hay ubicaciones de destino disponibles.</p>
+       </template>
       </div>
       <Transition name="outgoing-reveal">
        <div v-if="destination" class="outgoing-flow-reveal">
@@ -478,21 +445,13 @@ defineExpose({open, loading})
        </div>
       </Transition>
       <div v-if="destination" class="outgoing-destination outgoing-reason-select">
-       <strong id="outgoing-reason-label">Motivo de la salida</strong>
-       <details class="outgoing-select"
-        @keydown.esc="dismissOutgoingSelect"
-        @focusout="closeOutgoingSelectOnBlur">
-        <summary aria-labelledby="outgoing-reason-label outgoing-reason-value">
-         <span id="outgoing-reason-value">{{ selectedReason?.label ?? 'Selecciona un motivo' }}</span>
-        </summary>
-        <ul>
-         <li v-for="option in catalog.reasons" :key="option.code">
-          <button type="button" :aria-pressed="reasonCode === option.code" @click="chooseReason(option, $event)">
-           {{ option.label }}
-          </button>
-         </li>
-        </ul>
-       </details>
+       <label class="outgoing-select">
+        <strong>Motivo de la salida</strong>
+        <select v-model="reasonCode" required>
+         <option disabled value="">Selecciona un motivo</option>
+         <option v-for="option in catalog.reasons" :key="option.code" :value="option.code">{{ option.label }}</option>
+        </select>
+       </label>
       </div>
       <Transition name="outgoing-reveal">
        <div v-if="destination && selectedReason" class="outgoing-flow-reveal">
@@ -512,6 +471,7 @@ defineExpose({open, loading})
         @touchcancel.passive="cancelProductSwipe">
         <thead><tr>
          <th scope="col" class="outgoing-select-column" aria-label="Seleccionar"></th>
+         <th scope="col" class="outgoing-code-column">Código</th>
          <th scope="col" class="outgoing-name-column">Nombre</th>
          <th scope="col" class="outgoing-available-column">Stock<br> disponible</th>
          <th scope="col" class="outgoing-quantity-column">Cantidad<br> a retirar</th>
@@ -519,6 +479,7 @@ defineExpose({open, loading})
         <tbody ref="productPageBody">
          <tr v-for="p in pageProducts" :key="p.id">
           <td><label class="outgoing-checkbox"><input v-model="selected[p.id]" type="checkbox" :disabled="p.unknownCost" :aria-label="`Seleccionar ${p.name}`" /></label></td>
+          <td class="outgoing-product-code">{{ p.code }}</td>
           <th scope="row">{{ p.name }}<small v-if="p.unknownCost">Requiere revisión de costo</small></th>
           <td>{{ number(Number(p.available)/1000000) }} {{ p.unit }}</td>
           <td><div class="outgoing-quantity"><input :value="displayQuantity(quantities[p.id])" @input="updateQuantity(p.id, $event)" :aria-invalid="quantityNotices[p.id]?.error || undefined" :aria-describedby="quantityNotices[p.id] ? 'outgoing-quantity-notice-'+p.id : undefined" :disabled="p.unknownCost" type="text" inputmode="numeric" enterkeyhint="done" @keydown.enter.prevent="$event.currentTarget.blur()" :aria-label="`Cantidad de ${p.name}`" placeholder="0" /><span>{{ p.unit }}</span>
@@ -528,7 +489,7 @@ defineExpose({open, loading})
            </small>
           </div></td>
          </tr>
-         <tr v-if="!visibleProducts.length"><td colspan="4">No hay insumos disponibles para esta salida.</td></tr>
+         <tr v-if="!visibleProducts.length"><td colspan="5">No hay insumos disponibles para esta salida.</td></tr>
         </tbody>
        </table>
       </section>
@@ -573,7 +534,7 @@ defineExpose({open, loading})
     <div class="outgoing-success-actions">
      <button type="button" class="inventory-secondary-button" @click="printInventoryHtml(outgoingPrintHtml(report))">Imprimir</button>
      <button type="button" class="inventory-secondary-button" :disabled="exporting" @click="pdf()">Generar PDF</button>
-     <button type="button" class="inventory-secondary-button" @click="finishOutgoing">Volver al inventario</button>
+     <BotonRegresarInventario  @click="finishOutgoing">Volver al inventario</BotonRegresarInventario>
      <button type="button" class="inventory-primary-button" :disabled="exporting" @click="pdf('share')">Compartir</button>
     </div>
     <p v-if="exporting" role="status">Preparando comprobante…</p>
@@ -585,11 +546,11 @@ defineExpose({open, loading})
    <p>Destino previsto: <strong>{{ transferDestination }}</strong>. No se ingresará inventario automáticamente en el destino.</p>
    <div class="outgoing-buttons"><button type="button" class="inventory-secondary-button" autofocus @click="confirmationDialog.close()">Cancelar</button><button type="button" class="inventory-primary-button" :disabled="saving||invalid" @click="approveOutgoing">Sí, dar de baja</button></div>
   </dialog>
- </dialog>
+ </main>
 </template>
 <style scoped>
 .outgoing-dialog{--bg-card:#fff;--bg-input:#f5f6fa;--text-primary:#172238;--border-color:#d8e1ef;box-sizing:border-box;width:min(1080px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:24px;border:1px solid var(--border-color,#d8e1ef);border-radius:18px;background:var(--bg-card,#fff);color:var(--text-primary,#172238)}
-.outgoing-dialog::backdrop{background:#10182799}.outgoing-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.outgoing-heading h2{margin:0;font-size:1.725rem}.outgoing-heading p{margin:8px 0 0}.outgoing-notice{grid-column:1/-1;margin:0;padding:12px;border:1px solid var(--border-color,#d8e1ef);border-radius:10px}.outgoing-buttons{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.outgoing-fields{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:16px;min-width:0}.outgoing-fields label:not(.outgoing-confirm){display:flex;flex-direction:column;gap:7px;min-width:0}.outgoing-fields input:not([type=checkbox]),.outgoing-fields select,.outgoing-fields textarea{box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:9px 12px;border:1px solid var(--border-color,#d8e1ef);border-radius:9px;background:var(--bg-input,#f5f6fa);color:inherit;font:inherit}.outgoing-fields :disabled{opacity:.55}.outgoing-search,.outgoing-table,.outgoing-confirm{grid-column:1/-1}.outgoing-table{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-input)}.outgoing-table table{border-collapse:collapse;width:100%;text-align:left}.outgoing-table th,.outgoing-table td{padding:10px;border-bottom:1px solid var(--border-color,#d8e1ef);vertical-align:middle}.outgoing-table th{white-space:nowrap;border:1px solid var(--border-color,#d8e1ef);background:#ed142c;color:#fff;font-weight:600}.outgoing-table tbody td{border:1px solid var(--border-color);background:var(--outgoing-cell,#f6f7f9)}.outgoing-table tfoot th{color:inherit}.outgoing-continue-actions{grid-column:1/-1;display:flex;justify-content:flex-end}.outgoing-continue-actions button{width:auto;min-width:130px;min-height:42px;padding:10px 24px}.outgoing-table small{display:block;margin-top:4px}.outgoing-table input[type=checkbox],.outgoing-confirm input{width:22px;height:22px;accent-color:#ed142c;flex:none}.outgoing-confirm{display:flex;align-items:center;gap:12px}.outgoing-dialog :deep(svg){width:22px;height:22px}.outgoing-buttons button,.outgoing-heading button{display:inline-flex;align-items:center;gap:6px}
+.outgoing-dialog::backdrop{background:#10182799}.outgoing-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.outgoing-heading h2{margin:0;font-size:clamp(28px,4vw,36px)}.outgoing-heading p{margin:8px 0 0}.outgoing-notice{grid-column:1/-1;margin:0;padding:12px;border:1px solid var(--border-color,#d8e1ef);border-radius:10px}.outgoing-buttons{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.outgoing-fields{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:16px;min-width:0}.outgoing-fields label:not(.outgoing-confirm){display:flex;flex-direction:column;gap:7px;min-width:0}.outgoing-fields input:not([type=checkbox]),.outgoing-fields select,.outgoing-fields textarea{box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:9px 12px;border:1px solid var(--border-color,#d8e1ef);border-radius:9px;background:var(--bg-input,#f5f6fa);color:inherit;font:inherit}.outgoing-fields :disabled{opacity:.55}.outgoing-search,.outgoing-table,.outgoing-confirm{grid-column:1/-1}.outgoing-table{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-input)}.outgoing-table table{border-collapse:collapse;width:100%;text-align:left}.outgoing-table th,.outgoing-table td{padding:10px;border-bottom:1px solid var(--border-color,#d8e1ef);vertical-align:middle}.outgoing-table th{white-space:nowrap;border:1px solid var(--border-color,#d8e1ef);background:#ed142c;color:#fff;font-weight:600}.outgoing-table tbody td{border:1px solid var(--border-color);background:var(--outgoing-cell,#f6f7f9)}.outgoing-table tfoot th{color:inherit}.outgoing-continue-actions{grid-column:1/-1;display:flex;justify-content:flex-end}.outgoing-continue-actions button{width:auto;min-width:130px;min-height:42px;padding:10px 24px}.outgoing-table small{display:block;margin-top:4px}.outgoing-table input[type=checkbox],.outgoing-confirm input{width:22px;height:22px;accent-color:#ed142c;flex:none}.outgoing-confirm{display:flex;align-items:center;gap:12px}.outgoing-dialog :deep(svg){width:22px;height:22px}.outgoing-buttons button,.outgoing-heading button{display:inline-flex;align-items:center;gap:6px}
 .outgoing-review-actions{justify-content:flex-end;gap:24px;margin-top:24px}
 .outgoing-success-dialog {
  position:relative;
@@ -678,7 +639,7 @@ defineExpose({open, loading})
 .outgoing-confirm-dialog .outgoing-buttons { justify-content:center; gap:12px; margin:14px 0 0; }
 .outgoing-destination{width:min(100%,260px)}.outgoing-reason{grid-column:1/-1;width:min(100%,326px)}.outgoing-fields .outgoing-reason textarea{box-sizing:border-box;height:104px;min-height:88px;resize:vertical}.outgoing-search-field{grid-column:1;width:100%}
 .outgoing-flow{margin:18px 0;padding:16px 18px;border:1px solid var(--border-color,#d8e1ef);border-radius:12px}
-.outgoing-route-table :is(th,td) { text-align:start; vertical-align:middle; }
+.outgoing-route-table :is(th,td) { text-align:center; vertical-align:middle; }
 .outgoing-route-table .outgoing-route-arrow { width:48px; }
 .outgoing-route-arrow svg { display:block; max-width:100%; margin-inline:auto; }
 .outgoing-flow-route {
@@ -697,65 +658,32 @@ defineExpose({open, loading})
 .outgoing-flow-arrow { width:60px!important; height:24px!important; color:#ed142c; }
 .outgoing-flow figcaption{font-size:13px;margin-top:14px;line-height:1.5}
 :global(html[data-theme="dark"] .outgoing-dialog){--outgoing-cell:#303646;--bg-card:#22222d;--bg-input:#252936;--text-primary:#e6edf8;--border-color:#35445a}
-@media(max-width:650px){.outgoing-dialog{padding:16px}.outgoing-fields{grid-template-columns:1fr}.outgoing-heading{flex-wrap:wrap}.outgoing-heading-actions{width:100%;justify-content:flex-start}.outgoing-user{gap:8px 16px}.outgoing-user>div{flex-wrap:wrap}.outgoing-table table{min-width:500px}.outgoing-heading h2{font-size:25.3px}.outgoing-destination,.outgoing-reason{width:100%}.outgoing-flow{padding:14px}.outgoing-flow-route{gap:10px}.outgoing-flow-arrow{width:30px!important}}
+@media(max-width:650px){.outgoing-dialog{padding:16px}.outgoing-fields{grid-template-columns:1fr}.outgoing-heading{flex-wrap:wrap}.outgoing-heading-actions{width:100%;justify-content:flex-start}.outgoing-user{gap:8px 16px}.outgoing-user>div{flex-wrap:wrap}.outgoing-table table{min-width:500px}.outgoing-destination,.outgoing-reason{width:100%}.outgoing-flow{padding:14px}.outgoing-flow-route{gap:10px}.outgoing-flow-arrow{width:30px!important}}
 
 .outgoing-destination { display:grid; gap:7px; align-content:start; }
 .outgoing-destination p { margin:0; }
 .outgoing-reason-select { grid-column:1/-1; }
 .outgoing-comments-clip { overflow:visible; }
 :is(.outgoing-reveal-enter-active,.outgoing-reveal-leave-active) > .outgoing-comments-clip { overflow:hidden; }
-.outgoing-select { position:relative; min-width:0; }
-.outgoing-select summary {
- position:relative;
- display:block;
+.outgoing-fields :is(.outgoing-select select, .outgoing-search-field input) {
+ height:44px;
  min-height:44px;
- padding:10px 44px 10px 12px;
- border:1px solid var(--border-color);
- border-radius:9px;
- background:var(--bg-input);
- cursor:pointer;
- overflow-wrap:anywhere;
 }
-.outgoing-select summary::-webkit-details-marker { display:none; }
-.outgoing-select summary::after {
- content:'';
- position:absolute;
- inset-inline-end:19px;
- top:50%;
- width:8px;
- height:8px;
- border:solid currentColor;
- border-width:0 2px 2px 0;
- transform:translateY(-70%) rotate(45deg);
-}
-.outgoing-select ul {
- position:absolute;
- z-index:2;
- inset-inline:0;
- top:calc(100% + 4px);
- max-height:180px;
- overflow:auto;
- list-style:none;
- margin:0;
- padding:4px;
- border:1px solid var(--border-color);
- border-radius:9px;
- background:var(--bg-card);
- box-shadow:0 8px 24px #0003;
-}
-.outgoing-select button {
- width:100%;
- min-height:44px;
- padding:8px;
- border:0;
- border-radius:6px;
- background:transparent;
- color:inherit;
- font:inherit;
- text-align:start;
+.outgoing-fields .outgoing-select select {
+ appearance:none;
+ padding-inline-end:32px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%238191a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;
+ background-position:right 10px center;
+ background-size:16px;
  cursor:pointer;
 }
-.outgoing-select button:is(:hover,:focus-visible,[aria-pressed=true]) { background:var(--bg-input); }
+@media (forced-colors:active) {
+ .outgoing-fields .outgoing-select select { appearance:auto; background-image:none; }
+}
+@media (pointer:coarse), (max-width:650px) {
+ .outgoing-fields .outgoing-select select { font-size:16px; }
+}
 .outgoing-heading { padding-block-start:0.5cm; }
 .outgoing-confirmation {
  grid-column:1/-1;
@@ -842,7 +770,6 @@ defineExpose({open, loading})
 }
 .outgoing-products { grid-column:1/-1; min-width:0; }
 .outgoing-products > .inventory-list-title {
- padding-block-start:0.5cm;
  font-size:clamp(19.8px, 2.75cqi, 26.4px);
 }
 .outgoing-product-table { touch-action:pan-y pinch-zoom; }
@@ -850,6 +777,8 @@ defineExpose({open, loading})
 .outgoing-products tbody th { font-weight:700; }
 .outgoing-products small { display:block; }
 .outgoing-select-column { width:36px; }
+.outgoing-code-column { width:15%; }
+.outgoing-product-code { font-variant-numeric:tabular-nums; }
 .outgoing-available-column { width:24%; }
 .outgoing-quantity-column { width:27%; }
 .outgoing-fields label.outgoing-checkbox {
@@ -858,7 +787,15 @@ defineExpose({open, loading})
  min-height:44px;
 }
 .outgoing-checkbox input { width:18px; height:18px; margin:0; accent-color:#ed142c; }
-.outgoing-products thead th { white-space:nowrap; }
+.outgoing-product-table thead { clip-path:inset(0 round 8px); }
+.outgoing-product-table thead th {
+ padding-block:9px;
+ background:#d61129;
+ color:#fff;
+ font-size:clamp(12px, 1.15cqi, 14px);
+ font-weight:800;
+ overflow-wrap:normal;
+}
 .outgoing-quantity {
  --quantity-input-width:min(50%, 65px);
  position:relative;
@@ -917,8 +854,16 @@ defineExpose({open, loading})
  .outgoing-products { padding:8px; }
  .outgoing-products :is(th,td) { padding-inline:2px; }
  .outgoing-select-column { width:28px; }
+ .outgoing-code-column { width:19%; }
+ .outgoing-available-column { width:22%; }
+ .outgoing-quantity-column { width:26%; }
  .outgoing-products :is(.outgoing-name-column, tbody th) { padding-inline-start:4px; }
  .outgoing-dialog .outgoing-table table { min-width:0; table-layout:fixed; }
  .outgoing-dialog .outgoing-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; padding-inline:4px; }
 }
+</style>
+
+<style scoped>
+.outgoing-workspace { width:100%; max-width:100%; max-height:none; margin:0; overflow:visible; border:0; border-radius:0; min-width:0; }
+.outgoing-workspace .outgoing-heading { padding-block-start:0; }
 </style>

@@ -1,4 +1,6 @@
 <script setup>
+import {inventoryDropdownPlacement,dropdownViewport} from '~/utils/inventoryDropdownPlacement.js'
+import {inventoryReceiptReturn} from '~/utils/inventoryReceiptReturn.js'
 import { vInventoryNumber } from '~/utils/inventoryNumericInput'
 import {receiptReport,receiptPrintHtml} from '~/utils/inventoryReceiptReport'
 import {downloadInventoryBlob} from '~/utils/inventoryReport'
@@ -6,14 +8,16 @@ import {receiptPdf,receiptPdfName,printInventoryHtml} from '~/utils/inventorySta
 import {operationUuid} from '~/utils/operationUuid'
 import {parseInventoryDecimal as decimal,displayInventoryDecimal as display,inventoryMoney} from '~/utils/inventoryDecimal'
 import {EstructuraSistema} from '#components'
-import {readInventoryDraft,writeInventoryDraft,removeInventoryDraft,INVENTORY_DRAFT_TTL} from '~/utils/inventoryDraftStore'
+import {readInventoryDraft,writeInventoryDraft,removeInventoryDraft,INVENTORY_DRAFT_TTL,inventoryDraftScope} from '~/utils/inventoryDraftStore'
 import {heicPreview} from '~/utils/heicPreview.client'
 import { compatibleConservation } from '~/utils/inventoryConservation'
+import {receiptProductCompatible,receiptProjection} from '~/utils/inventoryReceiptState.js'
 import {compatibleInventoryMode,sortReceiptProducts} from '~/utils/inventoryStorageMode'
 import {receiptLineCents} from '~/utils/inventoryReceiptCost'
 const props=defineProps({embedded:{type:Boolean,default:false},locationId:{type:String,default:''}})
 const emit=defineEmits(['registered','busy','draft','completed'])
 const {session}=useAuth(),route=useRoute()
+const returnDestination=computed(()=>inventoryReceiptReturn(route.query,locations.value.find(l=>l.id===fixedLocation.value)?.modalidad_stock))
 const receiptSupply=useState('receipt-supply-return',()=>null)
 const resumedRowId=ref(null)
 const supplyNotice=ref('')
@@ -23,17 +27,15 @@ const {data:catalog,pending:catalogPending,error:catalogError,refresh:refreshCat
 const fieldBefore=new WeakMap()
 function rememberField(event){const el=event.target;if(['INPUT','TEXTAREA'].includes(el.tagName))fieldBefore.set(el,el.value)}
 function confirmClear(event){const el=event.target,previous=fieldBefore.get(el);if(!el.hasAttribute('data-clear-without-confirmation')&&previous&&!el.value&&!['checkbox','radio'].includes(el.type)&&!window.confirm('¿Estás seguro de borrar el contenido de este campo?')){el.value=previous;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}fieldBefore.set(el,el.value)}
-const desktopEntryColumnWidths = [2, 13, 9.5, 8.5, 9.5, 9, 10.5, 13.5, 7.5, 10.5, 6.5]
-const entryColumnWidths=computed(()=>rows.value.some(row=>row.presentacion==='porcion')?[2.5,5,11,9,7,9,10,11,11,7.5,10,7]:[2.5,6,12,9,7,9,10,11,9,8,9,7.5])
+// Keep these proportions independent of typed values; menus do not participate in table sizing.
+const desktopEntryColumnWidths = [2, 15, 10, 7, 10, 9, 12, 18, 9, 8]
+const entryColumnWidths=computed(()=>[2,5,14,9,8,9,10,10,16,10,7])
 const scrollRegion=ref(null),visibleWidth=ref(0)
 onMounted(()=>{const observer=new ResizeObserver(entries=>{visibleWidth.value=entries[0].contentRect.width});if(scrollRegion.value)observer.observe(scrollRegion.value);onBeforeUnmount(()=>observer.disconnect())})
 const productOptions=computed(()=>sortReceiptProducts(catalog.value?.products||[]))
 const productsForRow = row => {
  const location = locations.value.find(item => item.id === row.ubicacion)
- return productOptions.value.filter(product =>
-  compatibleConservation(catalog.value?.conservationEnforced, location?.tipo_conservacion, product.tipos_conservacion)
-  && compatibleInventoryMode(location?.modalidad_stock, product.modalidad_stock ||
-   (product.presentacion_tipo === 'porcion' || product.unidad_base === 'PORCION' ? 'porcionado' : 'bruto')))
+ return productOptions.value.filter(product => receiptProductCompatible(location,product))
 }
 const sharedSupplier=reactive({enabled:false,name:''})
 const sharedSupplierQuery=ref('')
@@ -102,7 +104,7 @@ const header=reactive({fecha:'',hora:'',documento:'',observaciones:'',adjunto:nu
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa'}).format(new Date())
 const horaLocal=()=>new Intl.DateTimeFormat('es-HN',{timeZone:'America/Tegucigalpa',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())
 const maxReceiptDate=ref(today())
-function numericInvoice(event){const value=event.target.value.replace(/[^0-9]/g,'').slice(0,50);header.documento=value;event.target.value=value}
+function alphanumericInvoice(event){const value=event.target.value.replace(/[^a-zA-Z0-9]/g,'').slice(0,30);header.documento=value;event.target.value=value}
 function validateExpiryInput(row,event){
  maxReceiptDate.value=today()
  if(event.target.value&&event.target.value<maxReceiptDate.value){row.vencimiento='';event.target.value='';errors.value={...errors.value,[row.id]:'El vencimiento no puede ser anterior a la fecha actual.'}}
@@ -156,8 +158,47 @@ async function attachInvoice(event){
  }catch{if(version===attachmentVersion){attachmentFailure('No se pudo leer el archivo. El adjunto anterior se conserva; vuelve a intentarlo.');event.target.value=''}}
 }
 const productMenuStyle=ref({})
-function openProductSearch(row,event){activeProduct.value=row.id;const rect=event.target.getBoundingClientRect();productMenuStyle.value={position:'fixed',top:rect.bottom+'px',left:rect.left+'px',width:Math.max(240,rect.width)+'px',maxHeight:Math.max(100,Math.min(260,window.innerHeight-rect.bottom-16))+'px'}}
-function blurProductSearch(){setTimeout(()=>activeProduct.value=null,150)}
+let productSearchInput,productMenuElement
+function positionProductSearch(event){
+ if(activeProduct.value===null||event?.target.closest?.('.entry-product-menu'))return
+ if(!productSearchInput?.isConnected){activeProduct.value=null;return}
+ const rect=productSearchInput.getBoundingClientRect()
+ if(desktopBrowser.value){
+  const style=inventoryDropdownPlacement(rect,dropdownViewport(),productMenuElement?.scrollHeight||320)
+  if(JSON.stringify(style)!==JSON.stringify(productMenuStyle.value))productMenuStyle.value=style
+  return
+ }
+ const viewport=window.visualViewport
+ const gutter=8
+ const viewportTop=(viewport?.offsetTop??0)+gutter
+ const viewportBottom=viewportTop+(viewport?.height??window.innerHeight)-2*gutter
+ const viewportLeft=(viewport?.offsetLeft??0)+gutter
+ const viewportWidth=(viewport?.width??window.innerWidth)-2*gutter
+ const width=Math.min(rect.width,viewportWidth)
+ const below=viewportBottom-Math.max(viewportTop,rect.bottom)
+ const height=Math.min(260,Math.max(0,below-4))
+ productMenuStyle.value={
+  position:'fixed',
+  left:`${Math.max(viewportLeft,Math.min(rect.left,viewportLeft+viewportWidth-width))}px`,
+  width:`${width}px`,
+  maxHeight:`${height}px`,
+  top:`${rect.bottom+4}px`,
+  bottom:'auto'
+ }
+}
+function showProductMenu(element){
+ productMenuElement=element
+ if(element&&desktopBrowser.value)nextTick(()=>{if(element.isConnected)positionProductSearch()})
+ if(element&&!desktopBrowser.value)nextTick(()=>{if(element.isConnected&&!element.matches(':popover-open'))element.showPopover?.()})
+}
+function openProductSearch(row,event){
+ productSearchInput=event.currentTarget
+ activeProduct.value=row.id
+ positionProductSearch()
+}
+function leaveProductSearch(event){
+ if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))activeProduct.value=null
+}
 function showDate(event){try{event.target.showPicker?.()}catch{}}
 async function newFromSearch(row){
  if(!canReceive.value||!fixedLocation.value||!locations.value.length||saving.value||receiptSupply.value?.opening)return
@@ -191,7 +232,7 @@ async function newFromSearch(row){
 }
 const searchProducts=row=>productsForRow(row).filter(p=>p.nombre.toLocaleLowerCase().includes(row.lookup.toLocaleLowerCase())).slice(0,12)
 const draftNotice=ref(''),draftEnabled=ref(false)
-const owner=computed(()=>session.value?JSON.stringify([session.value.empresa,session.value.sucursal.nombre,session.value.usuario.identificador]):'')
+const owner=computed(()=>inventoryDraftScope(session.value))
 let draftTimer,writingDraft=false,lastEdit=0,draftOwner=''
 const meaningful=()=>Boolean(header.adjunto||header.documento||header.observaciones||rows.value.length>1||rows.value.some(r=>r.productId||r.codigo||r.nombre||r.lookup||r.cantidad||r.costo||r.proveedor||r.lote))
 function draftStorage(){try{return window.localStorage}catch{return null}}
@@ -268,19 +309,34 @@ function confirmLeave(){
 }
 function beforeUnload(event){if(saved.value||!meaningful())return;persistDraft();event.preventDefault();event.returnValue=''}
 function dismissProductSearch(event){
- if(!event.target.closest?.('.entry-product-menu'))activeProduct.value=null
+ if(!productSearchInput?.parentElement?.contains(event.target))activeProduct.value=null
 }
 onMounted(()=>{
  window.addEventListener('beforeunload',beforeUnload)
- window.addEventListener('scroll',dismissProductSearch,true)
+ document.addEventListener('pointerdown',dismissProductSearch,true)
+ window.addEventListener('scroll',positionProductSearch,true)
+ window.addEventListener('resize',positionProductSearch)
+ window.visualViewport?.addEventListener('resize',positionProductSearch)
+ window.visualViewport?.addEventListener('scroll',positionProductSearch)
 })
-onBeforeUnmount(()=>{persistDraft();clearTimeout(draftTimer);window.removeEventListener('pagehide',persistDraft);window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',dismissProductSearch,true)})
+onBeforeUnmount(()=>{
+ persistDraft()
+ clearTimeout(draftTimer)
+ window.removeEventListener('pagehide',persistDraft)
+ window.removeEventListener('beforeunload',beforeUnload)
+ document.removeEventListener('pointerdown',dismissProductSearch,true)
+ window.removeEventListener('scroll',positionProductSearch,true)
+ window.removeEventListener('resize',positionProductSearch)
+ window.visualViewport?.removeEventListener('resize',positionProductSearch)
+ window.visualViewport?.removeEventListener('scroll',positionProductSearch)
+})
 defineExpose({requestClose})
 const reviewTime=value=>new Intl.DateTimeFormat('es-HN',{dateStyle:'medium',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(value))
 
 const locations=computed(()=>data.value?.locations||[])
-const columns=['#','Código','Nombre del producto','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Total de ingreso (L)','Proveedor *','Vencimiento','Observaciones','Acciones']
+const columns=['#','Código','Nombre del producto','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Total de ingreso (L)','Proveedor *','Vencimiento','Acciones']
 const captureColumns = computed(() => desktopBrowser.value ? columns.filter(column => column !== 'Código') : columns)
+const stackedCaptureHeaders = {'Inventario actual':['Inventario','actual'],'Inventario nuevo':['Inventario','nuevo'],'Costo unitario (L)':['Costo','unitario (L)'],'Total de ingreso (L)':['Total de','ingreso (L)']}
 
 const storageMode=computed(()=>({bruto:'En bruto',porcionado:'Porcionado',mixto:'Mixta'}[locations.value.find(l=>l.id===fixedLocation.value)?.modalidad_stock]||'Sin modalidad definida'))
 const fixedLocation=computed(()=>String(props.locationId||route.query.ubicacion||''))
@@ -298,7 +354,7 @@ function add(){
  snapshot.value=null
 }
 function chooseExisting(r){
- const p=productOptions.value.find(p=>p.id===r.productId)
+ const p=productsForRow(r).find(p=>p.id===r.productId)
  if(!p){r.productId='';return}
  Object.assign(r,{productId:p.id,codigo:p.codigo,nombre:p.nombre,categoria:p.categoria,tipo:p.tipo,perecedero:p.perecedero,presentacion:p.presentacion_tipo||(p.unidad_base==='PORCION'?'porcion':p.unidad_base==='UNIDAD'?'unidad':'granel'),contenido:p.contenido_presentacion||'1',unidad:p.unidad_contenido?({L:'L',ML:'ml'}[p.unidad_contenido]||p.unidad_contenido.toLowerCase()):({KG:'kg',G:'g',OZ:'oz',LB:'lb',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'unidad',UNIDAD:'unidad'}[p.unidad_base]||''),minimo:'',cantidad:'',costo:'',expanded:false})
 }
@@ -309,16 +365,22 @@ const stockUnit=r=>beveragePackage(r)?'UNIDAD':r.productId?(productOptions.value
 function current(r){return r.productId?(catalog.value?.balances||[]).find(b=>b.product_id===r.productId&&b.ubicacion_id===r.ubicacion)?.cantidad||'0':'0'}
 const beveragePackage=r=>{const p=productOptions.value.find(p=>p.id===r.productId);return p?p.unidad_base==='UNIDAD'&&p.presentacion_tipo==='caja'&&p.unidad_contenido==='UNIDAD':r.mode==='new'&&r.categoria.trim().toLowerCase()==='bebidas'&&r.presentacion==='caja'&&r.unidad==='unidad'}
 const quantityUnit=r=>String(stockUnit(r)).toUpperCase()==='UNIDAD'?'unidades':unitLabel(r)
+const captureUnit=(row,label)=>row.presentacion==='porcion'?'porcs.':label
 const wholeReceiptQuantity=r=>packaging.includes(r.presentacion)
 const incomingUnit=r=>beveragePackage(r)?'cajas/cartones':quantityUnit(r)
 function incomingQuantity(r){const q=decimal(r.cantidad),content=decimal(r.contenido);return q===null?null:beveragePackage(r)?content===null?null:q*content/1000000n:q}
-function projected(r){let sum=decimal(current(r));if(sum===null)return '—';for(const row of rows.value){if(duplicateProductRows.value.has(row.id)||row.ubicacion!==r.ubicacion||(r.productId?row.productId!==r.productId:row.productId||!r.codigo||row.codigo!==r.codigo))continue;const q=incomingQuantity(row);if(q===null)return '—';sum+=q}return display(sum)}
+function projected(r){
+ if(!r.productId)return '—'
+ const incoming=rows.value.filter(row=>!duplicateProductRows.value.has(row.id)&&row.ubicacion===r.ubicacion&&row.productId===r.productId).map(incomingQuantity)
+ return receiptProjection(current(r),incoming)
+}
 function remove(id){if(rows.value.length<=1)return;rows.value=rows.value.filter(r=>r.id!==id);errors.value={};snapshot.value=null}
 function totalContent(r){const a=decimal(r.cantidad),b=decimal(r.contenido);return a===null||b===null?'—':display(a*b/1000000n)}
 const unitLabel=r=>({KG:'kg',G:'g',LB:'lb',OZ:'oz',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'porciones',UNIDAD:'unid.',CAJA:'cajas',SACO:'sacos',BOTE:'botes',ARROBA:'arrobas'}[String(stockUnit(r)).toUpperCase()]||stockUnit(r))
 const priceByPound=r=>r.presentacion==='granel'&&['KG','G','LB','OZ'].includes(String(stockUnit(r)).toUpperCase())
 const priceUnit=r=>beveragePackage(r)?'caja/cartón':priceByPound(r)?'lb':unitLabel(r)
 const lineCents=r=>receiptLineCents(r.cantidad,r.costo,stockUnit(r),priceByPound(r))
+const captureLineTotal=row=>{const quantity=decimal(row.cantidad),cost=decimal(row.costo);return quantity===null||cost===null||quantity<=0n||cost<=0n?'— —':inventoryMoney(lineCents(row))}
 function projectedValue(r){
  const balance=(catalog.value?.balances||[]).find(b=>b.product_id===r.productId&&b.ubicacion_id===r.ubicacion)
  if(r.productId&&balance&&balance.valor_inventario==null)return null
@@ -328,6 +390,8 @@ function projectedValue(r){
  return cents
 }
 const total=computed(()=>inventoryMoney(rows.value.reduce((sum,r)=>sum+(lineCents(r)??0n),0n)))
+const summaryRows=computed(()=>rows.value.filter(row=>!blankRow(row)&&prepared(row)))
+const summaryTotal=computed(()=>inventoryMoney(summaryRows.value.reduce((sum,row)=>sum+(lineCents(row)??0n),0n)))
 const duplicateProductMessage = 'Este producto ya se está ingresando en esta carga. Añade la cantidad en la primera fila de ese producto o selecciona otro.'
 const duplicateProductRows = computed(() => {
  const seen = new Set()
@@ -343,19 +407,20 @@ const duplicateProductRows = computed(() => {
 function validateRows(candidates){
  const result={}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(header.fecha))result.header='Indica la fecha de recepción.'
- if(!/^[0-9]{0,50}$/.test(header.documento))result.header='La factura debe contener solo números y un máximo de 50 caracteres.'
+ if(!/^[a-zA-Z0-9]{0,30}$/.test(header.documento))result.header='La factura debe contener solo letras y números, con un máximo de 30 caracteres.'
  if(header.observaciones.length>500)result.header='Las observaciones de la recepción admiten hasta 500 caracteres.'
  for(const r of candidates){const e=[],content=decimal(r.contenido),q=decimal(r.cantidad),cost=decimal(r.costo)
  if(r.mode==='existing'&&!r.productId)e.push('Selecciona un insumo existente o utiliza Registrar nuevo insumo.');
  if(!r.nombre.trim()||!r.categoria.trim()||!r.presentacion||!r.proveedor.trim()||!locations.value.some(l=>l.id===r.ubicacion))e.push('Completa nombre, categoría, presentación, ubicación y proveedor.')
  const product=productOptions.value.find(p=>p.id===r.productId),productMode=product?.modalidad_stock||(r.presentacion==='porcion'?'porcionado':'bruto')
  const conservationType=locations.value.find(location=>location.id===r.ubicacion)?.tipo_conservacion
- if(!compatibleConservation(catalog.value?.conservationEnforced,conservationType,product?.tipos_conservacion))e.push('Selecciona un insumo compatible con el tipo de conservación de la ubicación.')
+ if(!compatibleConservation(true,conservationType,product?.tipos_conservacion))e.push('Selecciona un insumo compatible con el tipo de conservación de la ubicación.')
  if(!compatibleInventoryMode(locations.value.find(l=>l.id===r.ubicacion)?.modalidad_stock,productMode))e.push('El insumo no corresponde a la modalidad de almacenamiento de esta ubicación.')
  if(!r.codigo.trim())e.push('Selecciona la categoría para generar el código automático.')
  if(!fixedLocation.value||r.ubicacion!==fixedLocation.value)e.push('Abre el ingreso desde la ubicación en la que deseas trabajar.')
  if(duplicateProductRows.value.has(r.id))e.push(duplicateProductMessage)
- if(content===null||content<=0n||q===null||q<=0n||cost===null)e.push('Contenido y cantidad deben ser positivos; costo no negativo. Máximo 6 decimales.')
+ if(content===null||content<=0n||q===null||q<=0n||cost===null||cost<=0n)e.push('Contenido, cantidad y costo deben ser mayores que cero. Máximo 6 decimales.')
+ if(!/^\d{1,5}(?:\.\d{1,6})?$/.test(r.cantidad)||!/^\d{1,5}(?:\.\d{1,6})?$/.test(r.costo))e.push('Cantidad y costo unitario admiten como máximo cinco dígitos enteros y seis decimales.')
  if(wholeReceiptQuantity(r)&&q!==null&&q%1000000n!==0n)e.push('Registra un número entero de empaques completos; usa granel para cantidades sueltas.')
  if(r.unidad==='unidad'&&content!==null&&content%1000000n!==0n)e.push('El contenido en unidades debe ser entero.')
  if(!units.some(([u])=>u===r.unidad)&&!(r.mode==='existing'&&productOptions.value.some(p=>p.id===r.productId&&(p.unidad_contenido||p.unidad_base).toLowerCase()===r.unidad.toLowerCase())))e.push('Selecciona la unidad del contenido.')
@@ -375,8 +440,44 @@ const blankRow=r=>!r.productId&&!r.nombre.trim()&&!r.categoria&&!r.cantidad&&!r.
 function combinedObservations(row){return [row.observaciones,row.perecedero&&row.conservacion?'Conservación: '+row.conservacion:''].filter(Boolean).join('\n')}
 function rowSignature(row){const {expanded,preparedSignature,newRegistered,...data}=row;return JSON.stringify(data)}
 function prepared(row){return row.preparedSignature===rowSignature(row)}
-function minimum(row){return (catalog.value?.minimums||[]).find(m=>m.product_id===row.productId&&m.ubicacion_id===row.ubicacion)?.minimo??''}
-function lowStock(row){const min=decimal(minimum(row)),quantity=decimal(current(row));return Boolean(row.productId)&&min!==null&&quantity!==null&&quantity<=min}
+const previouslyEnteredRows=reactive(new Set())
+function previouslyEntered(row){return Boolean(row.preparedSignature)||previouslyEnteredRows.has(row.id)}
+function editFieldMessage(row,field){
+ if(!previouslyEntered(row))return ''
+ const value=String(row[field]??'').trim()
+ if(!value)return 'No puedes dejar el campo vacío.'
+ if(!['cantidad','costo'].includes(field))return ''
+ const number=decimal(value)
+ if(number===0n)return field==='costo'?'No puedes dejar el monto en cero.':'La cantidad debe ser mayor que cero.'
+ return ''
+}
+function editRowHasFieldError(row){return ['cantidad','costo','lookup','proveedor',...(row.sinVencimiento?[]:['vencimiento'])].some(field=>editFieldMessage(row,field))}
+function beginRowEdit(row){
+ if(row.preparedSignature)previouslyEnteredRows.add(row.id)
+}
+async function finishRowEdit(row,event){
+ const element=event.currentTarget
+ if(element.contains(event.relatedTarget))return
+ await nextTick()
+ if(element.contains(document.activeElement)||saving.value||saved.value||!rows.value.includes(row))return
+ if(!previouslyEnteredRows.has(row.id)||prepared(row))return
+ if(editRowHasFieldError(row)){const updated={...errors.value};delete updated[row.id];errors.value=updated;snapshot.value=null;return}
+ const result=validateRows([row])
+ if(duplicateProductRows.value.has(row.id))result[row.id]=duplicateProductMessage
+ if(row.mode==='new'&&(!row.newRegistered||row.expanded))result[row.id]='Completa el registro del insumo antes de agregarlo.'
+ const updatedErrors={...errors.value}
+ delete updatedErrors[row.id]
+ Object.assign(updatedErrors,result)
+ errors.value=updatedErrors
+ snapshot.value=null
+ if(Object.keys(result).length)return
+ row.preparedSignature=rowSignature(row)
+ persistDraft()
+}
+
+function minimum(row){return (catalog.value?.minimums||[]).find(m=>m.product_id===row.productId&&(m.ubicacion_id===row.ubicacion||m.ubicacion_id===null))?.minimo??''}
+function noStock(row){return Boolean(row.productId)&&decimal(current(row))===0n}
+function lowStock(row){const min=decimal(minimum(row)),quantity=decimal(current(row));return Boolean(row.productId)&&min!==null&&quantity!==null&&quantity>0n&&quantity<=min}
 function minimumLabel(row){const value=minimum(row);return value===''?'Sin mínimo':new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(value))+' '+(({PORCION:'porciones',UNIDAD:'unidades'}[productOptions.value.find(p=>p.id===row.productId)?.unidad_base]||productOptions.value.find(p=>p.id===row.productId)?.unidad_base||unitLabel(row)))}
 function lookupProduct(row){const value=row.lookup.trim().toLocaleLowerCase();const product=productsForRow(row).find(p=>p.nombre.toLocaleLowerCase()===value);if(product){if(product.id!==row.productId){row.productId=product.id;chooseExisting(row);row.lookup=product.nombre}}else if(row.productId){Object.assign(row,{productId:'',codigo:'',nombre:'',categoria:'',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',proveedor:sharedSupplier.enabled?sharedSupplier.name:'',lote:'',vencimiento:'',condicion:'',preparedSignature:''})}}
 function canEnter(row){return !saving.value&&!(row.mode==='new'&&(!row.newRegistered||row.expanded))&&!Object.keys(validateRows([row])).length}
@@ -425,14 +526,21 @@ function erroresRevision(candidates,fechaMaxima){
  }
  return result
 }
-const puedeRevisar=computed(()=>!fichaMovilAbierta.value&&!saving.value&&!saved.value&&!pending.value&&!catalogPending.value&&!error.value&&!catalogError.value&&canReceive.value&&!Object.keys(erroresRevision(filasRevision.value,today())).length)
-function review(){
+const reviewing=ref(false)
+const puedeRevisar=computed(()=>!reviewing.value&&!fichaMovilAbierta.value&&!saving.value&&!saved.value&&!pending.value&&!catalogPending.value&&!error.value&&!catalogError.value&&canReceive.value&&!Object.keys(erroresRevision(filasRevision.value,today())).length)
+async function review(){
+ if(reviewing.value)return
  if(fichaMovilAbierta.value||saving.value||saved.value||pending.value||catalogPending.value||error.value||catalogError.value||!canReceive.value)return
+ reviewing.value=true
+ try{
+ await Promise.all([refreshCatalog({preserveData:true}),refreshLocations({preserveData:true})])
+ if(catalogError.value||error.value){saveError.value='No se pudo actualizar el inventario actual. Reintenta antes de confirmar.';return}
  maxReceiptDate.value=today()
  const candidates=filasRevision.value
  const result=erroresRevision(candidates,maxReceiptDate.value)
  errors.value=result;if(Object.keys(result).length){for(const r of rows.value)if(result[r.id]&&r.mode==='new')r.expanded=true;return}
  snapshot.value={reviewedAt:new Date().toISOString(),header:{...header},rows:candidates.map(r=>({...r,currentLabel:currentVisible(r),projectedLabel:projected(r),unitLabel:quantityUnit(r),incomingUnit:incomingUnit(r),priceUnit:priceUnit(r),lineTotal:inventoryMoney(lineCents(r)),total:totalContent(r),ubicacionNombre:locations.value.find(l=>l.id===r.ubicacion).nombre})),total:total.value};const payload={header:{...header},rows:candidates.map(r=>({...r,observaciones:combinedObservations(r),temperatura:'',productId:r.mode==='existing'?r.productId:null,minimo:'',costoUnidad:priceByPound(r)?'lb':'base'}))};if(!requestBody||JSON.stringify({...requestBody,operation:undefined})!==JSON.stringify(payload))requestBody={...payload,operation:operationUuid()};saveError.value='';persistDraft();dialog.value.showModal()
+ }finally{reviewing.value=false}
 }
 const receiptPrintError=ref('')
 const preparingReceiptPrint=ref(false)
@@ -529,7 +637,7 @@ async function confirm(){
  saveError.value=message||(status===401?'La sesión venció. Inicia sesión nuevamente; el borrador se conserva.':status===403?'No tienes autorización para registrar esta recepción.':status>=500?'El servidor no pudo completar la confirmación. Conserva los datos y reintenta con la misma clave para evitar duplicados.':'No se recibió una confirmación del servidor. Comprueba la conexión con el backend y reintenta sin cambiar los datos para evitar duplicados.')}
  finally{saving.value=false}
 }
-function finishReceipt(){successDialog.value?.close();if(props.embedded)emit('completed');else navigateTo('/inventario')}
+function finishReceipt(){successDialog.value?.close();if(props.embedded)emit('completed');else navigateTo(returnDestination.value)}
 function newReceipt(){receiptDetailRequest=null;receiptFile.value=null;receiptPrintError.value='';clearStoredDraft();draftNotice.value='';lastEdit=0;emit('draft');Object.assign(sharedSupplier,{enabled:false,name:''});rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.hora=horaLocal();header.documento='';header.observaciones='';header.adjunto=null;refreshCatalog();refreshLocations()}
 await Promise.all([initialLocations, initialCatalog])
 capturaCompacta.value = pantallaCaptura?.matches ?? false
@@ -537,7 +645,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 <template>
  <component :is="embedded?'div':EstructuraSistema" v-if="session" view="inventario"><main class="inventory-main inventory-entry-main" :class="{'entry-compact-capture':capturaCompacta}"><header class="inventory-page-heading entry-page-heading">
    <h1 class="entry-load-title"><IconoAplicacion name="list" />Inventario a Cargar</h1>
-   <NuxtLink v-if="!embedded" class="inventory-secondary-button entry-back-link" to="/inventario">Regresar</NuxtLink>
+   <BotonRegresarInventario v-if="!embedded" class="entry-back-link" :to="returnDestination" />
    <p>Completa cada producto y el lote recibido. Agrega una fila por presentación, lote y ubicación.</p>
  </header>
 
@@ -582,7 +690,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <div class="inventory-pack-grid"><CalendarioVencimiento v-model="header.fecha" v-model:hora="header.hora" class="entry-header-date" label="Fecha y hora de recepción"
    :min="minReceiptDate" :max="maxReceiptDate" required @opening="maxReceiptDate=today()">
    <small>Desde {{ minReceiptDate }} hasta {{ maxReceiptDate }}.</small>
- </CalendarioVencimiento><label ref="observationsLabel" class="entry-header-observations">Observaciones de la recepción<textarea ref="observationsField" v-model="header.observaciones" maxlength="500" rows="5" /></label><label class="entry-header-location">Ubicación<input :value="locations.find(l=>l.id===fixedLocation)?.nombre||'Sin ubicación seleccionada'" disabled aria-label="Ubicación de la recepción" /></label><label class="entry-header-document">Número de factura / documento<input v-inventory-number v-model="header.documento" inputmode="numeric" pattern="[0-9]*" maxlength="50" @input="numericInvoice" /></label><section class="entry-invoice"><label class="entry-invoice-upload"><span>Adjuntar factura <small class="entry-attachment-formats">PDF, JPG, PNG, HEIC/HEIF · Máx. 7 MB</small></span><span class="entry-file-picker"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /><span class="entry-file-button" aria-hidden="true">Seleccionar archivo</span><span class="entry-file-name" :title="header.adjunto?.nombre||''">{{ header.adjunto?.nombre || 'Ningún archivo seleccionado' }}</span></span></label></section></div></div><aside v-show="header.adjunto" :style="{'--preview-start':previewTop+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div ref="previewFrame" class="entry-invoice-preview" :class="{'is-empty': !header.adjunto,'is-portrait':previewImageRatio>0&&previewImageRatio<1}" :style="{'--portrait-preview-width':portraitPreviewWidth+'px'}"><template v-if="header.adjunto"><div ref="previewMedia" class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><p v-else-if="attachmentPreviewLoading" class="entry-preview-error" role="status">Preparando vista previa HEIC…</p><img v-else-if="!attachmentPreviewError" :src="attachmentUrl" alt="Vista previa de la factura" @load="previewImageLoaded" @error="attachmentPreviewError=true" /><p v-else class="entry-preview-error">Este navegador no pudo mostrar la imagen. El archivo original sigue adjunto.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside>
+ </CalendarioVencimiento><label ref="observationsLabel" class="entry-header-observations"><span class="entry-field-title">Observaciones de la recepción</span><textarea ref="observationsField" v-model="header.observaciones" maxlength="500" rows="5" /></label><label class="entry-header-location"><span class="entry-field-title">Ubicación</span><input :value="locations.find(l=>l.id===fixedLocation)?.nombre||'Sin ubicación seleccionada'" disabled aria-label="Ubicación de la recepción" /></label><label class="entry-header-document"><span class="entry-field-title">Número de factura / documento</span><input v-model="header.documento" type="text" pattern="[a-zA-Z0-9]{0,30}" maxlength="30" @input="alphanumericInvoice" /></label><section class="entry-invoice"><label class="entry-invoice-upload"><span><span class="entry-field-title">Adjuntar factura</span> <small class="entry-attachment-formats">PDF, JPG, PNG, HEIC/HEIF · Máx. 7 MB</small></span><span class="entry-file-picker"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /><span class="entry-file-button" aria-hidden="true">Seleccionar archivo</span><span class="entry-file-name" :title="header.adjunto?.nombre||''">{{ header.adjunto?.nombre || 'Ningún archivo seleccionado' }}</span></span></label></section></div></div><aside v-show="header.adjunto" :style="{'--preview-start':previewTop+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div ref="previewFrame" class="entry-invoice-preview" :class="{'is-empty': !header.adjunto,'is-portrait':previewImageRatio>0&&previewImageRatio<1}" :style="{'--portrait-preview-width':portraitPreviewWidth+'px'}"><template v-if="header.adjunto"><div ref="previewMedia" class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><p v-else-if="attachmentPreviewLoading" class="entry-preview-error" role="status">Preparando vista previa HEIC…</p><img v-else-if="!attachmentPreviewError" :src="attachmentUrl" alt="Vista previa de la factura" @load="previewImageLoaded" @error="attachmentPreviewError=true" /><p v-else class="entry-preview-error">Este navegador no pudo mostrar la imagen. El archivo original sigue adjunto.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside>
  <section class="entry-shared-supplier" aria-label="Proveedor de la carga">
   <p id="entry-shared-help" class="entry-shared-help" role="status"
     :class="{'is-warning':bloqueaActivarProveedor || (sharedSupplier.enabled && bloqueaEditarProveedor)}">
@@ -593,10 +701,10 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   <div class="entry-shared-toggle">
    <input type="checkbox" :checked="sharedSupplier.enabled" :disabled="bloqueaActivarProveedor"
      aria-labelledby="entry-shared-question" aria-describedby="entry-shared-help" @change="cambiarProveedorComun" />
-   <span id="entry-shared-question">¿Toda la carga pertenece a un mismo proveedor?</span>
+   <span id="entry-shared-question" class="entry-field-title">¿Toda la carga pertenece a un mismo proveedor?</span>
   </div>
   <div class="entry-shared-select" :class="{'is-disabled':bloqueaEditarProveedor}">
-   <span>Proveedor de toda la carga</span>
+   <span class="entry-field-title">Proveedor de toda la carga</span>
    <button v-if="sharedSupplier.enabled && bloqueaEditarProveedor" type="button" class="entry-locked-supplier"
      aria-describedby="entry-shared-help" disabled>
     {{ sharedSupplier.name || 'Seleccionar proveedor…' }}
@@ -610,27 +718,26 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <p class="inventory-preview-note entry-capture-help entry-desktop-only">Selecciona un insumo por nombre para reabastecerlo. Se completan sus datos de catálogo. Completa los datos del producto y pulsa Ingresar para preparar la siguiente fila. Solo Confirmar registra la recepción. El total proyectado es estimado; el servidor valida el saldo al confirmar.</p>
  <p v-if="errors.header" role="alert" class="inventory-validation-banner">{{ errors.header }}</p>
  <CapturaRecepcionMovil :visible="capturaCompacta" :resumed-row-id="resumedRowId" :rows="rows" :helpers="mobileHelpers" :errors="errors" :supplier-options="supplierOptions" :shared-supplier="sharedSupplier" :min-expiry="maxReceiptDate" :busy="saving" @editando="fichaMovilAbierta=$event" />
- <section class="entry-capture-table entry-desktop-only" :class="{ 'entry-desktop-header': desktopBrowser }">
+ <section class="entry-capture-table entry-desktop-only" :class="{ 'entry-desktop-header': desktopBrowser, 'entry-has-portions': rows.some(row=>row.presentacion==='porcion') }">
  <h3 class="inventory-list-title">Productos a ingresar</h3>
- <div ref="scrollRegion" :style="{'--entry-visible-width':visibleWidth+'px'}" class="inventory-entry-scroll inventory-entry-compact" role="region" aria-label="Captura de inventario" tabindex="0"><table class="inventory-entry-grid" role="table" aria-label="Productos a ingresar"><colgroup><col v-for="(width,index) in (desktopBrowser ? desktopEntryColumnWidths : entryColumnWidths)" :key="index" :style="{width:width+'%'}" /></colgroup><thead role="rowgroup"><tr role="row"><th v-for="c in captureColumns" role="columnheader" :key="c" scope="col" :aria-label="c||'Acciones'">{{ c }}</th></tr></thead><TransitionGroup name="receipt-row" tag="tbody" role="rowgroup"><template v-for="(r,index) in rows" :key="r.id"><tr role="row" :class="{'entry-portioned-row':r.presentacion==='porcion'}">
- <td role="cell" data-label="#" class="entry-row-number">{{ index+1 }}</td>
+ <div ref="scrollRegion" :style="{'--entry-visible-width':visibleWidth+'px'}" class="inventory-entry-scroll inventory-entry-compact" role="region" aria-label="Captura de inventario" tabindex="0"><table class="inventory-entry-grid" role="table" aria-label="Productos a ingresar"><colgroup><col v-for="(width,index) in (desktopBrowser ? desktopEntryColumnWidths : entryColumnWidths)" :key="index" :style="{width:width+'%'}" /></colgroup><thead role="rowgroup"><tr role="row"><th v-for="c in captureColumns" role="columnheader" :key="c" scope="col" :aria-label="c||'Acciones'" :class="{'entry-header-field': ['Código','Nombre del producto','A ingresar','Costo unitario (L)','Proveedor *','Vencimiento'].includes(c), 'entry-header-emphasis': ['Nombre del producto','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Total de ingreso (L)','Proveedor *','Vencimiento','Acciones'].includes(c)}"><template v-if="stackedCaptureHeaders[c]"><span v-for="line in stackedCaptureHeaders[c]" :key="line" class="entry-header-line">{{ line }}</span></template><template v-else>{{ c }}</template></th></tr></thead><TransitionGroup name="receipt-row" tag="tbody" role="rowgroup"><template v-for="(r,index) in rows" :key="r.id"><tr role="row" @focusin="beginRowEdit(r)" @focusout="finishRowEdit(r,$event)" :class="{'entry-portioned-row':r.presentacion==='porcion'}">
+ <td role="cell" data-label="#" class="entry-row-number"><span class="entry-row-index">{{ index+1 }}</span></td>
  <td v-if="!desktopBrowser" role="cell" data-label="Código" class="entry-sticky-code"><input :value="r.codigo||''" :aria-label="`Código automático fila ${index+1}`" disabled class="entry-code-matte" /></td>
- <td role="cell" data-label="Nombre del producto" class="entry-sticky-name"><div class="entry-product-search"><input v-model="r.lookup" data-clear-without-confirmation :aria-label="`Seleccionar insumo fila ${index+1}`" placeholder="Buscar…" autocomplete="off" role="combobox" :aria-expanded="activeProduct===r.id" @focus="openProductSearch(r,$event)" @blur="blurProductSearch" @input="lookupProduct(r);activeProduct=r.id" @keydown.escape="activeProduct=null" /><span v-if="desktopBrowser && r.lookup" class="entry-product-label" aria-hidden="true">{{ r.lookup }}</span><div v-if="activeProduct===r.id" class="entry-product-menu" :style="productMenuStyle"><button type="button" @mousedown.prevent @click="newFromSearch(r)">+ Registrar nuevo insumo</button><button v-for="product in searchProducts(r)" :key="product.id" type="button" @mousedown.prevent @click="r.lookup=product.nombre;lookupProduct(r);activeProduct=null"><strong>{{ product.nombre }}</strong><small>{{ product.codigo }} · {{ product.categoria }} · {{ product.unidad_base === 'UNIDAD' ? 'unidades' : product.unidad_base === 'PORCION' ? 'porciones' : product.unidad_base }}</small></button></div></div></td>
+ <td role="cell" data-label="Nombre del producto" class="entry-sticky-name"><div class="entry-product-search" @focusout="leaveProductSearch" @keydown.esc.stop="activeProduct=null"><input v-model="r.lookup" data-clear-without-confirmation :aria-label="`Seleccionar insumo fila ${index+1}`" placeholder="Buscar…" autocomplete="off" role="combobox" :aria-expanded="activeProduct===r.id" @focus="openProductSearch(r,$event)" @click="openProductSearch(r,$event)" @input="lookupProduct(r);openProductSearch(r,$event)" /><span v-if="desktopBrowser && r.lookup" class="entry-product-label" aria-hidden="true">{{ r.lookup }}</span><small v-if="editFieldMessage(r,'lookup')" role="alert" class="entry-edit-tip">{{ editFieldMessage(r,'lookup') }}</small><div v-if="activeProduct===r.id" :ref="showProductMenu" :popover="desktopBrowser ? undefined : 'manual'" class="entry-product-menu" :style="productMenuStyle"><button type="button" @mousedown.prevent @click="newFromSearch(r)">+ Registrar nuevo insumo</button><button v-for="product in searchProducts(r)" :key="product.id" type="button" @mousedown.prevent @click="r.lookup=product.nombre;lookupProduct(r);activeProduct=null"><strong>{{ product.nombre }}</strong><small>{{ product.codigo }} · {{ product.categoria }} · {{ product.unidad_base === 'UNIDAD' ? 'unidades' : product.unidad_base === 'PORCION' ? 'porciones' : product.unidad_base }}</small></button></div></div></td>
 
 
- <td role="cell" data-label="Inventario actual"><span class="entry-inline-value"><strong>{{ currentVisible(r) }}</strong><span>{{ quantityUnit(r) }}</span></span><small v-if="r.presentacion==='porcion'" class="entry-portion-content">{{ portionContent(r) }} {{ r.unidad }} / porción</small><small v-if="lowStock(r)" class="entry-stock-warning">Stock bajo</small></td>
- <td role="cell" data-label="A ingresar" class="entry-incoming"><span :class="['entry-inline-input', 'entry-unit-field', {'is-count': ['unidades','porciones','cajas/cartones'].includes(incomingUnit(r))}]"><input v-inventory-number v-model="r.cantidad" :aria-label="`Cantidad fila ${index+1}`" :inputmode="wholeReceiptQuantity(r)?'numeric':'decimal'" maxlength="16" placeholder="0"/><span>{{ incomingUnit(r) }}</span></span><small v-if="beveragePackage(r)">{{ r.contenido }} unidades por caja/cartón</small></td>
- <td role="cell" data-label="Inventario nuevo" class="entry-projected"><span class="entry-inline-value"><strong>{{ projected(r) }}</strong><span>{{ quantityUnit(r) }}</span></span></td>
- <td role="cell" data-label="Costo unitario (L)"><span :class="['entry-inline-input', 'entry-unit-field', {'is-count': ['UNIDAD','PORCION'].includes(String(stockUnit(r)).toUpperCase())}]"><input v-inventory-number v-model="r.costo" :aria-label="`Costo fila ${index+1}`" inputmode="decimal" maxlength="16"/><span>/{{ priceUnit(r) }}</span></span></td>
- <td role="cell" data-label="Total de ingreso (L)">{{ inventoryMoney(lineCents(r)) }}</td>
- <td role="cell" data-label="Proveedor"><SelectorProveedor v-model="r.proveedor" :options="supplierOptions" :disabled="sharedSupplier.enabled&&Boolean(sharedSupplier.name)" :label="`Proveedor tabla fila ${index+1}`" :wrap-value="desktopBrowser" /></td>
+ <td role="cell" data-label="Inventario actual"><span class="entry-inline-value entry-unit-field"><strong>{{ currentVisible(r) }}</strong><span>{{ captureUnit(r,quantityUnit(r)) }}</span></span><div class="entry-stock-notes"><small v-if="r.presentacion==='porcion'" class="entry-portion-content">{{ portionContent(r) }} {{ r.unidad }} / porc.</small><small v-if="noStock(r)" class="entry-stock-warning">Sin stock</small><small v-else-if="lowStock(r)" class="entry-stock-warning">Stock bajo</small></div></td>
+ <td role="cell" data-label="A ingresar" class="entry-incoming"><span class="entry-inline-input entry-unit-field"><input v-inventory-number data-max-integer-digits="5" v-model="r.cantidad" :aria-invalid="Boolean(editFieldMessage(r,'cantidad'))" :aria-describedby="editFieldMessage(r,'cantidad')?`entry-edit-${r.id}-cantidad`:undefined" :aria-label="`Cantidad fila ${index+1}`" :inputmode="wholeReceiptQuantity(r)?'numeric':'decimal'" maxlength="16" placeholder="0"/><span>{{ captureUnit(r,incomingUnit(r)) }}</span><small v-if="editFieldMessage(r,'cantidad')" :id="`entry-edit-${r.id}-cantidad`" role="alert" class="entry-edit-tip">{{ editFieldMessage(r,'cantidad') }}</small></span><small v-if="beveragePackage(r)">{{ r.contenido }} unidades por caja/cartón</small></td>
+ <td role="cell" data-label="Inventario nuevo" class="entry-projected"><span class="entry-inline-value entry-unit-field"><strong>{{ projected(r) }}</strong><span>{{ captureUnit(r,quantityUnit(r)) }}</span></span></td>
+ <td role="cell" data-label="Costo unitario (L)"><span class="entry-inline-input entry-unit-field"><input v-inventory-number data-max-integer-digits="5" v-model="r.costo" :aria-invalid="Boolean(editFieldMessage(r,'costo'))" :aria-describedby="editFieldMessage(r,'costo')?`entry-edit-${r.id}-costo`:undefined" :aria-label="`Costo fila ${index+1}`" inputmode="decimal" maxlength="16"/><span>/{{ captureUnit(r,priceUnit(r)) }}</span><small v-if="editFieldMessage(r,'costo')" :id="`entry-edit-${r.id}-costo`" role="alert" class="entry-edit-tip">{{ editFieldMessage(r,'costo') }}</small></span></td>
+ <td role="cell" data-label="Total de ingreso (L)"><span class="entry-line-total">{{ captureLineTotal(r) }}</span></td>
+ <td role="cell" data-label="Proveedor"><SelectorProveedor v-model="r.proveedor" :options="supplierOptions" :disabled="sharedSupplier.enabled&&Boolean(sharedSupplier.name)" :label="`Proveedor tabla fila ${index+1}`" direction="down" :anchored="desktopBrowser" :wrap-value="desktopBrowser" :error-message="editFieldMessage(r,'proveedor')" /></td>
 
- <td role="cell" data-label="Vencimiento"><input v-model="r.vencimiento" type="date" :min="maxReceiptDate" @focus="maxReceiptDate=today()" @change="validateExpiryInput(r,$event)" :aria-label="`Vencimiento tabla fila ${index+1}`" :required="r.perecedero" /></td>
+ <td role="cell" data-label="Vencimiento"><span class="entry-date-field"><input v-model="r.vencimiento" type="date" :min="maxReceiptDate" @focus="maxReceiptDate=today()" @change="validateExpiryInput(r,$event)" :aria-label="`Vencimiento tabla fila ${index+1}`" :required="r.perecedero" /><small v-if="!r.sinVencimiento && editFieldMessage(r,'vencimiento')" role="alert" class="entry-edit-tip">{{ editFieldMessage(r,'vencimiento') }}</small></span></td>
 
- <td role="cell" data-label="Observaciones"><input v-model="r.observaciones" :title="r.observaciones || undefined" :aria-label="`Observaciones tabla fila ${index+1}`" maxlength="100" placeholder="Opcional" /></td>
- <td role="cell" data-label="Acciones" class="entry-row-actions"><button v-if="rows.length>1 && !blankRow(r)" type="button" class="entry-detail-button entry-delete-row" :aria-label="`Borrar fila ${index+1}`" title="Borrar fila" @click="remove(r.id)"><IconoAplicacion name="trash" /></button><button v-if="!prepared(r)" :disabled="!canEnter(r)" type="button" class="entry-detail-button entry-insert-row" :aria-label="`Ingresar fila ${index+1}`" @click="enterRow(r)">Ingresar</button></td>
+ <td role="cell" data-label="Acciones" class="entry-row-actions"><div class="entry-row-action-buttons"><button v-if="!previouslyEntered(r)" :disabled="!canEnter(r)" type="button" class="entry-detail-button entry-insert-row" :aria-label="`Ingresar fila ${index+1}`" @click="enterRow(r)">Ingresar</button><button v-if="rows.length>1 && !blankRow(r)" type="button" class="entry-detail-button entry-delete-row" :aria-label="`Borrar fila ${index+1}`" title="Borrar fila" @click="remove(r.id)"><IconoAplicacion name="trash" /></button></div></td>
  </tr>
- <tr role="row" v-if="duplicateProductRows.has(r.id) || errors[r.id]"><td role="cell" :colspan="captureColumns.length" class="inventory-entry-error"><span role="alert" :class="{ 'entry-duplicate-warning': duplicateProductRows.has(r.id) }">Fila {{ index+1 }}: {{ duplicateProductRows.has(r.id) ? duplicateProductMessage : errors[r.id] }}</span></td></tr></template></TransitionGroup></table></div>
+ <tr role="row" v-if="duplicateProductRows.has(r.id) || (errors[r.id] && !editRowHasFieldError(r))"><td role="cell" :colspan="captureColumns.length" class="inventory-entry-error"><span role="alert" :class="{ 'entry-duplicate-warning': duplicateProductRows.has(r.id) }">Fila {{ index+1 }}: {{ duplicateProductRows.has(r.id) ? duplicateProductMessage : errors[r.id] }}</span></td></tr></template></TransitionGroup></table></div>
  </section>
 
  <datalist id="entry-supplier-options"><option v-for="p in catalog?.suppliers||[]" :key="p.id" :value="p.nombre" :label="p.codigo" /></datalist>
@@ -638,7 +745,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <datalist id="entry-categories"><option v-for="c in ['Carnes','Pescados','Mariscos','Granos','Condimentos','Panificación','Bebidas','Verduras','Frutas','Lácteos']" :key="c" :value="c" /></datalist>
 
 
- <section class="entry-load-summary" aria-label="Total de la carga"><div class="entry-summary-heading"><IconoAplicacion name="cart" /><div><h3>Total carga</h3><p>{{ rows.filter(r=>!blankRow(r)).length }} insumos · Valor de los productos a ingresar</p></div></div><div class="entry-summary-products"><IconoAplicacion name="box" /><div><span>Productos</span><strong>{{ rows.filter(r=>!blankRow(r)).length }} <small>insumos</small></strong></div></div><div class="inventory-entry-total entry-summary-amount" aria-live="polite"><IconoAplicacion name="coins" /><div><span>Total estimado</span><strong>{{ total }}</strong></div></div></section>
+ <section class="entry-load-summary" aria-label="Total de la carga"><div class="entry-summary-heading"><IconoAplicacion name="cart" /><div><h3>Total carga</h3><p>{{ summaryRows.length }} insumos · Valor de los productos a ingresar</p></div></div><div class="entry-summary-products"><IconoAplicacion name="box" /><div><span>Productos</span><strong>{{ summaryRows.length }} <small>insumos</small></strong></div></div><div class="inventory-entry-total entry-summary-amount" aria-live="polite"><IconoAplicacion name="coins" /><div><span>Total estimado</span><strong>{{ summaryTotal }}</strong></div></div></section>
  <footer class="management-form-footer inventory-entry-review-footer"><button type="submit" class="inventory-primary-button" :disabled="!puedeRevisar">Confirmar ingreso</button></footer>
  </form>
  <dialog ref="dialog" class="inventory-confirm-dialog entry-review-dialog" aria-labelledby="entry-review-title"><header class="entry-review-heading"><div><h2 id="entry-review-title">Revisión y Confirmación de Inventario</h2><p>Comprueba los productos y valores antes de registrar la recepción.</p></div><button type="button" class="dialog-close entry-review-close" :disabled="saving" aria-label="Cerrar revisión" @click="dialog.close()"><IconoAplicacion name="close" /></button></header>
@@ -689,7 +796,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <div class="entry-review-total entry-desktop-only"><span class="entry-review-count"><IconoAplicacion name="box" aria-hidden="true" />{{ snapshot.rows.length }} {{ snapshot.rows.length === 1 ? 'producto' : 'productos' }}</span><strong>Total: {{ snapshot.total }}</strong></div>
  </div>
  <p class="inventory-preview-note entry-review-note">Al confirmar declaras que los productos recibidos están íntegros. Se registrarán en la ubicación indicada; la fecha y hora definitivas las asignará el servidor.</p></div>
- <p v-if="saveError" role="alert" class="inventory-validation-banner">{{ saveError }}</p><footer class="entry-review-footer"><button type="button" class="inventory-secondary-button" :disabled="saving" @click="dialog.close()">Volver a Editar</button><button type="button" class="inventory-primary-button" :disabled="saving||!canReceive" @click="confirm">{{ saving?'Registrando…':'Confirmar y Registrar Inventario' }}</button></footer></dialog>
+ <p v-if="saveError" role="alert" class="inventory-validation-banner">{{ saveError }}</p><footer class="entry-review-footer"><BotonRegresarInventario  :disabled="saving" @click="dialog.close()">Volver a Editar</BotonRegresarInventario><button type="button" class="inventory-primary-button" :disabled="saving||!canReceive" @click="confirm">{{ saving?'Registrando…':'Confirmar y Registrar Inventario' }}</button></footer></dialog>
  </main></component>
 </template>
 
@@ -928,7 +1035,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-success-dialog p{line-height:1.6;opacity:.8}
 .entry-success-dialog>.inventory-primary-button{margin-top:12px}
 :global(html[data-theme=dark] .entry-success-dialog){background:#252a38;color:#edf1f9}
-.entry-registered-dialog{width:min(560px,calc(100% - 24px));padding:clamp(14px,4vw,26px);container-type:inline-size}
+.entry-registered-dialog{width:min(460px,calc(100% - 24px));padding:clamp(14px,4vw,26px);container-type:inline-size}
 .entry-registered-dialog h2{font-weight:800;margin:4px 0 8px}
 .entry-registered-dialog p{margin:8px 0;line-height:1.4}
 .entry-registered-dialog .entry-success-mark{padding:14px;margin:0 0 14px}
@@ -953,7 +1060,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 }
 .entry-reception-description{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:10px 0 20px;font-size:13px;line-height:1.6;color:var(--entry-muted)}.entry-reception-description strong{color:var(--entry-ink);font-weight:600}
 @media(min-width:1001px){.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;width:37.5%}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{width:56.25%}}
-.entry-product-search{position:relative}.entry-product-menu{position:absolute;z-index:25;top:100%;left:0;min-width:240px;max-height:260px;overflow:auto;background:var(--entry-control);color:var(--entry-ink);border:1px solid var(--entry-lines);border-radius:10px;box-shadow:0 10px 26px #0004}.entry-product-menu button{display:block;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:inherit}.entry-product-menu button:first-child{color:#ee344b;font-weight:600}.entry-product-menu button:hover{background:#8292ae22}.entry-product-menu small{display:block}
+.entry-product-search{position:relative}.entry-product-menu{position:absolute;z-index:25;top:100%;left:0;box-sizing:border-box;max-height:260px;overflow:auto;overscroll-behavior:contain;background:var(--entry-control);color:var(--entry-ink);border:1px solid var(--entry-lines);border-radius:10px;box-shadow:0 10px 26px #0004}.entry-product-menu button{display:block;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:inherit}.entry-product-menu button:first-child{color:#ee344b;font-weight:600}.entry-product-menu button:hover{background:#8292ae22}.entry-product-menu small{display:block}
 .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr);grid-template-rows:auto auto;align-items:start}
 .inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3;width:100%}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2;width:100%}.entry-invoice{grid-column:3;grid-row:1/3;display:grid;gap:10px}.entry-invoice label{display:grid;gap:6px}.entry-invoice-preview{display:grid;gap:8px}.entry-invoice-preview img,.entry-invoice-preview object{width:100%;max-height:200px;object-fit:contain;border-radius:8px}.entry-invoice-preview object{height:180px}
 @media(max-width:750px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.entry-invoice{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2}}
@@ -1065,25 +1172,16 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .entry-document-preview .entry-invoice-preview>button{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;justify-self:stretch}
 .inventory-entry-main .inventory-entry-grid :is(th,td){text-align:center;vertical-align:middle}
 .inventory-entry-main .inventory-entry-grid td input{text-align:center;box-sizing:border-box;min-width:0;max-width:100%}
-.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]) input{width:7ch;max-width:100%;padding-inline:5px;margin-inline:auto}
 .inventory-entry-main .inventory-entry-grid .entry-inline-input{justify-content:center;align-items:center}
 .inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:100%;font-size:12px;padding-inline:5px}
 .inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:90%;margin-inline:auto}
 .inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{width:auto;min-height:30px;padding:3px 8px;margin:0 auto;white-space:nowrap}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field{position:relative;display:flex;flex-direction:row;flex-wrap:nowrap;gap:3px;justify-content:center;align-items:center}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field>span{order:-1;flex:none;font-size:11px;line-height:1.2}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field input{margin:0;flex:0 1 7ch}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field.is-count>span{position:absolute;top:calc(100% + 2px);left:0;width:100%;text-align:center;font-size:10px;overflow-wrap:anywhere}
 .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:16px}
 /* Desktop fields keep the same size for empty, selected and edited rows. */
 @container entry-form (min-width:901px){
  .inventory-entry-main .inventory-entry-grid{min-width:1040px;table-layout:fixed}
  .inventory-entry-main .inventory-entry-grid td:not([colspan]) input{width:100%;max-width:100%;margin:0;box-sizing:border-box}
  .inventory-entry-main .inventory-entry-grid .entry-code-matte{max-width:100%}
- .inventory-entry-main .inventory-entry-grid .entry-unit-field{display:flex;flex-direction:row;gap:5px}
- .inventory-entry-main .inventory-entry-grid .entry-unit-field input{flex:1 1 60px;width:60px;max-width:74px;margin:0}
- .inventory-entry-main .inventory-entry-grid .entry-unit-field>span,
- .inventory-entry-main .inventory-entry-grid .entry-unit-field.is-count>span{position:static;order:1;width:auto;font-size:10px}
  .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:8px}
 }
 .entry-shared-supplier{margin:12px 0 0;padding:16px;border:1px solid var(--entry-lines);border-radius:10px;background:var(--entry-control);color:var(--entry-ink)}
@@ -1109,13 +1207,9 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 @container entry-form (min-width:901px){.inventory-entry-main .entry-document-preview .entry-invoice-preview{top:var(--preview-start,0px)}}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{right:auto;width:var(--portrait-preview-width);max-width:100%;justify-self:start}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait .entry-preview-media{padding:2px}
-/* Compact receipt table: headers and input units stay on one line. */
+/* Compact receipt table keeps its headers on one line. */
 .inventory-entry-main .inventory-entry-grid{min-width:1320px}
 .inventory-entry-main .inventory-entry-grid thead th{white-space:nowrap;padding-block:10px}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field{flex-direction:row;flex-wrap:nowrap;gap:5px}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field input{flex:1 1 60px;width:60px;max-width:74px;min-width:0;margin:0}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field>span,
-.inventory-entry-main .inventory-entry-grid .entry-unit-field.is-count>span{position:static;order:1;width:auto;flex:none;font-size:10px;white-space:nowrap}
 .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:6px}
 .inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{width:100%;max-width:108px;margin-inline:auto}
 @container entry-form (min-width:901px){.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{left:38px;max-width:calc(100% - 38px)}}
@@ -1127,20 +1221,13 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid .entry-incoming input:placeholder-shown {
   text-align: center !important;
 }
-.inventory-entry-main .inventory-entry-grid .entry-unit-field{justify-content:flex-start;gap:3px}
-.inventory-entry-main .inventory-entry-grid .entry-unit-field input{flex:0 1 52px;width:52px;max-width:52px}
 .inventory-entry-main .inventory-entry-grid tbody>tr>td:is(:nth-child(4),:nth-child(6),:nth-child(8)){text-align:center}
 @container entry-form (min-width:901px){
  .inventory-entry-main .inventory-entry-grid{width:100%;min-width:0;max-width:100%;table-layout:fixed}
  .inventory-entry-main .inventory-entry-grid thead th{font-size:clamp(10px,.8cqi,11px);padding-inline:4px}
  .inventory-entry-main .inventory-entry-grid td[data-label="Nombre del producto"] input{max-width:150px}
- .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]) input{max-width:52px}
  .inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{max-width:100px}
 }
-/* Portion labels must not squeeze editable values into a narrow input. */
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-unit-field{flex-direction:column;align-items:stretch;gap:1px}
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-unit-field input{flex:none;width:100%;max-width:100%;margin:0}
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-unit-field>span{font-size:9px;line-height:1.1;text-align:left;white-space:nowrap}
 .inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-portion-content{display:block;font-size:9px;line-height:1.2;margin-top:2px;white-space:nowrap}
 .inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-stock-warning{font-size:9px;line-height:1.1;margin-top:2px}
 .inventory-entry-main .inventory-entry-grid .entry-portioned-row td{padding-block:5px}
@@ -1285,7 +1372,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   color: var(--text-primary, inherit);
 }
 .entry-capture-table .inventory-list-title {
-  margin: 0 calc(-1 * var(--entry-table-inset)) 10px;
+  margin: 0 calc(-1 * var(--entry-table-inset)) 2px;
   --entry-title-line-height: 1.25em;
   line-height: var(--entry-title-line-height);
   padding-inline: var(--entry-table-inset);
@@ -1364,89 +1451,106 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   scrollbar-gutter: auto;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid {
-  --entry-field-height: 32px;
+  --entry-field-height: 33.858px;
   width: 100%;
-  min-width: 0;
   max-width: 100%;
+  min-width: 0;
+  table-layout: fixed;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid :is(th, td) {
-  padding-inline: clamp(2px, .35cqi, 6px);
+  min-width: 0;
+  padding-inline: clamp(2px, .4cqi, 6px);
+  overflow-wrap: anywhere;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Nombre del producto"] input {
+  max-width: 100%;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid thead th:nth-child(n) {
-  font-size: clamp(11px, 1.25cqi, 15px);
-  padding-block: 9px;
+  font-size: clamp(11px, 1cqi, 16px);
+  padding-block: 6px 8px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.entry-capture-table .inventory-entry-grid thead th.entry-header-emphasis:nth-child(n) {
+  font-size: clamp(13px, 1.25cqi, 18px);
+  line-height: 1.3;
+}
+.entry-capture-table .inventory-entry-grid .entry-header-line {
+  display: block;
   white-space: nowrap;
 }
-.entry-capture-table.entry-desktop-header .inventory-entry-grid thead th:nth-last-child(-n+3) {
-  font-size: clamp(10px, 1.03cqi, 13px);
-  white-space: nowrap;
-}
-.entry-capture-table.entry-desktop-header .inventory-entry-grid thead th:nth-child(n+2):nth-child(-n+7) {
-  font-size: clamp(8px, 1.02cqi, 14px);
-  white-space: nowrap;
-}
-.entry-desktop-header .inventory-entry-grid td:not([colspan]),
-.entry-desktop-header .inventory-entry-grid td:not([colspan]) :is(input, select) {
-  font-size: clamp(13px, 1.45cqi, 16px);
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td:not([colspan]),
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td:not([colspan]) :is(input, select),
+.entry-capture-table.entry-desktop-header .entry-product-label {
+  font-size: clamp(15px, 1.35cqi, 18px);
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td:not([colspan]) > input,
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-unit-field > input {
   height: var(--entry-field-height);
   min-height: var(--entry-field-height);
-  padding-block: 4px;
-}
-.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Nombre del producto"] input {
-  max-width: 100%;
-  font-size: clamp(11px, 1.18cqi, 14px);
-  padding-block: 4px;
+  padding-block: 5px;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Vencimiento"] input {
-  max-width: 100%;
-  padding-inline: 3px;
-  font-size: clamp(9px, 1.04cqi, 13px);
-}
-.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Observaciones"] input {
+  width: 90%;
+  max-width: 145px;
+  display: block;
+  margin-inline: 0;
   padding-inline: 4px;
-  font-size: clamp(10px, 1.15cqi, 14px);
+  font-size: clamp(11px, 1cqi, 13px);
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] {
-  --entry-supplier-font-size: clamp(9px, 1cqi, 12px);
+  --entry-supplier-font-size: clamp(15px, 1.25cqi, 17px);
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] :deep(.supplier-combobox > input) {
   font-size: var(--entry-supplier-font-size);
-  padding-inline: 6px 21px !important;
+  min-height: var(--entry-field-height);
+  padding-inline: 10px 28px !important;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-row-actions .entry-detail-button {
   box-sizing: border-box;
   max-width: 100%;
-  height: 24px;
-  min-height: 24px;
-  padding-inline: 3px;
-  font-size: clamp(10px, 1.03cqi, 13px);
+  height: var(--entry-field-height);
+  min-height: var(--entry-field-height);
+  padding: 3px 6px;
+  line-height: 1.2;
+  font-size: 14px;
 }
-.entry-desktop-header .inventory-entry-grid .entry-inline-value {
+.entry-desktop-header .inventory-entry-grid .entry-inline-value:not(.entry-unit-field) {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
   white-space: nowrap;
 }
-.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-unit-field {
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
+.entry-capture-table.entry-desktop-header .inventory-entry-grid thead th:nth-child(n) {
+  text-align: left;
 }
-.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-incoming .entry-unit-field > input {
-  flex-basis: 9ch;
-  max-width: 10ch;
-  padding-inline: 4px;
-  font-variant-numeric: tabular-nums;
+.entry-capture-table.entry-desktop-header .inventory-entry-grid thead th.entry-header-field:nth-child(n) {
+  text-align: left;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid tbody > tr > td:not([colspan]) {
+  vertical-align: top;
+  padding-block: 8px;
+  text-align: center;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-unit-field > strong,
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-line-total,
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-row-index {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: var(--entry-field-height);
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td.entry-row-number {
-  text-align: start;
+  padding-top: 8px;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-row-actions .entry-detail-button {
-  margin-inline: auto;
+  margin-inline: 0;
 }
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-delete-row + .entry-insert-row {
   margin-block-start: 4px;
@@ -1454,18 +1558,27 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-capture-table.entry-desktop-header .inventory-entry-grid thead th:last-child {
   text-align: center;
 }
-.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-unit-field input {
-  flex: 1 1 8ch;
-  min-width: 3ch;
-  max-width: 10ch;
-  width: 100%;
+.inventory-entry-main .inventory-entry-grid .entry-unit-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  text-align: center;
 }
-.entry-capture-table.entry-desktop-header .inventory-entry-grid :is(.entry-unit-field, .entry-unit-field.is-count) > span {
-  position: static;
-  order: 1;
-  width: auto;
-  font-size: 14px;
-  white-space: nowrap;
+.inventory-entry-main .inventory-entry-grid .entry-unit-field > input {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding-inline: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.inventory-entry-main .inventory-entry-grid .entry-unit-field > span {
+  font-size: 11px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.inventory-entry-main .inventory-entry-grid .entry-unit-field > strong {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 .entry-desktop-header .entry-product-search {
   display: grid;
@@ -1488,7 +1601,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   align-self: center;
   min-width: 0;
   padding: 4px 8px;
-  font-size: clamp(11px, 1.18cqi, 14px);
+  font-size: clamp(15px, 1.35cqi, 18px);
   line-height: 1.3;
   text-align: left;
   overflow-wrap: anywhere;
@@ -1499,6 +1612,299 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 }
 .entry-product-search:focus-within .entry-product-label {
   visibility: hidden;
+}
+
+/* Keep balance values and their units together without moving the column headings. */
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: var(--entry-field-height);
+  padding-inline-start: clamp(8px, 1.3cqi, 19px);
+  box-sizing: border-box;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field > strong {
+  min-height: 0;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field > span {
+  font-size: 0.85em;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-line-total {
+  padding-inline-start: clamp(8px, 1.3cqi, 19px);
+  box-sizing: border-box;
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="A ingresar"] .entry-unit-field {
+  width: 100%;
+  grid-template-columns: minmax(0, 85fr) minmax(0, 15fr);
+  column-gap: 7.5px;
+  align-items: center;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Costo unitario (L)"] .entry-unit-field {
+  width: 100%;
+  grid-template-columns: minmax(0, 80fr) minmax(0, 20fr);
+  column-gap: 7.5px;
+  align-items: center;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] :deep(.supplier-value) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-size: clamp(13px, 1.1cqi, 16px);
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field > span {
+  text-align: left;
+  white-space: nowrap;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Inventario actual"] .entry-stock-warning {
+  display: block;
+  text-align: left;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.entry-product-menu[popover] {
+  margin: 0;
+  inset: auto;
+}
+.entry-capture-table.entry-desktop-header .entry-product-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-unit-field > strong,
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-line-total {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] :deep(.supplier-value) {
+  overflow: hidden;
+}
+
+/* Anchor the desktop list directly to its field, without viewport offsets. */
+.entry-capture-table.entry-desktop-header .inventory-entry-scroll {
+  overflow: visible;
+}
+.entry-capture-table.entry-desktop-header .entry-product-search {
+  position: relative;
+  width: 100%;
+}
+.entry-capture-table.entry-desktop-header .entry-product-menu {
+  position: absolute;
+  inset: calc(100% + 4px) auto auto 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 260px;
+  margin: 0;
+  z-index: 30;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.entry-capture-table.entry-desktop-header .entry-product-menu button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.entry-capture-table.entry-desktop-header .entry-product-menu button:first-child {
+  white-space: nowrap;
+  font-size: clamp(11px, 1.03cqi, 15px);
+  padding-inline: 6px;
+}
+
+/* Notes occupy reserved space, so stock status never changes the row height. */
+.entry-capture-table.entry-desktop-header .inventory-entry-grid tbody > tr > td:not([colspan]) {
+  box-sizing: border-box;
+  height: calc(var(--entry-field-height) + 28px);
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid tbody > tr > td[data-label="Inventario actual"]:not([colspan]) {
+  position: relative !important;
+}
+.entry-capture-table.entry-desktop-header .entry-stock-notes {
+  position: absolute;
+  top: calc(8px + var(--entry-field-height) - 1px);
+  inset-inline: clamp(2px, .4cqi, 6px);
+  text-align: left;
+}
+.entry-capture-table.entry-desktop-header .entry-stock-notes :is(.entry-stock-warning, .entry-portion-content) {
+  margin-top: 0;
+  line-height: 1.2;
+}
+
+.entry-capture-table.entry-desktop-header {
+  padding-bottom: 8px;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid thead th[aria-label="Inventario nuevo"],
+.entry-capture-table.entry-desktop-header .inventory-entry-grid tbody > tr > td[data-label="Inventario nuevo"] {
+  padding-inline-start: clamp(10px, 1cqi, 16px);
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] :deep(.supplier-combobox > input:placeholder-shown) {
+  font-size: clamp(11px, 1cqi, 14px);
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] :deep(.supplier-combobox > input::placeholder) {
+  opacity: 1;
+  color: var(--entry-muted);
+}
+
+.entry-capture-table.entry-desktop-header .entry-row-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-row-action-buttons .entry-insert-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: 3px;
+  font-size: clamp(11px, .9cqi, 13px);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-row-action-buttons .entry-delete-row {
+  flex: 0 0 24px;
+  width: 24px;
+  padding-inline: 2px;
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-row-action-buttons .entry-delete-row:only-child {
+  margin-inline: auto;
+}
+
+/* Compact labels apply only to portioned rows; bulk intake keeps its layout. */
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field {
+  flex-wrap: nowrap;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-unit-field > span {
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field {
+  position: relative;
+  display: block;
+  width: 80%;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field > input {
+  width: 100%;
+  padding-inline: 4px;
+  font-size: clamp(13px, 1.15cqi, 16px);
+  font-variant-numeric: tabular-nums;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field > span {
+  position: absolute;
+  left: calc(100% + 7.5px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-stock-notes {
+  padding-inline-start: clamp(8px, 1.3cqi, 19px);
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-stock-notes :is(.entry-portion-content, .entry-stock-warning) {
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field {
+  width: clamp(52px, 5.4cqi, 72px);
+  max-width: 100%;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td[data-label="Inventario nuevo"] .entry-unit-field,
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-line-total {
+  padding-inline-start: 0;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field {
+  font-size: clamp(13px, 1.15cqi, 16px);
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-unit-field > strong {
+  flex-shrink: 0;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-line-total {
+  font-size: clamp(11px, 1.1cqi, 15px);
+  font-variant-numeric: tabular-nums;
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-stock-notes {
+  top: calc(8px + var(--entry-field-height) - 5px);
+}
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-stock-notes :is(.entry-portion-content, .entry-stock-warning) {
+  font-size: 9px;
+}
+.entry-capture-table.entry-desktop-header.entry-has-portions .inventory-entry-grid thead th[aria-label="Inventario actual"] {
+  padding-inline-start: calc(clamp(2px, .4cqi, 6px) + clamp(8px, 1.3cqi, 19px));
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field > span {
+  position: static;
+  display: block;
+  transform: none;
+  margin-top: 3px;
+  text-align: center;
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field > input {
+  text-align: center !important;
+}
+
+.entry-capture-table .inventory-entry-grid .entry-inline-input { position: relative; }
+.entry-capture-table .inventory-entry-grid .entry-date-field { position: relative; display: block; }
+.entry-capture-table .inventory-entry-grid .entry-edit-tip {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: calc(100% - 12px);
+  right: auto;
+  z-index: 45;
+  width: max-content;
+  max-width: min(210px, 70vw);
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid #e6848f;
+  border-radius: 7px;
+  background: var(--entry-control, #fff);
+  color: var(--entry-ink, #26364e);
+  box-shadow: 0 4px 14px #0002;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+.entry-edit-tip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 7px;
+  border: 5px solid transparent;
+  border-top-color: #e6848f;
+}
+.entry-capture-table input[aria-invalid=true] {
+  border-color: #cf233b;
+}
+
+.entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-date-field > input {
+  height: var(--entry-field-height);
+  min-height: var(--entry-field-height);
+}
+
+.inventory-entry-main .entry-field-title,
+.inventory-entry-main .entry-header-date :deep(> span:first-child) {
+  font-weight: 700;
+}
+.inventory-entry-main .inventory-pack-grid .entry-header-location > input {
+  font-weight: 700;
+  font-size: clamp(17px, 1.6cqi, 21px);
+}
+.inventory-entry-main .entry-file-picker .entry-file-button {
+  background: #e0e4eb;
+}
+:global(html[data-theme=dark]) .inventory-entry-main .entry-file-picker .entry-file-button {
+  background: #404756;
 }
 
 </style>

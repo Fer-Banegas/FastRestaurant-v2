@@ -63,7 +63,11 @@ test('Crear y editar mínimos por sucursal conserva existencias, permisos, concu
   assert.equal(item.stock_minimo,'0.000000');
   assert.ok((await policies()).every(p=>p.stock_objetivo==='20.000000'));
   const zeroPolicies=await policies();
-  await editSupply(session,{...patch,version:item.version,minimum:'',name:'QA nombre editado'},c);
+  const rename={...patch,version:item.version,stockVersion:item.stock_version,name:'QA nombre editado'};
+  for(const minimum of ['',undefined,null]){
+   await assert.rejects(editSupply(session,{...rename,minimum},c),{status:400,message:'Introduce el stock mínimo del insumo.'});
+  }
+  await editSupply(session,{...rename,minimum:'0'},c);
   assert.deepEqual(await policies(),zeroPolicies);
   const {rows:audit}=await c.query("select usuario_id,datos_anteriores,datos_nuevos from auditoria_eventos where entidad='politicas_stock' and registro_id=any($1::uuid[])",[saved.map(p=>p.id)]);
   assert.ok(audit.length>=saved.length*3);
@@ -81,7 +85,8 @@ test('Caja, cartón y miligramos se registran y reciben con su unidad y dimensi�
   assert.equal((await c.query('select current_database() db')).rows[0].db,'fastrestaurant_v2_test');
   await c.query('BEGIN');
   const {rows:[s]}=await c.query("select u.id usuario_id,u.empresa_id,a.sucursal_id from usuarios u join usuarios_sucursales_roles a on a.usuario_id=u.id and a.empresa_id=u.empresa_id where u.nombre_usuario='admin.prueba' and a.activo limit 1");
-  const {rows:[location]}=await c.query('select id from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and activa and es_hoja limit 1',[s.empresa_id,s.sucursal_id]);
+  const {rows:[location]}=await c.query("select id from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and activa and es_hoja and tipo<>'transito' and modalidad_stock='mixto' order by id limit 1",[s.empresa_id,s.sucursal_id]);
+  assert.ok(location,'La prueba requiere una ubicación mixta activa.');
   const {receiveInventory}=await import('../src/repositories/inventory-receipt.repository.js');
   const {validateReceipt}=await import('../src/services/inventory-receipt.validation.js');
   const fecha=(await c.query("select (clock_timestamp() at time zone 'America/Tegucigalpa')::date::text fecha")).rows[0].fecha;
@@ -125,11 +130,11 @@ test('Porción de 8 oz: mínimo20 y recepción21 son conteos, no168oz ni160oz',a
   assert.deepEqual(detail,{cantidad:'21.000000',costo_unitario:'12.000000'});
   const {rows:[balance]}=await c.query('select cantidad::text from existencias where insumo_id=$1 and ubicacion_id=$2',[product.id,location.id]);
   assert.equal(balance.cantidad,'21.000000');
-  // Legacy entries can have stock but no active minimum policy.
+  // El mínimo central sigue disponible aunque la política local esté inactiva.
   await c.query('UPDATE politicas_stock SET activa=false WHERE insumo_id=$1',[product.id]);
   let zone=await inventoryLocation(s,location.id,c);
   const missing=zone.location.sin_minimo;
-  assert.equal(zone.products.find(p=>p.id===product.id).estado,'sin_minimo');
+  assert.equal(zone.products.find(p=>p.id===product.id).estado,'normal');
   const current=(await inventorySupplyCatalog(s,c)).products.find(p=>p.id===product.id);
   await editSupply(s,{id:product.id,name:input.name,description:null,version:current.version,minimum:'10',stockVersion:current.stock_version},c);
   zone=await inventoryLocation(s,location.id,c);
@@ -137,7 +142,7 @@ test('Porción de 8 oz: mínimo20 y recepción21 son conteos, no168oz ni160oz',a
   assert.equal(updated.minimo,'10.000000');
   assert.equal(updated.estado,'normal');
   assert.equal(updated.fisico,'21.000000');
-  assert.equal(zone.location.sin_minimo,missing-1);
+  assert.equal(zone.location.sin_minimo,missing);
 
   const latest=(await inventorySupplyCatalog(s,c)).products.find(p=>p.id===product.id);
   await assert.rejects(editSupply(s,{id:product.id,name:input.name,description:null,version:latest.version,minimum:'1.5',stockVersion:latest.stock_version},c),e=>e.status===400);
@@ -207,7 +212,7 @@ test('Envases: modalidad forzada, volumen editable antes de recibir e historial 
    const item=async()=>(await inventorySupplyCatalog(s,c)).products.find(p=>p.id===product.id);
    let current=await item();
    assert.equal(current.modalidad_stock,'porcionado');assert.equal(current.unidad_base,'UNIDAD');
-   const patch=()=>({id:product.id,name:'QA envase '+category,description:null,version:current.version,stockMode:'bruto',softDrinkVolume:'3000'});
+   const patch=()=>({id:product.id,name:'QA envase '+category,description:null,version:current.version,stockMode:'bruto',softDrinkVolume:'3000',minimum:current.stock_minimo,stockVersion:current.stock_version});
    await editSupply(s,patch(),c);current=await item();
    assert.equal(current.contenido_presentacion,'3000.000000');assert.equal(current.stock_minimo,'50.000000');assert.equal(current.modalidad_stock,'porcionado');
    await assert.rejects(editSupply(s,{...patch(),softDrinkVolume:'999'},c),e=>e.status===400);

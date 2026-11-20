@@ -64,3 +64,9 @@ Se comprobaron local, delivery y pickup en nueve tamaños/orientaciones cada uno
 ### Ajuste visual de Cliente y mesa · 24/10/2026
 
 Se aproximaron las proporciones a la referencia aprobada: mesas con sillas en SVG local, tarjetas compactas y uniformes en cuatro columnas de escritorio/dos de móvil, estados azul claro/rosa/rojo, candado y confirmación circular, datos del cliente y personas alineados, márgenes y navegación más compactos. No se precargan nombre o mesa: el estado seleccionado depende del usuario. Observaciones e indicaciones se conservan en un apartado desplegable; Editar desde revisión lo abre automáticamente. Se verificaron diez tamaños/orientaciones, selección única, bloqueo de ocupadas, personas, conservación/edición de notas y continuidad de delivery/pickup. Solo ajustes de interfaz, sin escrituras de pedido ni cambios de backend o PostgreSQL.
+
+## Piloto de envío a cocina con consumo de inventario
+
+El propietario autorizó el envío real en `fastrestaurant_v2_test` para `admin.prueba`, exclusivamente para Pollo guisado en Mesa 1. La confirmación registra el pedido y la comanda, y consume una porción de Arroz 8oz (VALI-001), Pollo 8oz (VALI-002) y Ensalada (VALI-003) por platillo desde Freezer cocina. Se eligen los lotes elegibles por vencimiento, excluyendo unidades reservadas, bloqueadas o vencidas. La falta de cualquier ingrediente rechaza el pedido completo. El reintento con la misma clave y datos recupera el pedido registrado.
+
+La primera confirmación exitosa crea el menú, receta, estación y mesa del piloto si hacen falta. La capacidad inicial de Mesa 1 corresponde a la cantidad de personas de ese primer pedido. El precio del piloto es L 120.00 por platillo. El consumo queda asociado a una producción directa y la comanda queda pendiente en PostgreSQL. Los envíos de prueba anteriores conservan su historial local.

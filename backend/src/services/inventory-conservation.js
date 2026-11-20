@@ -7,9 +7,9 @@ export function validConservationType(type) {
 }
 
 export function validateSupplyConservation(types) {
-  if (!Array.isArray(types) || types.length < 1 || types.length > 2 ||
+  if (!Array.isArray(types) || types.length < 1 || types.length > 3 ||
       new Set(types).size !== types.length || !types.every(validConservationType)) {
-    throw new ReceiptError(400, 'Selecciona uno o dos tipos de conservación distintos.');
+    throw new ReceiptError(400, 'Selecciona entre uno y tres tipos de conservación distintos.');
   }
   return [...types].sort();
 }

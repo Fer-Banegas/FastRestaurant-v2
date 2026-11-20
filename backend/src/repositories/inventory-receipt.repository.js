@@ -50,10 +50,10 @@ export async function receiveInventory(session,input,connection){
    if(product&&!selected){if(!product.activo||product.nombre!==r.nombre||product.categoria_id!==category.id||product.unidad_base_id!==baseUnit||product.tipo!==r.tipo||product.perecedero!==r.perecedero||product.presentacion_tipo!==r.presentacion||product.unidad_contenido_id!==contentUnit||Number(product.contenido)!==Number(r.contenido))throw new ReceiptError(409,'El código '+r.codigo+' ya existe con otra ficha o presentación. Usa sus datos exactos o un código nuevo.');}
    else if(!product){
     if(conservationEnforced())throw new ReceiptError(400,'Registra el insumo y sus tipos de conservación desde Insumos.');
-    await assertAvailableSupplyName(c,empresa,r.nombre);
+    await assertAvailableSupplyName(c,empresa,r.nombre,null,r.presentacion==='porcion'?'porcionado':'bruto');
     product=await insert('insumos',{empresa_id:empresa,codigo:r.codigo,nombre:r.nombre,categoria_id:category.id,unidad_base_id:baseUnit,tipo:r.tipo,perecedero:r.perecedero,modalidad_stock:r.presentacion==='porcion'?'porcionado':'bruto',presentacion_tipo:r.presentacion,contenido_presentacion:r.contenido,unidad_contenido_id:contentUnit});
    }
-   if(!compatibleConservation(loc.rows[0].tipo_conservacion,product.tipos_conservacion)) {
+   if((selected&&!product.tipos_conservacion?.includes(loc.rows[0].tipo_conservacion))||!compatibleConservation(loc.rows[0].tipo_conservacion,product.tipos_conservacion)) {
     throw new ReceiptError(409,conservationError(product,loc.rows[0]));
    }
    validateReceiptStorageMode(loc.rows[0].modalidad_stock,product.modalidad_stock||(r.presentacion==='porcion'?'porcionado':'bruto'));

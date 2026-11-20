@@ -1,6 +1,7 @@
 <script setup>
 import { previewCategories, formatPreviewMoney as money } from '~/data/menuPreview'
 import { orderChannels,previewTables,validateOrderDetails } from '~/data/orderFlowPreview'
+import { operationUuid } from '~/utils/operationUuid'
 definePageMeta({middleware:['auth','order-preview']})
 useHead({title:'Nuevo pedido | FastRestaurant',htmlAttrs:{lang:'es'}})
 const {session}=useAuth()
@@ -28,10 +29,46 @@ const cartList=ref(null)
 const revealingProduct=ref(null)
 const feedback=ref('')
 const {menu,productFor,lines,total,count,channel,step,details,configure,remove,clear}=useOrderPreview()
+const recipeDemand=computed(()=>{
+ const required=new Map()
+ for(const line of lines.value){
+  for(const ingredient of productFor(line.productId)?.ingredients??[]){
+   if(!ingredient.inventory)continue
+   const previous=required.get(ingredient.supplyId)
+   required.set(ingredient.supplyId,{
+    id:ingredient.supplyId,name:ingredient.name,
+    portions:(previous?.portions??0)+ingredient.portions*line.quantity,
+   })
+  }
+ }
+ return [...required.values()]
+})
 const route=useRoute()
 const errors=ref({})
 const kitchenDialog=ref(null)
 const kitchenPreview=ref(null)
+const kitchenSending=ref(false)
+const kitchenError=ref('')
+const pilotUnresolved=ref(false)
+const pilotProduct=ref(null)
+const pilotStatus=ref('pending')
+let pilotRequest
+const isPilotProduct=product=>Boolean(pilotProduct.value&&product?.name.trim().toLowerCase()===pilotProduct.value.name.toLowerCase())
+const isPilotOrder=computed(()=>lines.value.some(line=>isPilotProduct(productFor(line.productId))))
+const needsPilotStatus=computed(()=>session.value?.usuario.identificador==='admin.prueba'&&pilotStatus.value!=='ready'&&
+ lines.value.some(line=>productFor(line.productId)?.name.trim().toLowerCase()==='pollo guisado'))
+async function loadPilot(){
+ if(session.value?.usuario.identificador!=='admin.prueba')return
+ try{
+  const {product}=await $fetch('/api/pedidos/piloto/estado')
+  if(session.value?.usuario.identificador!=='admin.prueba')return
+  pilotProduct.value=product
+  pilotStatus.value='ready'
+ }catch{
+  pilotStatus.value='error'
+ }
+}
+onMounted(loadPilot)
 const previewSequence=useState('order-preview-sequence', () => 0)
 const collapsedProducts=ref(new Set())
 const timezone=computed(()=>session.value?.sucursal.zonaHoraria || 'America/Tegucigalpa')
@@ -96,14 +133,20 @@ const orderProducts = computed(() => {
   }
   return [...groups.values()]
 })
-function confirmKitchenPreview() {
-  if (kitchenPreview.value || !lines.value.length) return
+async function confirmKitchenPreview() {
+  if (kitchenPreview.value || kitchenSending.value || !lines.value.length) return
+  if(needsPilotStatus.value){
+    await loadPilot()
+    if(needsPilotStatus.value){
+      kitchenError.value='No se pudo consultar el estado del envío real. Reintenta.'
+      return
+    }
+    if(kitchenPreview.value || kitchenSending.value || !kitchenDialog.value?.open)return
+  }
 
   const data = details.value[channel.value]
   const table = previewTables.find(item => item.id === data.tableId)
-  previewSequence.value += 1
-  kitchenPreview.value = {
-    number: `PRUEBA-${String(previewSequence.value).padStart(4, '0')}`,
+  const summary = {
     channel: channelTitle.value,
     customer: (data.customer || data.receiver || '').trim() || 'Sin nombre de cliente',
     destination: table?.name || (channel.value === 'delivery' ? data.address : 'Retiro en restaurante'),
@@ -124,9 +167,45 @@ function confirmKitchenPreview() {
       units: group.units.map(unit => ({ options: unit.options, notes: unit.line.notes })),
     })),
   }
+  if(isPilotOrder.value){
+    if(channel.value!=='local'||data.tableId!==1||lines.value.some(line=>
+      !isPilotProduct(productFor(line.productId))||line.optionIds.length||line.unitPrice!==pilotProduct.value.price)){
+      kitchenError.value='El envío real admite únicamente Pollo guisado para Mesa 1, al precio del piloto y sin extras.'
+      return
+    }
+    const body={table:1,product:pilotProduct.value.id,quantity:count.value,people:data.people,
+      customer:(data.customer||'').trim(),
+      notes:[data.customerNotes,data.instructions,...lines.value.map(line=>line.notes)].filter(Boolean).join('\n')}
+    const fingerprint=JSON.stringify(body)
+    if(pilotRequest?.fingerprint!==fingerprint)pilotRequest={fingerprint,operation:operationUuid()}
+    kitchenError.value=''
+    kitchenSending.value=true
+    try{
+      const result=await $fetch('/api/pedidos/piloto/enviar',{
+        method:'POST',headers:{'X-FastRestaurant-Request':'1'},body:{...body,operation:pilotRequest.operation},
+      })
+      kitchenPreview.value={...summary,number:result.number,real:true}
+      pilotRequest=null
+      pilotUnresolved.value=false
+    }catch(error){
+      const status=error.response?.status
+      pilotUnresolved.value=!status||status>=500
+      kitchenError.value=error.data?.message||'No se pudo confirmar la respuesta. Reintenta el mismo envío.'
+    }finally{
+      kitchenSending.value=false
+    }
+  }else{
+    previewSequence.value+=1
+    kitchenPreview.value={...summary,number:`PRUEBA-${String(previewSequence.value).padStart(4, '0')}`}
+  }
   nextTick(() => document.getElementById('send-kitchen-title')?.focus())
 }
 
+function closeKitchenResult(){
+ const sent=kitchenPreview.value?.real
+ kitchenPreview.value=null
+ if(sent){collapsedProducts.value.clear();clear()}
+}
 async function saveSelection(selection) {
   const { productId, quantity, optionIds, notes, id, unitIndex } = selection
   if (!configure(productId, quantity, optionIds, notes, id, unitIndex)) return
@@ -261,23 +340,34 @@ async function cancelOrder(){clear();cancelDialog.value?.close();await navigateT
       </template>
       <template v-else>
         <RevisionPedido :groups="orderProducts" :channel="channel" :details="details" :total="total" :count="count" :attended-by="session.usuario.nombre" :timezone="timezone" @edit="editDetails" @menu="goBack(1)" />
+        <details v-if="canManageMenu && hasPermission('inventario.ver') && recipeDemand.length" class="inventory-list-panel order-recipe-demand">
+          <summary>Porciones requeridas por las recetas vinculadas</summary>
+          <p>Estimación de las recetas base del carrito.</p>
+          <ul>
+            <li v-for="item in recipeDemand" :key="item.id">{{ item.name }} · {{ item.portions }} {{ item.portions===1 ? 'porción' : 'porciones' }}</li>
+          </ul>
+        </details>
         <footer class="flow-navigation kitchen-navigation">
           <button class="secondary-button" @click="goBack(2)">Atrás</button>
-          <button class="primary-button" @click="kitchenDialog.showModal()">
+          <button class="primary-button" @click="kitchenError='';kitchenDialog.showModal()">
             <IconoAplicacion name="check" />Enviar a cocina
           </button>
         </footer>
-        <dialog ref="kitchenDialog" class="cart-confirm-dialog kitchen-confirm-dialog" aria-labelledby="send-kitchen-title" @close="kitchenPreview = null">
+        <dialog ref="kitchenDialog" class="cart-confirm-dialog kitchen-confirm-dialog" aria-labelledby="send-kitchen-title" @cancel="(kitchenSending || pilotUnresolved) && $event.preventDefault()" @close="closeKitchenResult">
           <template v-if="kitchenPreview">
             <ResultadoEnvioPedido :order="kitchenPreview" />
-            <footer><button class="secondary-button" @click="kitchenDialog.close()">Volver al pedido</button></footer>
+            <footer><button class="secondary-button" @click="kitchenDialog.close()">{{ kitchenPreview.real ? 'Nuevo pedido' : 'Volver al pedido' }}</button></footer>
           </template>
           <template v-else>
-            <h2 id="send-kitchen-title">¿Desea confirmar el envío de prueba?</h2>
-            <p>Podrá revisar el resumen del pedido y las comandas de cocina y recepción en vista previa.</p>
+            <h2 id="send-kitchen-title">{{ isPilotOrder || needsPilotStatus ? '¿Confirmar envío a cocina?' : '¿Desea confirmar el envío de prueba?' }}</h2>
+            <p v-if="isPilotOrder">Se registrará el pedido y se rebajarán las porciones de Freezer cocina.</p>
+            <p v-else-if="needsPilotStatus">El sistema verificará si el envío real está habilitado.</p>
+            <p v-else>Podrá revisar el resumen del pedido y las comandas de cocina y recepción en vista previa.</p>
+            <p v-if="kitchenError" role="alert">{{ kitchenError }}</p>
+            <p v-if="pilotUnresolved">Reintenta este mismo envío para recuperar su resultado.</p>
             <footer>
-              <button class="secondary-button" autofocus @click="kitchenDialog.close()">Volver al pedido</button>
-              <button class="primary-button" @click="confirmKitchenPreview">Confirmar envío</button>
+              <button class="secondary-button" :disabled="kitchenSending || pilotUnresolved" autofocus @click="kitchenDialog.close()">Volver al pedido</button>
+              <button class="primary-button" :disabled="kitchenSending" @click="confirmKitchenPreview">{{ kitchenSending ? 'Confirmando…' : 'Confirmar envío' }}</button>
             </footer>
           </template>
         </dialog>
@@ -298,6 +388,15 @@ async function cancelOrder(){clear();cancelDialog.value?.close();await navigateT
 </template>
 
 <style scoped>
+.order-recipe-demand {
+  margin-top: 12px;
+}
+.order-recipe-demand summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+.order-recipe-demand :is(p, ul) { margin: 4px 0 8px; }
 .kitchen-confirm-dialog {
   width: 590px;
   padding: clamp(18px, 3vw, 30px);

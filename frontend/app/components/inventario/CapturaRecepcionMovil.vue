@@ -166,15 +166,18 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
     <fieldset class="receipt-product-fields" :disabled="!active.productId">
       <div v-if="active.productId" class="receipt-quantity-field">
         <span>Inventario actual</span>
-        <output class="receipt-quantity-box">{{ helpers.currentVisible(active) }} {{ helpers.quantityUnit(active) }}</output>
+        <output class="receipt-quantity-box receipt-stacked-value">
+          <strong>{{ helpers.currentVisible(active) }}</strong>
+          <small>{{ helpers.quantityUnit(active) }}</small>
+        </output>
       </div>
       <label>Cantidad a ingresar *
-        <span class="receipt-quantity-box">
-          <input v-inventory-number v-model="active.cantidad" :inputmode="helpers.wholeReceiptQuantity(active)?'numeric':'decimal'" maxlength="16" placeholder="0" />
+        <span class="receipt-quantity-box receipt-stacked-value">
+          <input v-inventory-number data-max-integer-digits="5" v-model="active.cantidad" :inputmode="helpers.wholeReceiptQuantity(active)?'numeric':'decimal'" maxlength="16" placeholder="0" />
           <span>{{ helpers.incomingUnit(active) }}</span>
         </span>
       </label>
-      <label>Costo unitario (L) *<span class="receipt-mobile-input-unit"><input v-inventory-number v-model="active.costo" inputmode="decimal" maxlength="16" placeholder="0.00" /><span>/ {{ helpers.priceUnit(active) }}</span></span></label>
+      <label>Costo unitario (L) *<span class="receipt-mobile-input-unit"><input v-inventory-number data-max-integer-digits="5" v-model="active.costo" inputmode="decimal" maxlength="16" placeholder="0.00" /><span>/ {{ helpers.priceUnit(active) }}</span></span></label>
       <div v-if="!sharedSupplier.enabled||!sharedSupplier.name" class="receipt-product-field">
         <span id="receipt-supplier-label">Proveedor *</span>
         <details ref="selectorProveedor" class="receipt-product-select"
@@ -213,7 +216,7 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
 
       </div></details>
       <label>Observaciones<textarea v-model="active.observaciones" maxlength="100" rows="3" /></label>
-      <div v-if="active.productId" class="receipt-mobile-stock"><span>Inventario proyectado: {{ helpers.projected(active) }} {{ helpers.quantityUnit(active) }}</span><strong>Subtotal: {{ helpers.money(helpers.lineCents(active)) }}</strong></div>
+      <div v-if="active.productId" class="receipt-mobile-stock"><span>Inventario proyectado</span><output class="receipt-stacked-value"><strong>{{ helpers.projected(active) }}</strong><small>{{ helpers.quantityUnit(active) }}</small></output><strong>Subtotal: {{ helpers.money(helpers.lineCents(active)) }}</strong></div>
     </fieldset>
     <p v-if="helpers.duplicateMessage(active) || errors[active.id]" role="alert" class="inventory-validation-banner">{{ helpers.duplicateMessage(active) || errors[active.id] }}</p>
     <button type="button" class="inventory-blue-button" :disabled="busy||(!active.productId)" @click="prepare">Agregar a la carga</button>
@@ -240,7 +243,7 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
 </template>
 <style scoped>
 .receipt-mobile-capture{display:grid;gap:16px;min-width:0;margin-block:20px}.receipt-mobile-list-panel,.receipt-mobile-editor{display:grid;gap:14px;min-width:0;padding:18px;border:1px solid var(--border-color,#465064);border-radius:18px;background:var(--surface-color,transparent)}
-h3,h4,p{margin:0}h4{font-size:18px;overflow-wrap:anywhere}.receipt-mobile-heading p,small{font-size:13px;line-height:1.6;opacity:.85}.receipt-mobile-editor label{display:grid;gap:8px;min-width:0;font-weight:600}.receipt-mobile-editor input,.receipt-mobile-editor select,.receipt-mobile-editor textarea{box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:12px;border:1px solid #667085;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:16px}.receipt-mobile-editor select option{background:var(--surface-color,Canvas);color:inherit}.receipt-mobile-editor button{min-height:48px;width:100%;white-space:normal;overflow-wrap:anywhere}.receipt-mobile-actions{display:flex;flex-wrap:wrap;gap:10px}.receipt-mobile-input-unit{display:flex;align-items:center;gap:8px;min-width:0}.receipt-mobile-input-unit input{flex:1;width:0}.receipt-mobile-input-unit>span{flex-shrink:0;max-width:45%;overflow-wrap:anywhere}.receipt-mobile-stock,.receipt-mobile-extra{display:grid;gap:10px}.receipt-mobile-editor .receipt-mobile-check{display:flex;align-items:center}.receipt-mobile-check input{width:22px;min-height:22px;flex-shrink:0}.receipt-mobile-editor summary{padding:12px 0;cursor:pointer}.receipt-mobile-editor small{overflow-wrap:anywhere}
+h3,h4,p{margin:0}h4{font-size:18px;overflow-wrap:anywhere}.receipt-mobile-heading p,small{font-size:13px;line-height:1.6;opacity:.85}.receipt-mobile-editor label{display:grid;gap:8px;min-width:0;font-weight:600}.receipt-mobile-editor input,.receipt-mobile-editor select,.receipt-mobile-editor textarea{box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:12px;border:1px solid #667085;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:16px}.receipt-mobile-editor select option{background:var(--surface-color,Canvas);color:inherit}.receipt-mobile-editor button{min-height:48px;width:100%;white-space:normal;overflow-wrap:anywhere}.receipt-mobile-actions{display:flex;flex-wrap:wrap;gap:10px}.receipt-mobile-stock,.receipt-mobile-extra{display:grid;gap:10px}.receipt-mobile-editor .receipt-mobile-check{display:flex;align-items:center}.receipt-mobile-check input{width:22px;min-height:22px;flex-shrink:0}.receipt-mobile-editor summary{padding:12px 0;cursor:pointer}.receipt-mobile-editor small{overflow-wrap:anywhere}
 .receipt-product-field,.receipt-product-fields{display:grid;gap:12px;min-width:0}
 .receipt-mobile-pending{
   display:grid;
@@ -339,8 +342,6 @@ html[data-theme="dark"] .receipt-mobile-pending{
   font-weight:600;
 }
 .receipt-mobile-editor .receipt-quantity-box input{
-  flex:1;
-  width:0;
   min-height:46px;
   border:0;
   padding:8px 0;
@@ -348,7 +349,21 @@ html[data-theme="dark"] .receipt-mobile-pending{
 }
 .receipt-mobile-editor .receipt-quantity-box input:focus-visible{outline:none}
 .receipt-quantity-box:focus-within{border-color:#ed142c;box-shadow:0 0 0 2px #ed142c}
-.receipt-quantity-box>span{overflow-wrap:anywhere;max-width:45%}
+.receipt-quantity-box.receipt-stacked-value,
+.receipt-mobile-input-unit,
+.receipt-mobile-stock .receipt-stacked-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.receipt-quantity-box.receipt-stacked-value { padding-bottom: 8px; }
+.receipt-quantity-box.receipt-stacked-value:not(:has(input)) { padding-top: 8px; }
+.receipt-mobile-editor .receipt-quantity-box input,
+.receipt-mobile-editor .receipt-mobile-input-unit input { width: 100%; min-width: 0; }
+.receipt-stacked-value > span, .receipt-mobile-input-unit > span {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .receipt-mobile-editor{position:relative;scroll-margin-top:16px}
 
 .receipt-mobile-list-panel {

@@ -5,6 +5,36 @@ import {pool} from '../config/database.js';
 import {saveSupplyMinimum,validateSupplyMinimum} from './inventory-supply-stock.repository.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 
+export const portionedFoodsCategory='Alimentos Porcionados';
+
+export async function registerPortionedFoodsCategory(session){
+ if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El alta de categorías está habilitada únicamente en test.');
+ const {empresa_id:company,usuario_id:actor}=session;
+ const client=await pool.connect();
+ const rows=async(sql,params)=>(await client.query(sql,params)).rows;
+ try{
+  await client.query('BEGIN');
+  const [identity]=await rows('SELECT current_database() AS db,current_user AS usuario');
+  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+company]);
+  if(!await hasSupplyPermission(rows,session,'inventario.recibir'))throw new ReceiptError(403,'No tienes permiso para registrar categorías.');
+  const matches=await rows('SELECT id,nombre,activa FROM categorias_insumos WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[company,portionedFoodsCategory]);
+  if(matches.length>1||matches[0]?.activa===false)throw new ReceiptError(409,'Categoría ambigua o inactiva.');
+  let category=matches[0];
+  if(!category){
+   await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.sesion_id',$3,true)",[actor,'Alta de categoría de alimentos porcionados',session.id||'']);
+   [category]=await rows('INSERT INTO categorias_insumos(empresa_id,nombre) VALUES($1,$2) RETURNING id,nombre,activa',[company,portionedFoodsCategory]);
+  }
+  await client.query('COMMIT');
+  return category;
+ }catch(error){
+  await client.query('ROLLBACK');
+  throw error;
+ }finally{
+  client.release();
+ }
+}
+
 export async function hasSupplyPermission(rows,session,permission){
  const {empresa_id:company,sucursal_id:branch,usuario_id:actor}=session;
  const [access]=await rows(`SELECT 1 FROM usuarios_sucursales_roles a
@@ -25,9 +55,9 @@ export async function createSupply(session,input,connection){
  if(minimum===null)throw new ReceiptError(400,'Introduce el stock mínimo del insumo.');
  const softDrink=isBottledDrinkCategory(input.category);
  const stockMode=softDrink?'porcionado':input.stockMode??'bruto';
+ if(input.category===portionedFoodsCategory&&stockMode!=='porcionado')throw new ReceiptError(400,'Alimentos Porcionados requiere la modalidad Porcionado.');
  if(softDrink&&(input.unit!=='ML'||!validDrinkVolume(input.category,input.softDrinkVolume)))throw new ReceiptError(400,'Selecciona un volumen válido por envase.');
  const beveragePack=input.category==='Bebidas'&&['CAJA','CARTON'].includes(input.unit);
- if(['L','ML'].includes(input.unit)&&!['Bebidas','Refrescos','Bebidas alcohólicas'].includes(input.category))throw new ReceiptError(400,'Litros y mililitros solo se permiten para Bebidas.');
  const portioned=stockMode==='porcionado'&&!beveragePack&&!softDrink;
  const content=softDrink?input.softDrinkVolume:beveragePack?input.packSize:portioned?input.portionSize:'1';
  if(beveragePack&&(typeof content!=='string'||!/^\d{1,6}$/.test(content)||!/[1-9]/.test(content)))throw new ReceiptError(400,'Indica cuántas unidades contiene cada caja o cartón.');
@@ -49,9 +79,9 @@ export async function createSupply(session,input,connection){
   if(!access)throw new ReceiptError(403,'No tienes permiso para registrar insumos.');
   const [existing]=await rows('SELECT id,codigo,creado_en FROM insumos WHERE empresa_id=$1 AND id=$2',[company,input.operation]);
   if(existing){if(!connection)await client.query('COMMIT');return existing}
-  await assertAvailableSupplyName(client,company,input.name);
+  await assertAvailableSupplyName(client,company,input.name,null,stockMode);
   await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.clave_operacion',$3,true),set_config('app.sesion_id',$4,true)",[actor,'Alta de ficha desde catálogo',input.operation,session.id||'']);
-  const categories=await rows('SELECT id,activa FROM categorias_insumos WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[company,input.category]);
+  const categories=input.categoryId?await rows('SELECT id,activa FROM categorias_insumos WHERE empresa_id=$1 AND id=$2',[company,input.categoryId]):await rows('SELECT id,activa FROM categorias_insumos WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[company,input.category]);
   if(categories.length>1||categories[0]?.activa===false)throw new ReceiptError(409,'Categoría ambigua o inactiva.');
   const [category]=categories.length?categories:await rows('INSERT INTO categorias_insumos(empresa_id,nombre) VALUES($1,$2) RETURNING id',[company,input.category]);
   const [unit]=await rows(`INSERT INTO unidades_medida(empresa_id,codigo,nombre,dimension) VALUES($1,$2,$2,$3)
@@ -78,6 +108,7 @@ export async function createSupply(session,input,connection){
    const [supplier]=suppliers.length?suppliers:await rows('INSERT INTO proveedores(empresa_id,nombre) VALUES($1,$2) RETURNING id',[company,input.provider]);
    await client.query('INSERT INTO insumos_proveedores(empresa_id,insumo_id,proveedor_id) VALUES($1,$2,$3)',[company,product.id,supplier.id]);
   }
+  await client.query('update insumos set indicaciones_conservacion=$3 where empresa_id=$1 and id=$2',[company,product.id,input.conservationText||'']);
   await saveSupplyMinimum(client,session,product.id,minimum);
   if(!connection)await client.query('COMMIT');
   return product;
@@ -89,7 +120,7 @@ export async function createSupply(session,input,connection){
  }
 }
 
-export async function editSupply(session,{id,name,description,version,minimum:minimumInput,stockVersion,stockMode,provider,category,perishable,softDrinkVolume,conservationTypes},connection){
+export async function editSupply(session,{id,name,description,version,minimum:minimumInput,stockVersion,stockMode,provider,category,perishable,softDrinkVolume,conservationTypes,conservationText},connection){
  if(stockMode!==undefined&&!['bruto','porcionado','mixto'].includes(stockMode))throw new ReceiptError(400,'Selecciona una modalidad válida.');
  const minimum=validateSupplyMinimum(minimumInput);
  if(minimum!==null&&(typeof stockVersion!=='string'||!/^[a-f0-9]{32}$/.test(stockVersion)))throw new ReceiptError(400,'Vuelve a consultar los mínimos del insumo.');
@@ -107,13 +138,22 @@ export async function editSupply(session,{id,name,description,version,minimum:mi
    FROM insumos WHERE empresa_id=$1 AND id=$2 AND activo FOR UPDATE`,[company,id]);
   if(!current)throw new ReceiptError(404,'El insumo ya no está disponible.');
   if(current.version!==version)throw new ReceiptError(409,'La ficha cambió. Cierra el formulario y vuelve a abrirla.');
-  if(name!==current.nombre)await assertAvailableSupplyName(client,company,name,id);
+  await assertAvailableSupplyName(client,company,name,id,stockMode??current.modalidad_stock);
   const effectiveCategory=category??current.categoria;
-  if(isBottledDrinkCategory(effectiveCategory))stockMode='porcionado';
+  if(effectiveCategory.toLowerCase()===portionedFoodsCategory.toLowerCase()&&
+     ((stockMode??current.modalidad_stock)!=='porcionado'||current.unidad_base!=='PORCION')){
+   throw new ReceiptError(400,'Alimentos Porcionados requiere una ficha que controle existencias por porción.');
+  }
+  const bottledDrink=isBottledDrinkCategory(effectiveCategory);
+  if(bottledDrink)stockMode='porcionado';
+  const packagedBeverage=current.unidad_base==='UNIDAD'&&current.presentacion_tipo==='caja';
+  const legacyPortioned=(stockMode??current.modalidad_stock)==='porcionado'&&
+   current.unidad_base!=='PORCION'&&!packagedBeverage&&!bottledDrink;
+  if(minimum===null&&!legacyPortioned)throw new ReceiptError(400,'Introduce el stock mínimo del insumo.');
   if(minimum!==null&&['PORCION','UNIDAD'].includes(current.unidad_base)&&!/^\d+(?:\.0+)?$/.test(minimum))throw new ReceiptError(400,'El mínimo debe ser un número entero de porciones.');
   if(minimum!==null&&(stockMode??current.modalidad_stock)==='porcionado'&&!['PORCION','UNIDAD'].includes(current.unidad_base))throw new ReceiptError(409,'La ficha anterior controla peso. Registra una ficha de porciones sin reinterpretar sus saldos.');
   let volumeChanged=false;
-  if(isBottledDrinkCategory(effectiveCategory)){
+  if(bottledDrink){
    if(current.unidad_base!=='UNIDAD'||current.presentacion_tipo!=='unidad')throw new ReceiptError(409,'Esta ficha controla otra unidad. Usa una ficha por envase; el historial requiere una corrección autorizada.');
    if(softDrinkVolume!==undefined){
     if(!validDrinkVolume(effectiveCategory,softDrinkVolume))throw new ReceiptError(400,'Selecciona un volumen válido por envase.');
@@ -147,6 +187,7 @@ export async function editSupply(session,{id,name,description,version,minimum:mi
     if(selected.length)await client.query('INSERT INTO insumos_proveedores(empresa_id,insumo_id,proveedor_id) VALUES($1,$2,$3)',[company,id,selected[0].id]);
    }
   }
+  if(conservationText!==undefined)await client.query('update insumos set indicaciones_conservacion=$3 where empresa_id=$1 and id=$2',[company,id,conservationText]);
   const minimumChanged=await saveSupplyMinimum(client,session,id,minimum,stockVersion);
   const conservationChanged=conservationTypes!==undefined && JSON.stringify(conservationTypes)!==JSON.stringify(current.tipos_conservacion);
   if(conservationChanged||volumeChanged||categoryId!==current.categoria_id||(perishable!==undefined&&perishable!==current.perecedero)||providerChanged||current.nombre!==name||current.descripcion!==description||minimumChanged||(stockMode!==undefined&&stockMode!==current.modalidad_stock)){

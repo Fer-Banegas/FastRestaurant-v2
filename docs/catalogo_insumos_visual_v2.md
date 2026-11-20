@@ -34,6 +34,8 @@ Las tarjetas de categoría conservan su acción accesible y muestran «Ver Insum
 
 ## Modalidades del catálogo y administración exclusiva del mínimo
 
+El stock mínimo es obligatorio al crear o editar una ficha que permite configurarlo. Cero es un valor explícito. Las fichas históricas con modalidad porcionada y saldo controlado en peso mantienen el campo bloqueado hasta que exista una ficha con la unidad base correspondiente.
+
 El propietario amplió el catálogo el 05/11/2026 con modalidad en bruto, porcionada o híbrida, seleccionable antes de la unidad al crear y editar. La migración aditiva `010_modalidad_insumos.sql` añade `insumos.modalidad_stock` y fue aplicada primero en test, después en dev, con equivalencia verificada. La clasificación no modifica presentación, unidades, lotes, cantidades ni costos. Las fichas históricas conservan NULL: la API sugiere porcionado para presentación/ unidad de porción y bruto para las restantes, señala que requieren revisión y persiste la clasificación solo al guardar su ficha. Las altas desde recepción se clasifican inicialmente según la presentación y pueden reclasificarse en Insumos.
 
 La pantalla presenta secciones por modalidad y tarjetas de sus categorías con productos, con acceso rojo «Ver Insumos», búsqueda y listado de 15 filas. El listado incluye modalidad y mínimo descriptivo. Los apartados vacíos permiten registrar un insumo para esa modalidad.

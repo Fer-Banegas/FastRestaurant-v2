@@ -1,0 +1,69 @@
+<script setup>
+const {data,pending,error,refresh}=useInventoryRead('/api/inventario/notificaciones')
+const route=useRoute()
+const panel=ref(null),button=ref(null),opened=ref(false),placement=ref({})
+const notifications=computed(()=>data.value?.notifications||[])
+const count=computed(()=>notifications.value.length)
+const preview=computed(()=>notifications.value.slice(0,5))
+const destination=item=>({path:`/inventario/ubicaciones/${item.ubicacion_id}`,query:{modalidad:item.modalidad_stock,insumo:item.codigo,estado:'bajo'},hash:'#zone-products'})
+function position(){
+ if(!button.value)return
+ const rect=button.value.getBoundingClientRect()
+ const viewport=window.visualViewport
+ const left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0
+ const width=viewport?.width||window.innerWidth,height=viewport?.height||window.innerHeight
+ const panelWidth=Math.min(209,width-24)
+ const y=Math.max(top+12,rect.bottom)
+ placement.value={left:`${Math.max(left+12,Math.min(rect.left,left+width-panelWidth-12))}px`,top:`${y}px`,width:`${panelWidth}px`,maxHeight:`${Math.max(80,top+height-y-12)}px`}
+}
+function close(){panel.value?.hidePopover()}
+function toggle(){position();panel.value?.togglePopover()}
+function changed(event){opened.value=event.newState==='open';if(opened.value){position();refresh()}}
+let timer
+onMounted(()=>{
+ timer=setInterval(()=>{if(document.visibilityState==='visible')refresh()},60000)
+ window.addEventListener('resize',position)
+ window.addEventListener('scroll',position,true)
+ window.visualViewport?.addEventListener('resize',position)
+})
+onBeforeUnmount(()=>{
+ clearInterval(timer)
+ window.removeEventListener('resize',position)
+ window.removeEventListener('scroll',position,true)
+ window.visualViewport?.removeEventListener('resize',position)
+})
+watch(()=>route.fullPath,()=>{close();refresh()})
+</script>
+<template>
+ <button ref="button" type="button" class="icon-button notification-bell" :aria-label="`Notificaciones: ${count} alertas de stock bajo`" :aria-expanded="opened" aria-controls="notification-preview" title="Ver notificaciones" @click="toggle"><IconoAplicacion name="bell" /><span v-if="count" class="notification-badge">{{ count>99?'99+':count }}</span></button>
+ <div id="notification-preview" ref="panel" popover="auto" class="notification-popover" :style="placement" aria-labelledby="notification-preview-title" @toggle="changed">
+  <header><div><h2 id="notification-preview-title">Notificaciones</h2><p>Alertas de inventario</p></div><span v-if="count" class="notification-total">{{ count }}</span></header>
+  <p v-if="error" class="notification-state" role="alert">No se pudieron actualizar las alertas. <button type="button" @click="refresh()">Reintentar</button></p>
+  <p v-else-if="pending && !data" class="notification-state" role="status">Consultando notificaciones…</p>
+  <ul v-else-if="preview.length">
+   <li v-for="item in preview" :key="`${item.ubicacion_id}:${item.insumo_id}`"><NuxtLink :to="destination(item)" @click="close"><span class="notification-warning"><IconoAplicacion name="stock-low" /></span><span class="notification-copy"><strong>{{ item.nombre }} · Stock bajo</strong><span>En {{ item.ubicacion_nombre }}</span><small>Revisar existencias <span aria-hidden="true">→</span></small></span></NuxtLink></li>
+  </ul>
+  <div v-else class="notification-state notification-empty"><IconoAplicacion name="bell" /><strong>Sin alertas de stock bajo</strong><p>Las nuevas alertas aparecerán aquí.</p></div>
+  <footer><NuxtLink to="/notificaciones" @click="close">Ver todas las notificaciones <span aria-hidden="true">→</span></NuxtLink></footer>
+ </div>
+</template>
+<style scoped>
+.notification-bell{position:relative;cursor:pointer}
+.notification-badge{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;display:grid;place-items:center;border-radius:20px;background:#df1029;color:white;font-size:10px;font-weight:700;line-height:1;border:2px solid #fff}
+.notification-popover{--notice-bg:#fff;--notice-text:#17264a;--notice-muted:#74839d;--notice-border:#e1e7f1;--notice-link:#2864b8;position:fixed;inset:auto;margin:0;padding:0;box-sizing:border-box;border:1px solid var(--notice-border);border-radius:14px;background:var(--notice-bg);color:var(--notice-text);box-shadow:0 14px 40px #17264a24;overflow:auto;overscroll-behavior:contain;font:inherit;font-size:14px;line-height:1.45}
+.notification-popover::backdrop{background:transparent}
+.notification-popover header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-bottom:1px solid var(--notice-border)}
+.notification-popover h2{font-size:15px;margin:0}.notification-popover header p{font-size:12px;margin:3px 0 0;color:var(--notice-muted)}
+.notification-total{border-radius:20px;background:#ed172712;color:#d90e25;padding:3px 9px;font-size:12px;font-weight:700}
+.notification-popover ul{margin:0;padding:0;list-style:none}.notification-popover li+li{border-top:1px solid var(--notice-border)}
+.notification-popover li a{display:flex;align-items:flex-start;gap:8px;padding:12px;color:inherit;text-decoration:none;min-height:44px;box-sizing:border-box}.notification-popover li a:hover{background:#eaa51a0d}
+.notification-warning{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:9px;background:#eaa51a1a;color:#c88a12}.notification-warning svg{width:17px;height:17px}
+.notification-copy{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.notification-copy strong{font-size:13px}.notification-copy>span{font-size:12px;color:var(--notice-muted)}.notification-copy small{color:var(--notice-link);font-size:11px}
+.notification-popover footer{border-top:1px solid var(--notice-border)}.notification-popover footer a{display:flex;gap:10px;align-items:center;justify-content:center;padding:11px 10px;text-decoration:none;color:var(--notice-link);font-size:13px;font-weight:700;min-height:44px;box-sizing:border-box}.notification-popover footer a:hover{background:#2864b80a}.notification-popover a:focus-visible,.notification-bell:focus-visible{outline:2px solid #2864b8;outline-offset:-3px}
+.notification-state{padding:16px 12px;margin:0;color:var(--notice-muted);font-size:13px}.notification-state button{background:none;border:0;color:var(--notice-link);font:inherit;text-decoration:underline;cursor:pointer;min-height:44px}.notification-empty{text-align:center}.notification-empty>svg{display:block;width:28px;height:28px;margin:0 auto 10px}.notification-empty strong{display:block;color:var(--notice-text)}.notification-empty p{margin:5px 0 0}
+</style>
+<style>
+html[data-theme="dark"] .notification-popover{--notice-bg:#282b38;--notice-text:#e6edf8;--notice-muted:#b0bbcf;--notice-border:#3a4255;--notice-link:#94bbff;box-shadow:0 14px 40px #0006}
+html[data-theme="dark"] .notification-popover .notification-total{background:#ed172725;color:#ff9cab}
+html[data-theme="dark"] .notification-badge{border-color:#22222d}
+</style>

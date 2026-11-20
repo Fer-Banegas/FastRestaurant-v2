@@ -8,20 +8,20 @@ const stockSql=`WITH ubicaciones AS (
  JOIN empresas e ON e.id=u.empresa_id AND e.activa
  WHERE u.empresa_id=$1 AND u.sucursal_id=$2 AND u.activa AND u.es_hoja AND u.tipo<>'transito'
 ), posiciones AS (
- SELECT insumo_id,ubicacion_id FROM existencias WHERE empresa_id=$1 AND sucursal_id=$2
- UNION SELECT insumo_id,ubicacion_id FROM politicas_stock WHERE empresa_id=$1 AND sucursal_id=$2 AND activa
+ SELECT DISTINCT insumo_id,ubicacion_id FROM existencias WHERE empresa_id=$1 AND sucursal_id=$2
 ), saldos AS (
  SELECT i.id,i.codigo,i.nombre,i.actualizado_en AS ultima_edicion,i.presentacion_tipo,i.contenido_presentacion,uc.codigo AS unidad_contenido,c.nombre AS categoria,um.codigo AS unidad,u.id AS ubicacion_id,
- p.stock_minimo AS minimo,p.stock_objetivo AS objetivo,
+ coalesce(mc.minimo,p.stock_minimo) AS minimo,coalesce(p.stock_objetivo,mc.minimo) AS objetivo,
  s.costo_unitario,s.valor_inventario,s.proximo_vencimiento,coalesce(s.sin_costo,0) AS sin_costo,
  coalesce(s.fisico,0) AS fisico,coalesce(s.reservado,0) AS reservado,coalesce(s.disponible,0) AS disponible,
  CASE WHEN coalesce(s.disponible,0)<=0 THEN 'sin_stock'
- WHEN p.stock_minimo IS NULL THEN 'sin_minimo' WHEN coalesce(s.disponible,0)<=p.stock_minimo THEN 'bajo' ELSE 'normal' END AS estado
+ WHEN coalesce(mc.minimo,p.stock_minimo) IS NULL THEN 'sin_minimo' WHEN coalesce(s.disponible,0)<=coalesce(mc.minimo,p.stock_minimo) THEN 'bajo' ELSE 'normal' END AS estado
  FROM posiciones k JOIN ubicaciones u ON u.id=k.ubicacion_id
  JOIN insumos i ON i.id=k.insumo_id AND i.empresa_id=$1 AND i.activo
  JOIN categorias_insumos c ON c.id=i.categoria_id AND c.empresa_id=$1
  JOIN unidades_medida um ON um.id=i.unidad_base_id AND um.empresa_id=$1
  LEFT JOIN unidades_medida uc ON uc.id=i.unidad_contenido_id AND uc.empresa_id=$1
+ LEFT JOIN minimos_catalogo_insumos mc ON mc.empresa_id=$1 AND mc.sucursal_id=$2 AND mc.insumo_id=i.id
  LEFT JOIN politicas_stock p ON p.empresa_id=$1 AND p.sucursal_id=$2 AND p.insumo_id=i.id AND p.ubicacion_id=u.id AND p.activa
  LEFT JOIN LATERAL (
   SELECT sum(x.cantidad) AS fisico,sum(x.cantidad_reservada) AS reservado,
@@ -66,22 +66,37 @@ export async function inventoryLocation(session,id,connection){
 }
 
 async function catalogProducts(c,companyId,includeDetails=false,branchId){
- const details=includeDetails?`,i.descripcion,i.actualizado_en::text AS version,stock.stock_minimo,stock.stock_version,stock.ubicaciones,(SELECT p.nombre FROM insumos_proveedores ip
+ const details=includeDetails?`,i.descripcion,i.indicaciones_conservacion,i.actualizado_en::text AS version,stock.stock_minimo,stock.stock_version,stock.ubicaciones,(SELECT p.nombre FROM insumos_proveedores ip
   JOIN proveedores p ON (p.empresa_id,p.id)=(ip.empresa_id,ip.proveedor_id) AND p.activo
   WHERE ip.empresa_id=i.empresa_id AND ip.insumo_id=i.id ORDER BY p.nombre LIMIT 1) AS proveedor`:'';
- return (await c.query(`SELECT i.id,i.codigo,i.nombre,i.tipo,i.perecedero,i.tipos_conservacion,coalesce(i.modalidad_stock,CASE WHEN i.presentacion_tipo='porcion' OR u.codigo='PORCION' THEN 'porcionado' ELSE 'bruto' END) AS modalidad_stock,(i.modalidad_stock IS NULL) AS modalidad_por_revisar,c.nombre AS categoria,u.codigo AS unidad_base,i.presentacion_tipo,i.contenido_presentacion::text,uc.codigo AS unidad_contenido${details}
+ return (await c.query(`SELECT i.id,i.categoria_id,i.codigo,i.nombre,i.tipo,i.perecedero,i.tipos_conservacion,coalesce(i.modalidad_stock,CASE WHEN i.presentacion_tipo='porcion' OR u.codigo='PORCION' THEN 'porcionado' ELSE 'bruto' END) AS modalidad_stock,(i.modalidad_stock IS NULL) AS modalidad_por_revisar,c.nombre AS categoria,u.codigo AS unidad_base,i.presentacion_tipo,i.contenido_presentacion::text,uc.codigo AS unidad_contenido${details}
    FROM insumos i JOIN categorias_insumos c ON c.id=i.categoria_id AND c.empresa_id=i.empresa_id JOIN unidades_medida u ON u.id=i.unidad_base_id AND u.empresa_id=i.empresa_id
    LEFT JOIN unidades_medida uc ON uc.id=i.unidad_contenido_id AND uc.empresa_id=i.empresa_id ${includeDetails?`CROSS JOIN LATERAL (${supplyStockStateSql('i.id')}) stock`:''} WHERE i.empresa_id=$1 AND i.activo ORDER BY i.nombre,i.codigo`,includeDetails?[companyId,branchId]:[companyId])).rows;
 }
 
-export const inventorySupplyCatalog=(session,connection)=>read(session,async(c,scope)=>({products:await catalogProducts(c,scope[0],true,scope[1]),suppliers:(await c.query("SELECT id,nombre,'PRV-'||lpad(numero::text,greatest(6,length(numero::text)),'0') AS codigo FROM proveedores WHERE empresa_id=$1 AND activo ORDER BY nombre,id",[scope[0]])).rows}),connection);
+export const inventorySupplyCatalog=(session,connection)=>read(session,async(c,scope)=>({categories:(await c.query('select cfg.*,cat.nombre from configuracion_categorias_insumos cfg join categorias_insumos cat on (cat.empresa_id,cat.id)=(cfg.empresa_id,cfg.categoria_id) where cfg.empresa_id=$1 order by cfg.codigo',[scope[0]])).rows,products:await catalogProducts(c,scope[0],true,scope[1]),suppliers:(await c.query("SELECT id,nombre,'PRV-'||lpad(numero::text,greatest(6,length(numero::text)),'0') AS codigo FROM proveedores WHERE empresa_id=$1 AND activo ORDER BY nombre,id",[scope[0]])).rows}),connection);
+
+export const inventoryRecipeCatalog=(session,connection)=>read(session,async(client,scope)=>{
+ const {rows}=await client.query(`${stockSql}
+  SELECT i.id,i.nombre,i.codigo,coalesce(sum(s.disponible),0)::text AS stock,
+   CASE WHEN coalesce(sum(s.sin_costo),0)=0
+    THEN round(100*sum(s.fisico*s.costo_unitario)/nullif(sum(s.fisico),0))::text END AS cost
+  FROM insumos i
+  JOIN categorias_insumos c ON (c.empresa_id,c.id)=(i.empresa_id,i.categoria_id) AND c.activa
+  JOIN unidades_medida um ON (um.empresa_id,um.id)=(i.empresa_id,i.unidad_base_id) AND um.codigo='PORCION' AND um.activa
+  LEFT JOIN saldos s ON s.id=i.id
+  WHERE i.empresa_id=$1 AND i.activo
+   AND coalesce(i.modalidad_stock,'porcionado')='porcionado'
+  GROUP BY i.id ORDER BY i.nombre,i.codigo`,scope);
+ return {supplies:rows};
+},connection);
 
 // Catálogo mínimo para reabastecer; saldos separados por ubicación, nunca por empresa del cliente.
 export async function inventoryReceiptCatalog(session,connection){
  return read(session,async(c,scope)=>{
   const products=await catalogProducts(c,scope[0]);
   const balances=(await c.query(`SELECT e.insumo_id AS product_id,e.ubicacion_id,sum(e.cantidad)::text AS cantidad,CASE WHEN count(*) FILTER(WHERE e.cantidad<>0 AND l.costo_unitario_base IS NULL)>0 THEN NULL ELSE round(sum(e.cantidad*coalesce(l.costo_unitario_base,0)),2)::text END AS valor_inventario FROM existencias e JOIN lotes_insumos l ON l.id=e.lote_id AND l.empresa_id=e.empresa_id JOIN ubicaciones_inventario u ON u.id=e.ubicacion_id AND u.empresa_id=e.empresa_id AND u.sucursal_id=e.sucursal_id WHERE e.empresa_id=$1 AND e.sucursal_id=$2 AND u.activa AND u.es_hoja AND u.tipo<>'transito' GROUP BY e.insumo_id,e.ubicacion_id`,scope)).rows;
-  const minimums=(await c.query('SELECT insumo_id AS product_id,ubicacion_id,stock_minimo::text AS minimo FROM politicas_stock WHERE empresa_id=$1 AND sucursal_id=$2 AND activa',scope)).rows;
+  const minimums=(await c.query('SELECT insumo_id AS product_id,NULL::uuid AS ubicacion_id,minimo::text FROM minimos_catalogo_insumos WHERE empresa_id=$1 AND sucursal_id=$2 UNION ALL SELECT insumo_id AS product_id,ubicacion_id,stock_minimo::text AS minimo FROM politicas_stock p WHERE empresa_id=$1 AND sucursal_id=$2 AND activa AND NOT EXISTS(SELECT 1 FROM minimos_catalogo_insumos m WHERE (m.empresa_id,m.sucursal_id,m.insumo_id)=(p.empresa_id,p.sucursal_id,p.insumo_id))',scope)).rows;
   const suppliers=(await c.query(`SELECT id,nombre,'PRV-'||lpad(numero::text,greatest(6,length(numero::text)),'0') AS codigo FROM proveedores WHERE empresa_id=$1 AND activo ORDER BY nombre`,[scope[0]])).rows;
   return {products,balances,minimums,suppliers,conservationEnforced:conservationEnforced()};
  },connection);
@@ -182,4 +197,16 @@ export function inventoryExpiringSupplies(session) {
   `, scope)
   return {lots: rows}
  })
+}
+
+// Las alertas comparten exactamente el saldo disponible y mínimo del detalle.
+export async function inventoryNotifications(session,connection){
+ return read(session,async(client,scope)=>({
+  notifications:(await client.query(`${stockSql}
+   SELECT s.id AS insumo_id,s.codigo,s.nombre,s.ubicacion_id,u.nombre AS ubicacion_nombre,
+    u.modalidad_stock,s.disponible::text,s.minimo::text,s.unidad,s.estado
+   FROM saldos s JOIN ubicaciones u ON u.id=s.ubicacion_id
+   WHERE s.estado='bajo' ORDER BY u.nombre,s.nombre,s.id`,scope)).rows,
+  consultadoEn:new Date().toISOString()
+ }),connection);
 }

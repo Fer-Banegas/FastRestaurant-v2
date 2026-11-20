@@ -1,18 +1,18 @@
 <script setup>
 import { formatPreviewMoney as money } from '~/data/menuPreview'
 
-defineProps({ order: { type: Object, required: true } })
 
-const views = ['Resumen', 'Cocina', 'Recepción']
-const view = ref(views[0])
+const props = defineProps({ order: { type: Object, required: true } })
+const views = computed(()=>props.order.real?['Resumen','Cocina']:['Resumen','Cocina','Recepción'])
+const view = ref('Resumen')
 </script>
 
 <template>
   <div class="order-dispatch-preview">
-    <h2 id="send-kitchen-title" tabindex="-1">Envío de prueba confirmado</h2>
+    <h2 id="send-kitchen-title" tabindex="-1">{{ order.real ? 'Pedido enviado a cocina' : 'Envío de prueba confirmado' }}</h2>
     <p class="dispatch-number">Orden <strong>{{ order.number }}</strong></p>
 
-    <div class="dispatch-views" role="group" aria-label="Resumen y comandas de prueba">
+    <div class="dispatch-views" role="group" aria-label="Vistas del pedido">
       <button
         v-for="item in views"
         :key="item"
@@ -24,7 +24,7 @@ const view = ref(views[0])
     </div>
 
     <section class="dispatch-ticket">
-      <h3>{{ view === 'Resumen' ? 'Resumen del pedido' : 'Comanda de ' + view.toLowerCase() + ' · Vista previa' }}</h3>
+      <h3>{{ view === 'Resumen' ? 'Resumen del pedido' : 'Comanda de ' + view.toLowerCase() + (order.real ? '' : ' · Vista previa') }}</h3>
       <dl>
         <div><dt>Modalidad</dt><dd>{{ order.channel }}</dd></div>
         <div><dt>{{ order.destinationLabel }}</dt><dd>{{ order.destination }}</dd></div>

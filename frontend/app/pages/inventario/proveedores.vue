@@ -26,15 +26,65 @@ function showStatusNotice(){
 }
 
 const businessOptions=[
- 'Abarrotes y granos básicos','Carnes rojas y embutidos','Aves y huevos',
+ 'Abarrotes y granos básicos','Carnes rojas y embutidos','Aves y huevos','Pollo',
  'Pescados y mariscos','Frutas y verduras','Lácteos y derivados',
- 'Panadería y repostería','Bebidas no alcohólicas','Cervezas, vinos y licores',
+ 'Panadería y repostería','Bebidas no alcohólicas','Refrescos','Cervezas, vinos y licores',
  'Café, té e infusiones','Especias, salsas y condimentos','Productos congelados',
  'Limpieza e higiene','Empaques y desechables','Equipos y utensilios de cocina','Otros'
 ]
+const departmentOptions=[
+ 'Atlántida','Choluteca','Colón','Comayagua','Copán','Cortés',
+ 'El Paraíso','Francisco Morazán','Gracias a Dios','Intibucá','Islas de la Bahía',
+ 'La Paz','Lempira','Ocotepeque','Olancho','Santa Bárbara','Valle','Yoro'
+]
 const blank=()=>({name:'',taxId:'',business:'',phone:'',email:'',contact:'',position:'',address:'',city:'',region:'',active:true})
 const form=reactive(blank())
+const digitFields=new Set(['taxId','phone'])
+const numericLimits={taxId:14,phone:8}
+function cleanSupplierInput(value,field){
+ if(digitFields.has(field)){
+  const digits=value.replace(/[^0-9]/g,'')
+  return (field==='phone'?digits.replace(/^[^2389]+/,''):digits).slice(0,numericLimits[field])
+ }
+ return value.replace(/\p{N}/gu,'')
+}
+function blockInvalidSupplierInput(event,field){
+ if(!event.data)return
+ const input=event.target
+ const candidate=input.value.slice(0,input.selectionStart)+event.data+input.value.slice(input.selectionEnd)
+ if(cleanSupplierInput(candidate,field)!==candidate)event.preventDefault()
+}
+function updateSupplierInput(event,field){
+ const input=event.target
+ const caret=input.selectionStart
+ const position=cleanSupplierInput(input.value.slice(0,caret),field).length
+ const clean=cleanSupplierInput(input.value,field)
+ if(input.value!==clean){
+  input.value=clean
+  input.setSelectionRange(position,position)
+ }
+ form[field]=clean
+}
 const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const duplicateMessages={
+ name:'Esta razón social pertenece a otro proveedor. Favor verificar.',
+ taxId:'Este RTN está ligado a otro proveedor. Favor verificar.',
+ phone:'Este teléfono pertenece a otro proveedor. Favor verificar.',
+ email:'Este correo pertenece a otro proveedor. Favor verificar.'
+}
+const rejectedDuplicates=ref({})
+const duplicateKey=value=>String(value??'').trim().toLowerCase()
+const duplicateErrors=computed(()=>{
+ const errors={}
+ if(readOnly.value)return errors
+ for(const field of Object.keys(duplicateMessages)){
+  const value=duplicateKey(form[field])
+  if(value && (rejectedDuplicates.value[field]===value || suppliers.value.some(s=>s.id!==editing.value&&duplicateKey(s[field])===value))){
+   errors[field]=duplicateMessages[field]
+  }
+ }
+ return errors
+})
 const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'})
 const filtered=computed(()=>suppliers.value.filter(s=>(status.value==='all'||s.active===(status.value==='active'))&&normalize(Object.values(s).join(' ')).includes(normalize(search.value))).filter(s=>tab.value!=='contacts'||s.contact||s.phone||s.email).sort((a,b)=>Number(b.active)-Number(a.active)||direction.value*collator.compare(a[sort.value]||'',b[sort.value]||'')))
 const pages=computed(()=>Math.max(1,Math.ceil(filtered.value.length/10)))
@@ -42,7 +92,7 @@ const visible=computed(()=>filtered.value.slice((page.value-1)*10,page.value*10)
 watch([search,tab,status],()=>page.value=1)
 watch(pages,value=>page.value=Math.min(page.value,value))
 function sortBy(key){direction.value=sort.value===key?-direction.value:1;sort.value=key}
-async function openForm(item=null,viewOnly=false){readOnly.value=viewOnly;editing.value=item?.id??null;Object.assign(form,Object.fromEntries(Object.keys(blank()).map(key=>[key,item?(item[key]??blank()[key]):blank()[key]])));formError.value='';operation.value=viewOnly?'':operationUuid();version.value=item?.version||'';await nextTick();editor.value.showModal();nameInput.value?.focus({preventScroll:true})}
+async function openForm(item=null,viewOnly=false){readOnly.value=viewOnly;editing.value=item?.id??null;Object.assign(form,Object.fromEntries(Object.keys(blank()).map(key=>[key,item?(item[key]??blank()[key]):blank()[key]])));formError.value='';rejectedDuplicates.value={};operation.value=viewOnly?'':operationUuid();version.value=item?.version||'';await nextTick();editor.value.showModal();nameInput.value?.focus({preventScroll:true})}
 async function editDetails(){
  if(!canEdit.value||!editing.value||saving.value)return
  operation.value=operationUuid();readOnly.value=false;formError.value=''
@@ -53,15 +103,22 @@ async function save(){
  if(readOnly.value||saving.value)return
  const entry=Object.fromEntries(Object.entries(form).map(([key,value])=>[key,typeof value==='string'?value.trim():value]))
  if(!entry.name){formError.value='Ingresa el nombre o razón social.';nameInput.value?.focus();return}
- if(entry.phone&&!/^[+\d\s().-]{7,30}$/.test(entry.phone)){formError.value='Revisa el teléfono; utiliza números y, si corresponde, el código de país.';return}
+ if(entry.phone&&!/^[2389][0-9]{7}$/.test(entry.phone)){formError.value='El teléfono debe tener 8 dígitos y comenzar con 2, 3, 8 o 9.';return}
  if(entry.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.email)){formError.value='Ingresa un correo electrónico válido.';return}
- if(entry.taxId&&suppliers.value.some(s=>s.id!==editing.value&&normalize(s.taxId)===normalize(entry.taxId))){formError.value='Esta identificación fiscal ya está en el listado de esta pantalla.';return}
+ if(Object.keys(duplicateErrors.value).length)return
  saving.value=true;formError.value=''
  try{
   await $fetch('/api/inventario/proveedores'+(editing.value?'/'+editing.value:''),{method:editing.value?'PATCH':'POST',headers:{'X-FastRestaurant-Request':'1'},body:{...entry,operation:operation.value,version:version.value}})
   notice.value=editing.value?'Proveedor actualizado.':'Proveedor registrado y disponible en Inventario.'
   saving.value=false;closeForm();await refresh({preserveData:true})
- }catch(e){formError.value=e.data?.message||'No se pudo guardar el proveedor. Puedes volver a intentar.'}finally{saving.value=false}
+ }catch(e){
+  if(Array.isArray(e.data?.fields)){
+   for(const field of e.data.fields){
+    if(field in duplicateMessages)rejectedDuplicates.value[field]=duplicateKey(entry[field])
+   }
+  }
+  formError.value=e.data?.fields?.length?'':e.data?.message||'No se pudo guardar el proveedor. Puedes volver a intentar.'
+ }finally{saving.value=false}
 }
 function askStatus(item){pendingSupplier.value=item;confirmation.value.showModal()}
 async function changeStatus(){
@@ -103,13 +160,13 @@ await initialRead
 
    </div>
   </main>
-  <dialog ref="editor" class="suppliers-page supplier-dialog" aria-labelledby="supplier-form-title" @cancel="saving?$event.preventDefault():closeForm()">    <section class="suppliers-panel supplier-editor" aria-labelledby="supplier-form-title"><header><div><IconoAplicacion name="truck"/><div><div class="supplier-title-row"><h2 id="supplier-form-title">{{ readOnly?'Detalles del proveedor':editing?'Editar proveedor':'Registrar proveedor' }}</h2><button v-if="readOnly&&canEdit" type="button" class="inventory-secondary-button supplier-edit-details" @click="editDetails"><IconoAplicacion name="edit"/>Editar proveedor</button></div><p>{{ readOnly?'Consulta los datos registrados del proveedor.':editing?'Actualiza los datos del proveedor.':'Ingresa los datos del nuevo proveedor.' }}</p></div></div><button type="button" class="supplier-close" aria-label="Cerrar formulario" @click="closeForm"><IconoAplicacion name="close"/></button></header>
+  <dialog ref="editor" class="suppliers-page supplier-dialog" aria-labelledby="supplier-form-title" @cancel="saving?$event.preventDefault():closeForm()">    <section class="suppliers-panel supplier-editor" aria-labelledby="supplier-form-title"><header><div><div><span class="supplier-form-eyebrow">CATÁLOGO · PROVEEDORES</span><div class="supplier-title-row"><h2 id="supplier-form-title">{{ readOnly?'Detalles del proveedor':editing?'Editar proveedor':'Registrar proveedor' }}</h2><button v-if="readOnly&&canEdit" type="button" class="inventory-secondary-button supplier-edit-details" @click="editDetails"><IconoAplicacion name="edit"/>Editar proveedor</button></div><p>{{ readOnly?'Consulta los datos registrados del proveedor.':editing?'Actualiza los datos del proveedor.':'Ingresa los datos del nuevo proveedor.' }}</p></div></div><button type="button" class="supplier-close" aria-label="Cerrar formulario" @click="closeForm"><IconoAplicacion name="close"/></button></header>
      <form @submit.prevent="save"><div v-if="editing" class="supplier-edit-overview"><p class="supplier-form-code"><span>Código del proveedor</span><strong>{{ suppliers.find(s=>s.id===editing)?.code }}</strong></p><div class="supplier-active-control"><div><span id="supplier-active-label">Proveedor activo</span><small>{{ form.active?'Disponible para nuevas recepciones':'Inactivo para nuevas recepciones' }}</small></div><button type="button" role="switch" aria-labelledby="supplier-active-label" :aria-checked="form.active" :disabled="saving||readOnly" class="supplier-active-switch" @click="form.active=!form.active"><span aria-hidden="true" /></button></div></div>
-      <fieldset class="supplier-general-fields" :disabled="readOnly"><legend>Información general</legend><label>Nombre o razón social *<input ref="nameInput" v-model="form.name" required maxlength="120" placeholder="Ingresa el nombre del proveedor"/></label><label>RTN / identificación fiscal<input v-model="form.taxId" maxlength="40" placeholder="Identificación fiscal del proveedor"/></label><label>Giro o tipo de productos<select v-model="form.business"><option value="">Selecciona un rubro…</option><option v-if="form.business&&!businessOptions.includes(form.business)" :value="form.business">{{ form.business }} (actual)</option><option v-for="business in businessOptions" :key="business" :value="business">{{ business }}</option></select></label></fieldset>
-      <fieldset :disabled="readOnly"><legend>Datos de contacto</legend><div class="supplier-fields"><label>Teléfono<input v-model="form.phone" type="tel" maxlength="30" autocomplete="tel" placeholder="Ingresa el teléfono"/></label><label>Correo electrónico<input v-model="form.email" type="email" maxlength="160" autocomplete="email" placeholder="correo@ejemplo.com"/></label><label>Persona de contacto<input v-model="form.contact" maxlength="120" placeholder="Nombre del contacto"/></label><label>Cargo<input v-model="form.position" maxlength="100" placeholder="Ej. Ejecutivo de ventas"/></label></div></fieldset>
-      <fieldset class="supplier-address-fields" :disabled="readOnly"><legend>Dirección</legend><label>Dirección<input v-model="form.address" maxlength="250" autocomplete="street-address" placeholder="Calle, número, colonia…"/></label><div class="supplier-fields"><label>Ciudad<input v-model="form.city" maxlength="100" autocomplete="address-level2" placeholder="Ciudad"/></label><label>Departamento / provincia<input v-model="form.region" maxlength="100" autocomplete="address-level1" placeholder="Departamento o provincia"/></label></div></fieldset>
+      <fieldset class="supplier-general-fields" :disabled="readOnly"><legend>Información general</legend><label>Nombre o razón social *<input ref="nameInput" v-model="form.name" required maxlength="150" placeholder="Ingresa el nombre del proveedor" :aria-invalid="Boolean(duplicateErrors.name)" aria-describedby="supplier-name-duplicate"/><small v-if="duplicateErrors.name" id="supplier-name-duplicate" class="supplier-duplicate-message" aria-live="polite">{{ duplicateErrors.name }}</small></label><label>RTN / identificación fiscal<input :value="form.taxId" inputmode="numeric" pattern="[0-9]{0,14}" maxlength="14" @beforeinput="blockInvalidSupplierInput($event, 'taxId')" @input="updateSupplierInput($event, 'taxId')" placeholder="Identificación fiscal del proveedor" :aria-invalid="Boolean(duplicateErrors.taxId)" aria-describedby="supplier-taxId-duplicate"/><small v-if="duplicateErrors.taxId" id="supplier-taxId-duplicate" class="supplier-duplicate-message" aria-live="polite">{{ duplicateErrors.taxId }}</small></label><label>Giro o tipo de productos<select v-model="form.business"><option value="">Selecciona un rubro…</option><option v-if="form.business&&!businessOptions.includes(form.business)" :value="form.business">{{ form.business }} (actual)</option><option v-for="business in businessOptions" :key="business" :value="business">{{ business }}</option></select></label></fieldset>
+      <fieldset :disabled="readOnly"><legend>Datos de contacto</legend><div class="supplier-fields"><label>Teléfono<input  :value="form.phone" type="tel" inputmode="numeric" pattern="[2389][0-9]{7}" maxlength="8" @beforeinput="blockInvalidSupplierInput($event, 'phone')" @input="updateSupplierInput($event, 'phone')" autocomplete="tel" placeholder="Ingresa el teléfono" :aria-invalid="Boolean(duplicateErrors.phone)" aria-describedby="supplier-phone-duplicate"/><small v-if="duplicateErrors.phone" id="supplier-phone-duplicate" class="supplier-duplicate-message" aria-live="polite">{{ duplicateErrors.phone }}</small></label><label>Correo electrónico<input v-model="form.email" type="email" maxlength="160" autocomplete="email" placeholder="correo@ejemplo.com" :aria-invalid="Boolean(duplicateErrors.email)" aria-describedby="supplier-email-duplicate"/><small v-if="duplicateErrors.email" id="supplier-email-duplicate" class="supplier-duplicate-message" aria-live="polite">{{ duplicateErrors.email }}</small></label><label>Persona de contacto<input :value="form.contact" maxlength="70" @beforeinput="blockInvalidSupplierInput($event, 'contact')" @input="updateSupplierInput($event, 'contact')" placeholder="Nombre del contacto"/></label><label>Cargo<input v-model="form.position" maxlength="100" placeholder="Ej. Ejecutivo de ventas"/></label></div></fieldset>
+      <fieldset class="supplier-address-fields" :disabled="readOnly"><legend>Dirección</legend><label>Dirección<input v-model="form.address" maxlength="150" autocomplete="street-address" placeholder="Calle, número, colonia…"/></label><div class="supplier-fields"><label>Ciudad<input :value="form.city" maxlength="50" @beforeinput="blockInvalidSupplierInput($event, 'city')" @input="updateSupplierInput($event, 'city')" autocomplete="address-level2" placeholder="Ciudad"/></label><label>Departamento<select v-model="form.region" autocomplete="address-level1"><option value="">Selecciona un departamento…</option><option v-if="form.region&&!departmentOptions.includes(form.region)" :value="form.region">{{ form.region }} (actual)</option><option v-for="department in departmentOptions" :key="department" :value="department">{{ department }}</option></select></label></div></fieldset>
 
-      <p v-if="formError" role="alert" class="supplier-error">{{ formError }}</p><footer><button type="button" class="inventory-secondary-button" @click="closeForm">{{ readOnly?'Cerrar':'Cancelar' }}</button><button v-if="!readOnly" class="inventory-primary-button" type="submit" :disabled="saving"><IconoAplicacion name="save"/>{{ editing?'Guardar cambios':'Guardar proveedor' }}</button></footer>
+      <p v-if="formError" role="alert" class="supplier-error">{{ formError }}</p><footer><button type="button" class="inventory-secondary-button" @click="closeForm">{{ readOnly?'Cerrar':'Cancelar' }}</button><button v-if="!readOnly" class="inventory-primary-button" type="submit" :disabled="saving || Boolean(Object.keys(duplicateErrors).length)"><IconoAplicacion name="save"/>{{ editing?'Guardar cambios':'Guardar proveedor' }}</button></footer>
      </form>
     </section>
   </dialog>
@@ -162,14 +219,76 @@ await initialRead
 @media(pointer:coarse){.suppliers-table-wrap th:last-child{width:156px}}
 .supplier-edit-details{display:inline-flex;align-items:center;gap:7px;margin-top:0;min-height:40px;font-size:12px}.supplier-edit-details svg{width:17px;height:17px}
 .supplier-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}.supplier-title-row .supplier-edit-details{flex:none}
-/* Compact aligned fields, shared by registration, details and editing. */
-.supplier-dialog .supplier-editor :is(input,select){height:42px;min-height:42px;box-sizing:border-box}
-.supplier-dialog .supplier-editor fieldset{gap:10px;margin-bottom:12px;padding:10px 12px}
-.supplier-dialog .supplier-editor label{gap:5px}
-.supplier-dialog .supplier-editor .supplier-fields{gap:10px 13px}
-.supplier-dialog .supplier-editor>header{padding:16px 18px}
-.supplier-dialog .supplier-edit-overview{margin:2px 12px 14px}
-.supplier-dialog .supplier-editor :is(.supplier-general-fields,.supplier-address-fields){grid-template-columns:repeat(2,minmax(0,1fr))}
-.supplier-address-fields>.supplier-fields{display:contents}
-@container(max-width:500px){.supplier-dialog .supplier-editor :is(.supplier-general-fields,.supplier-address-fields){grid-template-columns:minmax(0,1fr)}}
+.supplier-dialog .supplier-editor label:has(.supplier-duplicate-message) { position:relative; }
+.supplier-dialog .supplier-duplicate-message {
+ position:absolute;
+ inset-inline:0;
+ top:calc(100% + 2px);
+ z-index:2;
+ padding:3px 6px;
+ border-radius:5px;
+ background:var(--supplier-panel);
+ box-shadow:0 2px 6px #0002;
+ font-size:11px;
+ line-height:1.25;
+ color:#b91c36;
+ pointer-events:none;
+}
+html[data-theme="dark"] .supplier-dialog .supplier-duplicate-message { color:#ffadb8; }
+.supplier-dialog input[aria-invalid="true"] { border-color:#d92c47; }
+/* Shared form layout for registration, details and editing. */
+.supplier-dialog {
+ width:min(680px,calc(100% - 28px));
+ max-height:calc(100dvh - 32px);
+ border:1px solid var(--supplier-border);
+ border-radius:16px;
+ padding:clamp(16px,3vw,24px);
+}
+.supplier-dialog .supplier-editor { background:transparent; box-shadow:none; }
+.supplier-dialog .supplier-editor > header { padding:0 0 20px; align-items:flex-start; }
+.supplier-dialog .supplier-editor > header > div { display:block; }
+.supplier-form-eyebrow {
+ display:block; margin-bottom:8px; font-size:12px; line-height:1.4;
+ font-weight:700; letter-spacing:.1em; color:#ed142c;
+}
+.supplier-dialog .supplier-editor h2 { font-size:clamp(27px,4vw,34px); line-height:1.2; }
+.supplier-dialog .supplier-editor header p { font-size:14px; margin:8px 0 0; }
+.supplier-dialog .supplier-close {
+ width:36px; min-height:36px; border:1px solid var(--supplier-border);
+ border-radius:8px; background:var(--supplier-soft);
+}
+.supplier-dialog .supplier-editor form { padding:20px 0 0; }
+.supplier-dialog .supplier-editor fieldset {
+ border:0; border-radius:0; padding:0; margin:0 0 24px; gap:16px;
+}
+.supplier-dialog .supplier-editor legend {
+ width:100%; padding:0 0 10px; margin-bottom:14px;
+ border-bottom:1px solid var(--supplier-border); border-radius:0;
+ background:transparent; font-size:16px; font-weight:700;
+}
+.supplier-dialog .supplier-editor label { font-size:13px; gap:7px; }
+.supplier-dialog .supplier-editor :is(input,select) {
+ height:44px; min-height:44px; border-radius:8px; box-sizing:border-box;
+}
+.supplier-dialog .supplier-editor .supplier-fields { gap:16px; }
+.supplier-dialog .supplier-editor :is(.supplier-general-fields,.supplier-address-fields) {
+ grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.supplier-general-fields > label:first-of-type,
+.supplier-address-fields > label { grid-column:1/-1; }
+.supplier-address-fields > .supplier-fields { display:contents; }
+.supplier-dialog .supplier-edit-overview { margin:0 0 24px; }
+.supplier-dialog .supplier-editor footer {
+ border-top:1px solid var(--supplier-border); padding-top:18px;
+}
+.supplier-dialog .supplier-editor footer button { min-height:44px; }
+@container(max-width:500px) {
+ .supplier-dialog .supplier-editor :is(.supplier-general-fields,.supplier-address-fields,.supplier-fields) {
+  grid-template-columns:minmax(0,1fr);
+ }
+}
+@media(pointer:coarse) {
+ .supplier-dialog .supplier-editor :is(input,select) { font-size:16px; }
+ .supplier-dialog .supplier-close { width:44px; min-height:44px; }
+}
 </style>

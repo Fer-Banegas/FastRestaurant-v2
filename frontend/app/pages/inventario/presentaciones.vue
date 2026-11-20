@@ -23,7 +23,7 @@ await initialRead
 </script>
 <template>
  <EstructuraSistema v-if="session" view="inventario"><main class="inventory-main">
- <header class="inventory-page-heading"><div><h1>Presentaciones y traslado a cocina</h1><p>Un mismo almacén admite sacos, cajas, botes y productos porcionados.</p></div><NuxtLink class="inventory-secondary-button" to="/inventario">Volver al inventario</NuxtLink></header>
+ <header class="inventory-page-heading"><div><h1>Presentaciones y traslado a cocina</h1><p>Un mismo almacén admite sacos, cajas, botes y productos porcionados.</p></div><BotonRegresarInventario  to="/inventario">Volver al inventario</BotonRegresarInventario></header>
  <p class="inventory-preview-note"><strong>Vista previa:</strong> este formulario define el contenido del empaque para revisar el flujo. No guarda productos, configuraciones ni traslados, y no modifica existencias.</p>
  <p v-if="pending&&!data" role="status">Consultando ubicaciones…</p><p v-if="error" role="alert">{{ error }}</p>
  <form class="inventory-storage-panel" @submit.prevent="prepare"><h2>Contenido de cada empaque</h2><div class="inventory-pack-grid">

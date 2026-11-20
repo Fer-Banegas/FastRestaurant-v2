@@ -3,7 +3,7 @@ const props=defineProps({showSearch:{type:Boolean,default:true},search:{type:Str
 const emit=defineEmits(['update:search','select'])
 const {session,logout}=useAuth()
 const route=useRoute()
-const {canPreviewInventory}=usePermissions()
+const {canPreviewInventory,canReadInventory}=usePermissions()
 const menu=ref(null)
 const sidebarHidden=useState('sidebar-hidden',()=>false)
 function toggleSidebar(){sidebarHidden.value=!sidebarHidden.value;try{localStorage.setItem('fastrestaurant.sidebar-hidden',String(sidebarHidden.value))}catch{/* La navegación sigue disponible sin almacenamiento. */}}
@@ -41,7 +41,7 @@ async function signOut(){
         <button class="icon-button mobile-menu-button" aria-label="Abrir menú" aria-haspopup="dialog" aria-controls="mobile-sidebar" @click="menu.showModal()"><IconoAplicacion name="menu" /></button>
         <label v-if="showSearch" class="dashboard-search"><IconoAplicacion name="search" /><span class="sr-only">{{ searchLabel }}</span><input :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)"></label>
         <div class="topbar-actions">
-          <button class="icon-button notifications-button" disabled aria-label="Notificaciones pendientes de implementación" title="Notificaciones pendientes de implementación"><IconoAplicacion name="bell" /></button>
+          <NotificacionesCampana v-if="canReadInventory" />
           <BotonModoOscuro />
           <details class="profile-menu">
             <summary :aria-label="`Opciones de ${session.usuario.nombre}`"><span class="avatar">{{ initials }}</span><span class="profile-copy"><strong>{{ session.usuario.nombre }}</strong><small>{{ session.usuario.roles.join(' · ') }}</small></span><IconoAplicacion name="chevron" /></summary>

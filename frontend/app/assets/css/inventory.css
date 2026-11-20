@@ -459,6 +459,67 @@ html[data-theme="dark"] .history-date-filters {
   .history-date-filters .calendario-entrada, :is(.history-toolbar, .history-search-row) :is(.inventory-secondary-button, .inventory-primary-button) { min-height: 44px; }
 }
 
+.inventory-history-browser .history-share-options {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  display: grid;
+  gap: 4px;
+  min-width: max-content;
+  padding-top: 4px;
+}
+
+.inventory-history-browser .history-export-actions.history-export-desktop { display: none; }
+.inventory-history-browser .inventory-history-table .inventory-history-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0 0 8px;
+}
+@media (min-width: 781px) and (pointer: fine) {
+  .inventory-history-browser .history-export-actions.history-export-mobile { display: none; }
+  .inventory-history-browser .history-search-row {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .inventory-history-browser .inventory-history-table .inventory-history-search { margin: 0; }
+  .inventory-history-browser .history-export-actions.history-export-desktop { display: grid; width: 100%; }
+  .inventory-history-browser .history-search-row .history-export-desktop :is(button, summary) { min-height: 44px; }
+}
+.inventory-history-browser .inventory-history-search input,
+.inventory-history-browser .history-search-hint { grid-area: 1 / 1; }
+.inventory-history-browser .inventory-history-table .inventory-history-search input {
+  min-height: 44px;
+  background: #eef3fa;
+  color: inherit;
+  border-color: #8597b0;
+}
+.inventory-history-browser .inventory-history-search input:focus {
+  outline: 2px solid #4377b0;
+  outline-offset: -2px;
+}
+.inventory-history-browser .history-search-hint {
+  align-self: center;
+  padding: 8px 28px 8px 11px;
+  color: #495c76;
+  line-height: 1.25;
+  pointer-events: none;
+  visibility: hidden;
+}
+.inventory-history-browser .inventory-history-search input:placeholder-shown:not(:focus) + .history-search-hint {
+  visibility: visible;
+}
+html[data-theme="dark"] .inventory-history-browser .inventory-history-table .inventory-history-search input {
+  background: #27354a;
+  border-color: #7187a5;
+}
+html[data-theme="dark"] .inventory-history-browser .history-search-hint { color: #bfcee3; }
+
 .tab-motion { position: relative; }
 .tab-motion::after {
  content: '';
