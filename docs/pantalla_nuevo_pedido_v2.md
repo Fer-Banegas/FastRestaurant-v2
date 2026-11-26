@@ -70,3 +70,33 @@ Se aproximaron las proporciones a la referencia aprobada: mesas con sillas en SV
 El propietario autorizó el envío real en `fastrestaurant_v2_test` para `admin.prueba`, exclusivamente para Pollo guisado en Mesa 1. La confirmación registra el pedido y la comanda, y consume una porción de Arroz 8oz (VALI-001), Pollo 8oz (VALI-002) y Ensalada (VALI-003) por platillo desde Freezer cocina. Se eligen los lotes elegibles por vencimiento, excluyendo unidades reservadas, bloqueadas o vencidas. La falta de cualquier ingrediente rechaza el pedido completo. El reintento con la misma clave y datos recupera el pedido registrado.
 
 La primera confirmación exitosa crea el menú, receta, estación y mesa del piloto si hacen falta. La capacidad inicial de Mesa 1 corresponde a la cantidad de personas de ese primer pedido. El precio del piloto es L 120.00 por platillo. El consumo queda asociado a una producción directa y la comanda queda pendiente en PostgreSQL. Los envíos de prueba anteriores conservan su historial local.
+
+## Continuidad entre dispositivos y cierre del formulario
+
+Por autorización posterior del propietario, el carrito y los formularios pendientes se conservan como borrador privado en el servidor. La recuperación y las versiones previenen que una pantalla antigua vuelva a finalizarlo. Las vistas previas conservan su carácter de prueba y el piloto real conserva su alcance; ver [reglas y verificación](borradores_pedido_compartidos_v2.md).
+
+### Cálculo visible de la receta
+
+El editor muestra costo por porción y subtotal de cada insumo, y recalcula al seleccionar, modificar porciones o quitar filas. Si faltan costos reales en el catálogo consultado de inventario, identifica los insumos y muestra únicamente el total parcial conocido; si ninguno tiene costo, muestra un guion. No interpreta un costo ausente como cero ni usa costos ficticios para completar la receta. Pruebas de cálculo cubren cambios de porciones, eliminación, costos faltantes, cero explícito y precisión numérica.
+
+El 22/11/2026 se autorizó y conectó la persistencia de configuración del menú, platillos y recetas en PostgreSQL. Esto sustituye la limitación histórica de edición del catálogo solo en memoria; no activa por sí solo el registro comercial general de pedidos/pagos. Borradores sin caducidad y evidencia en [auditoría de persistencia](auditoria_persistencia_2026-11-22.md).
+
+## Fotografía opcional del platillo
+
+Desde el 22/11/2026, el formulario permite adjuntar/cambiar/quitar una fotografía entre el costo de receta y las notas de preparación. Muestra una vista previa y permite guardar sin foto. Acepta JPG/PNG/HEIC de hasta 7 MB; prepara una imagen JPEG de hasta 1600 píxeles por lado mayor, validada en servidor (máximo 3 MB), y la guarda en PostgreSQL junto con el producto al confirmar. Migración aditiva 023 compartida en test/dev. Mantiene permisos, versión e idempotencia del catálogo; no guarda URLs externas ni imágenes SVG. La foto se vuelve a consultar al editar y se usa en el menú. Los borradores del carrito no duplican los bytes de la fotografía para mantener su tamaño limitado. No se modifican existencias ni recetas al adjuntar un archivo antes de guardar.
+
+## Personalización de composición por unidad
+
+El propietario autorizó el 22/11/2026 quitar, sustituir y añadir ingredientes al seleccionar un platillo para el carrito. El diálogo carga la receta original, permite restablecerla, conserva observaciones y muestra el resumen de cambios. La selección de sustituciones/extras consulta únicamente insumos con porciones disponibles en ubicaciones porcionadas o mixtas de la sucursal. La API de pedidos devuelve solo identificador y nombre; no concede al mesero acceso al costo ni al saldo exacto de inventario. No usa los ingredientes de ejemplo del prototipo.
+
+La composición final se conserva en cada línea del borrador privado de pedido y viaja entre dispositivos, validada por UUID de empresa y cantidades enteras. Editar una unidad divide la línea preservando las otras unidades. Carrito, revisión y estimación de porciones muestran los cambios; no modifica la receta de catálogo ni descuenta stock al abrir/guardar el diálogo. La personalización no activa el registro comercial general de pedidos. El piloto operativo continúa limitado a su receta original y rechaza composiciones modificadas en cliente y servidor.
+
+Hasta definir recargos de venta por extra, se conserva el precio base; el costo de inventario no se convierte en un precio de venta. El propietario confirmó mantener el precio base por ahora y propuso tarifas de venta por porción en Extras para futuros aumentos o descuentos de composición. No se introducen tarifas por deducción ni se equipara costo de inventario a precio de venta.
+
+Al cerrar, el foco vuelve al botón que abrió el diálogo; se retira el contorno del contenedor de productos, conservando indicadores de foco de los controles para navegación con teclado.
+
+### Presentación en tabla y selector matricial de Extras
+
+Solicitud posterior del propietario: la composición se presenta como tabla de ingredientes/porciones/acciones, sin campos de creación. Eliminar retira la fila. Cambiar abre un segundo diálogo nativo con búsqueda y tarjetas de Extras; un clic sustituye el ingrediente. Si ya existe el ingrediente elegido se suman sus porciones, evitando filas duplicadas. Agregar extra usa la misma matriz. Solo aparecen Extras activos vinculados a una porción y con existencias disponibles en la sucursal; sin registros de Extras se muestra el estado vacío, sin fabricar opciones.
+
+Esta solicitud amplía la indicación anterior de precio fijo: cuando los ingredientes modificados tienen tarifas de venta configuradas en Extras (una porción por extra), el precio se calcula como base menos porciones retiradas más añadidas. No se usan costos de inventario. Tarifas ausentes o ambiguas conservan el precio base e identifican lo pendiente; un resultado negativo/inseguro bloquea guardar. El precio y la composición por unidad se mantienen en el borrador. Esto no amplía el piloto operativo ni activa cobros o consumos reales personalizados.

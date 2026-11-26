@@ -25,7 +25,7 @@ class VistaWebActivity : Activity() {
             return uri.scheme in listOf("http", "https") && !uri.host.isNullOrEmpty() &&
                 uri.userInfo == null && uri.query == null && uri.fragment == null &&
                 (uri.path.isNullOrEmpty() || uri.path == "/") &&
-                ruta in listOf("/inventario", "/inventario/insumos", "/inventario/proveedores", "/pedidos/nuevo", "/mesas") &&
+                ruta in listOf("/dashboard", "/inventario", "/inventario/insumos", "/inventario/proveedores", "/pedidos/nuevo", "/mesas") &&
                 Regex("^fr_session=[0-9a-f]{64}; Path=/; HttpOnly; SameSite=Lax(; Secure)?$").matches(cookie)
         }
     }
@@ -36,7 +36,6 @@ class VistaWebActivity : Activity() {
     private var selector: ValueCallback<Array<Uri>>? = null
     private var pendiente: ByteArray? = null
     private var permiteDescarga = false
-    private var inventario = false
     private var cargado = false
     private var impresion: WebView? = null
     private fun mismoOrigen(url: String): Boolean {
@@ -50,8 +49,9 @@ class VistaWebActivity : Activity() {
     private fun pantallaPermitida(url: String): Boolean {
         val path = Uri.parse(url).path ?: ""
         return mismoOrigen(url) && (
-            path == "/pedidos/nuevo" || path == "/mesas" ||
-                (inventario && esRutaInventario(path))
+            path in listOf("/dashboard", "/login", "/pedidos/nuevo", "/mesas", "/notificaciones",
+                "/configuracion", "/configuracion/impresoras", "/usuarios",
+                "/reportes/financiero", "/reportes/insumos") || esRutaInventario(path)
             )
     }
     @Suppress("SetJavaScriptEnabled")
@@ -61,7 +61,6 @@ class VistaWebActivity : Activity() {
         val ruta = intent.getStringExtra("ruta") ?: ""
         val cookie = intent.getStringExtra("cookie") ?: ""
         if (!configuracionValida(origen, ruta, cookie)) { finish(); return }
-        inventario = ruta.startsWith("/inventario")
         // Evita que el token permanezca en los extras o en el estado guardado.
         intent.removeExtra("cookie")
         val oscuro = intent.getBooleanExtra("oscuro", true)
@@ -102,8 +101,7 @@ class VistaWebActivity : Activity() {
                 val url = request.url.toString()
                 if (url.startsWith("blob:")) { descargar(url, "reporte.pdf"); return true }
                 if (pantallaPermitida(url)) return false
-                if (mismoOrigen(url) && request.url.path in listOf("/dashboard", "/login")) { confirmarSalida(); return true }
-                Toast.makeText(this@VistaWebActivity, "Vuelve a la app para consultar otros módulos.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@VistaWebActivity, "Esta dirección no está disponible en la app.", Toast.LENGTH_SHORT).show()
                 return true
             }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -128,12 +126,9 @@ class VistaWebActivity : Activity() {
                           if(this.download || this.href.startsWith('blob:')){FastRestaurantAndroid.descargar(this.href,this.download||'reporte.pdf');return;}
                           return clickOriginal.call(this);
                         };
-                        const permitida = path => path === '/pedidos/nuevo' || path === '/mesas' ||
-                          ($inventario && (path === '/inventario' || path.startsWith('/inventario/')));
                         document.addEventListener('click',e=>{
                           const a=e.target.closest?.('a');if(!a)return;
-                          if(a.download || a.href.startsWith('blob:')){e.preventDefault();e.stopImmediatePropagation();FastRestaurantAndroid.descargar(a.href,a.download||'reporte.pdf');return;}
-                          try {const u=new URL(a.href);if(u.origin===location.origin && !permitida(u.pathname)){e.preventDefault();e.stopImmediatePropagation();FastRestaurantAndroid.fueraDeModulo(u.pathname);}}catch(x){}
+                          if(a.download || a.href.startsWith('blob:')){e.preventDefault();e.stopImmediatePropagation();FastRestaurantAndroid.descargar(a.href,a.download||'reporte.pdf');}
                         },true);
                         window.print=()=>FastRestaurantAndroid.imprimir(document.documentElement.outerHTML);
                         document.addEventListener('load',e=>{if(e.target.tagName==='IFRAME'){try{e.target.contentWindow.print=()=>FastRestaurantAndroid.imprimir(e.target.contentDocument.documentElement.outerHTML);}catch(x){}}},true);
@@ -197,7 +192,13 @@ class VistaWebActivity : Activity() {
     @Deprecated("Back compatible con Android anterior")
     override fun onBackPressed() { retroceder() }
     private fun retroceder() {
-        web.evaluateJavascript("Boolean(document.querySelector('.entry-registered-dialog[open]'))") { confirmacionAbierta ->
+        web.evaluateJavascript("""
+            (() => {
+                const menu = document.querySelector('#mobile-sidebar[open]');
+                if (menu) { menu.close(); return true; }
+                return Boolean(document.querySelector('.entry-registered-dialog[open]'));
+            })()
+        """.trimIndent()) { confirmacionAbierta ->
             if (confirmacionAbierta != "true" && !isFinishing && !isDestroyed) {
                 if (web.canGoBack()) web.goBack() else confirmarSalida()
             }
@@ -210,10 +211,10 @@ class VistaWebActivity : Activity() {
         web.evaluateJavascript("""fetch($link,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error();return r.blob()}).then(b=>{if(b.size>24000000)throw Error();let f=new FileReader();f.onload=()=>FastRestaurantAndroid.guardar($filename,b.type,f.result.split(',')[1]);f.readAsDataURL(b)}).catch(()=>FastRestaurantAndroid.falloDescarga());""", null)
     }
     inner class Descargas {
-        @JavascriptInterface fun fueraDeModulo(ruta: String) {
+        @JavascriptInterface fun sesionFinalizada() {
             runOnUiThread {
-                if (ruta == "/dashboard" || ruta == "/login") confirmarSalida()
-                else Toast.makeText(this@VistaWebActivity, "Vuelve a la app para consultar otros módulos.", Toast.LENGTH_SHORT).show()
+                val url = web.url ?: return@runOnUiThread
+                if (mismoOrigen(url) && Uri.parse(url).path == "/login") finish()
             }
         }
         @JavascriptInterface fun descargar(url: String, nombre: String) {

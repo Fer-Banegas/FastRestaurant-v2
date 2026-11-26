@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../compartido/preferencias/usuario_recordado.dart';
 import '../../../compartido/conexion/cliente_api.dart';
+import '../../../compartido/conexion/vista_web_integrada.dart';
 import '../../../compartido/componentes/logotipo.dart';
 import '../servicio_autenticacion.dart';
 import '../../inicio/pantallas/pantalla_dashboard.dart';
@@ -29,6 +31,26 @@ class _PantallaLoginState extends State<PantallaLogin> {
   bool _recordar = false;
   bool _preferenciasListas = false;
   final _preferencias = UsuarioRecordado();
+  bool get _usaNavegacionWeb =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  void _abrirInicioAlAutenticar() {
+    if (!_usaNavegacionWeb) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_ocupado && _sesion != null) _abrirInicio();
+    });
+  }
+
+  Future<void> _abrirInicio() => _ejecutar(() async {
+    setState(() => _mensaje = '');
+    await VistaWebIntegrada().abrir(
+      _api!,
+      '/dashboard',
+      oscuro: Theme.of(context).brightness == Brightness.dark,
+    );
+    if (mounted) await _auth!.consultarSesion();
+  });
+
   Future<void> _cargarUsuario() async {
     try {
       final usuario = await _preferencias.leer();
@@ -88,7 +110,10 @@ class _PantallaLoginState extends State<PantallaLogin> {
     try {
       if (!await _api!.restaurarCookie() || !mounted) return;
       final datos = await _auth!.consultarSesion();
-      if (mounted) setState(() => _sesion = datos);
+      if (mounted) {
+        setState(() => _sesion = datos);
+        _abrirInicioAlAutenticar();
+      }
     } on ErrorApi catch (error) {
       if (!mounted || error.estado == 401) return;
       setState(() {
@@ -143,6 +168,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
           _sucursal = null;
           _mensaje = 'Sesión iniciada correctamente.';
         });
+        _abrirInicioAlAutenticar();
       }
     });
   }
@@ -161,6 +187,42 @@ class _PantallaLoginState extends State<PantallaLogin> {
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final fondo = oscuro ? const Color(0xff272832) : const Color(0xfff5f5f7);
     final tarjeta = oscuro ? const Color(0xff22232d) : Colors.white;
+    if (_sesion != null && _usaNavegacionWeb) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Logotipo(),
+                  if (_ocupado) const LinearProgressIndicator(),
+                  if (_mensaje.isNotEmpty) Text(_mensaje),
+                  FilledButton(
+                    onPressed: _ocupado ? null : _abrirInicio,
+                    child: const Text('Abrir FastRestaurant'),
+                  ),
+                  TextButton(
+                    onPressed: _ocupado
+                        ? null
+                        : () => _ejecutar(() async {
+                            await _auth!.cerrarSesion();
+                            if (mounted)
+                              setState(() {
+                                _sesion = null;
+                                _mensaje = '';
+                              });
+                          }),
+                    child: const Text('Cerrar sesión'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     if (_sesion != null) {
       return PantallaDashboard(
         api: _api!,

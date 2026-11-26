@@ -19,17 +19,19 @@ class VistaWebIntegrada {
     required bool oscuro,
   }) async {
     final inventario = rutasInventario.contains(ruta);
-    if (!inventario && !rutasPedidos.contains(ruta)) {
+    if (ruta != '/dashboard' && !inventario && !rutasPedidos.contains(ruta)) {
       throw const ErrorApi('Pantalla no válida.');
     }
     // Verificación vigente antes de transferir la sesión al visor del mismo origen.
     final sesion = await api.solicitar('GET', '/api/auth/me');
     final permisos = sesion['permisos'] as List;
-    final permitido = inventario
-        ? permisos.contains('inventario.ver')
-        : permisos.contains('dashboard.ver') &&
-              (permisos.contains('pedidos.ver_propios') ||
-                  permisos.contains('pedidos.ver_sucursal'));
+    final permitido =
+        ruta == '/dashboard' ||
+        (inventario
+            ? permisos.contains('inventario.ver')
+            : permisos.contains('dashboard.ver') &&
+                  (permisos.contains('pedidos.ver_propios') ||
+                      permisos.contains('pedidos.ver_sucursal')));
     if (!permitido) {
       throw const ErrorApi(
         'No tienes permiso para abrir esta pantalla.',

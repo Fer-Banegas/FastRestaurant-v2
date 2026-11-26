@@ -292,7 +292,7 @@ await Promise.all([initialRead, initialExpiry])
       <div ref="desktopProductTable" class="zone-product-table-scroll"
        :style="productPages > 1 && tableHeight.desktop ? { minBlockSize: tableHeight.desktop + 'px' } : undefined"
        role="region" aria-label="Tabla de productos" tabindex="0">
-       <table class="inventory-list-table" aria-label="Listado de productos"><colgroup><col v-for="(column,index) in columns" :key="column.key" :style="{width:productColumnWidths[index]+'%'}" /></colgroup><thead><tr>
+       <table class="inventory-list-table inventory-list-red-header" aria-label="Listado de productos"><colgroup><col v-for="(column,index) in columns" :key="column.key" :style="{width:productColumnWidths[index]+'%'}" /></colgroup><thead><tr>
       <th v-for="column in columns" :key="column.key" scope="col" :aria-sort="sortKey===column.key?(sortDirection==='asc'?'ascending':'descending'):undefined">
        <button type="button" class="inventory-sort-button" @click="toggleSort(column.key)">
         <span class="zone-sort-label">{{ column.label }}</span>
@@ -309,7 +309,7 @@ await Promise.all([initialRead, initialExpiry])
       <div ref="compactProductTable" class="zone-product-table-scroll"
        :style="productPages > 1 && tableHeight.compact ? { minBlockSize: tableHeight.compact + 'px' } : undefined"
        role="region" aria-labelledby="zone-compact-list-title" tabindex="0">
-      <table class="zone-compact-table inventory-list-table" aria-labelledby="zone-compact-list-title">
+      <table class="zone-compact-table inventory-list-table inventory-list-red-header" aria-labelledby="zone-compact-list-title">
        <colgroup><col class="zone-compact-index"><col class="zone-compact-name"><col><col class="zone-compact-value"><col></colgroup>
        <thead><tr><th scope="col">#</th><th scope="col">Nombre</th><th scope="col">Inventario actual</th><th scope="col">Valor en inventario</th><th scope="col">Estado</th></tr></thead>
        <tbody :key="productPage" class="zone-product-rows">
@@ -495,15 +495,6 @@ await Promise.all([initialRead, initialExpiry])
  }
 }
 
-.inventory-zone-main :is(.zone-desktop-list .inventory-list-table, .zone-compact-table) thead {
- clip-path: inset(0 round 8px);
-}
-.inventory-zone-main .zone-desktop-list.receipt-grid table thead th,
-.inventory-zone-main .zone-compact-table thead th {
- background: #d61129;
- color: #fff;
- font-weight: 800;
-}
 .inventory-zone-main .zone-desktop-list.receipt-grid table thead th {
  padding-inline: clamp(6px, .6cqi, 8px);
  font-size: clamp(12px, 1.15cqi, 14px);

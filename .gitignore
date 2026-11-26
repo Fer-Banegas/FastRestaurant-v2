@@ -45,3 +45,6 @@ tmp/
 
 /frontend/.nuxt-activity-tabs-check/
 /frontend/.nuxt-mobile-inventory-check/
+
+# Dirección privada del servidor para pruebas móviles LAN
+/mobile/config/telefono-lan.local.json

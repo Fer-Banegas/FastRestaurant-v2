@@ -1,0 +1,1711 @@
+{
+  "insumos": [
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Filete de res para churrasco",
+      "contenido": "12",
+      "unidad": "OZ",
+      "presentacion": "12 oz",
+      "costo": "192.15",
+      "minimo": 6,
+      "existente": "INS-067"
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Carne de res 8 oz para plancha / fajitas",
+      "contenido": "8",
+      "unidad": "OZ",
+      "presentacion": "8 oz",
+      "costo": "128.10",
+      "minimo": 6,
+      "existente": "INS-040"
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Churrasco Catracho porcionado",
+      "contenido": "7",
+      "unidad": "OZ",
+      "presentacion": "7 oz",
+      "costo": "112.09",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Pechuga de pollo catracha",
+      "contenido": "7",
+      "unidad": "OZ",
+      "presentacion": "7 oz",
+      "costo": "32.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Pollo porcionado 10 oz",
+      "contenido": "10",
+      "unidad": "OZ",
+      "presentacion": "10 oz",
+      "costo": "44.00",
+      "minimo": 6,
+      "existente": "INS-045"
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Pollo a la plancha en fajitas",
+      "contenido": "8",
+      "unidad": "OZ",
+      "presentacion": "8 oz",
+      "costo": "36.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Deditos de pollo empanizados",
+      "contenido": "6",
+      "unidad": "OZ",
+      "presentacion": "6 oz",
+      "costo": "32.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Pollo en trocitos para nachos",
+      "contenido": "4",
+      "unidad": "OZ",
+      "presentacion": "4 oz",
+      "costo": "19.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Alitas de pollo",
+      "contenido": "6",
+      "unidad": "UNIDAD",
+      "presentacion": "6 unidades",
+      "costo": "40.00",
+      "minimo": 6,
+      "existente": "INS-043"
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "F",
+      "nombre": "Carne para hamburguesa",
+      "contenido": "10",
+      "unidad": "OZ",
+      "presentacion": "10 oz",
+      "costo": "52.00",
+      "minimo": 6,
+      "existente": "INS-041"
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "R",
+      "nombre": "Carne chili para nachos",
+      "contenido": "5",
+      "unidad": "OZ",
+      "presentacion": "5 oz",
+      "costo": "27.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "R",
+      "nombre": "Jamón rebanado",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "6.50",
+      "minimo": 8
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "R",
+      "nombre": "Tocino",
+      "contenido": "2",
+      "unidad": "UNIDAD",
+      "presentacion": "2 tiras",
+      "costo": "12.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Carnes",
+      "ubicacion": "R",
+      "nombre": "Chorizo parrillero",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "13.00",
+      "minimo": 8,
+      "existente": "INS-058"
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Camarones para ajillo, coco o marinera",
+      "contenido": "6",
+      "unidad": "UNIDAD",
+      "presentacion": "6 unidades",
+      "costo": "70.00",
+      "minimo": 6,
+      "existente": "INS-046"
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Camarón empanizado",
+      "contenido": "6",
+      "unidad": "UNIDAD",
+      "presentacion": "6 unidades",
+      "costo": "77.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Camarón para ceviche o sopa",
+      "contenido": "8",
+      "unidad": "OZ",
+      "presentacion": "8 oz",
+      "costo": "79.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Filete de pescado",
+      "contenido": "8",
+      "unidad": "OZ",
+      "presentacion": "8 oz",
+      "costo": "52.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Deditos de pescado empanizados (Fish Fingers)",
+      "contenido": "6",
+      "unidad": "OZ",
+      "presentacion": "6 oz",
+      "costo": "46.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Filete de pescado empanizado",
+      "contenido": "8",
+      "unidad": "OZ",
+      "presentacion": "8 oz",
+      "costo": "60.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Pescado entero para freír",
+      "contenido": "500",
+      "unidad": "G",
+      "presentacion": "500 g",
+      "costo": "69.00",
+      "minimo": 6,
+      "existente": "INS-064"
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Pescado entero grande para freír",
+      "contenido": "650",
+      "unidad": "G",
+      "presentacion": "650 g",
+      "costo": "88.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Caracol porcionado para sopa",
+      "contenido": "15",
+      "unidad": "OZ",
+      "presentacion": "15 oz",
+      "costo": "139.00",
+      "minimo": 4,
+      "existente": "INS-047"
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Caracol para ajillo, ceviche o marinera",
+      "contenido": "6",
+      "unidad": "OZ",
+      "presentacion": "6 oz",
+      "costo": "60.00",
+      "minimo": 4
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Caracol empanizado",
+      "contenido": "6",
+      "unidad": "OZ",
+      "presentacion": "6 oz",
+      "costo": "67.00",
+      "minimo": 4
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Aros de calamar para sopa",
+      "contenido": "4",
+      "unidad": "OZ",
+      "presentacion": "4 oz",
+      "costo": "27.00",
+      "minimo": 4
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Aros de calamar empanizados",
+      "contenido": "6",
+      "unidad": "OZ",
+      "presentacion": "6 oz",
+      "costo": "45.00",
+      "minimo": 4
+    },
+    {
+      "categoria": "Mariscos",
+      "ubicacion": "F",
+      "nombre": "Jaiba para marinera",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "32.00",
+      "minimo": 4
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "F",
+      "nombre": "Papas wedges sazonadas",
+      "contenido": "150",
+      "unidad": "G",
+      "presentacion": "150 g",
+      "costo": "13.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Verduras",
+      "ubicacion": "F",
+      "nombre": "Papas fritas (ficha Papas)",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "12.00",
+      "minimo": 8,
+      "existente": "INS-068"
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Papa salteada",
+      "contenido": "150",
+      "unidad": "G",
+      "presentacion": "150 g",
+      "costo": "11.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Papa para hornear",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "12.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "F",
+      "nombre": "Brócoli para guarnición",
+      "contenido": "100",
+      "unidad": "G",
+      "presentacion": "100 g",
+      "costo": "19.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "F",
+      "nombre": "Brócoli empanizado",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "25.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Vegetales para saltear",
+      "contenido": "150",
+      "unidad": "G",
+      "presentacion": "150 g",
+      "costo": "14.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Zanahoria en bastones o salteado",
+      "contenido": "60",
+      "unidad": "G",
+      "presentacion": "60 g",
+      "costo": "4.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Apio en bastones",
+      "contenido": "50",
+      "unidad": "G",
+      "presentacion": "50 g",
+      "costo": "4.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Tajadas verdes",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "12.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Verduras",
+      "ubicacion": "F",
+      "nombre": "Tostones",
+      "contenido": "2",
+      "unidad": "UNIDAD",
+      "presentacion": "2 unidades",
+      "costo": "8.00",
+      "minimo": 8,
+      "existente": "INS-052"
+    },
+    {
+      "categoria": "Verduras",
+      "ubicacion": "R",
+      "nombre": "Tajadas de plátano maduro",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "3.00",
+      "minimo": 8,
+      "existente": "INS-051"
+    },
+    {
+      "categoria": "Verduras",
+      "ubicacion": "R",
+      "nombre": "Ensalada verde",
+      "contenido": "5",
+      "unidad": "G",
+      "presentacion": "5 g",
+      "costo": "3.00",
+      "minimo": 6,
+      "existente": "INS-049"
+    },
+    {
+      "categoria": "Verduras",
+      "ubicacion": "R",
+      "nombre": "Ensalada de lechuga",
+      "contenido": "10",
+      "unidad": "G",
+      "presentacion": "10 g",
+      "costo": "3.50",
+      "minimo": 6,
+      "existente": "INS-050"
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Chimol",
+      "contenido": "70",
+      "unidad": "G",
+      "presentacion": "70 g",
+      "costo": "6.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Escabeche",
+      "contenido": "60",
+      "unidad": "G",
+      "presentacion": "60 g",
+      "costo": "7.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Cebolla caramelizada",
+      "contenido": "40",
+      "unidad": "G",
+      "presentacion": "40 g",
+      "costo": "6.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Tomate y lechuga para hamburguesa o Club",
+      "contenido": "60",
+      "unidad": "G",
+      "presentacion": "60 g",
+      "costo": "6.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Pepinillos rebanados",
+      "contenido": "25",
+      "unidad": "G",
+      "presentacion": "25 g",
+      "costo": "4.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "R",
+      "nombre": "Mezcla de ceviche (cítricos y vegetales)",
+      "contenido": "100",
+      "unidad": "G",
+      "presentacion": "100 g",
+      "costo": "12.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Frutas",
+      "ubicacion": "R",
+      "nombre": "Limón entero",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "4.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Frutas",
+      "ubicacion": "R",
+      "nombre": "Fruta fresca mixta",
+      "contenido": "150",
+      "unidad": "G",
+      "presentacion": "150 g",
+      "costo": "15.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Granos",
+      "ubicacion": "R",
+      "nombre": "Arroz blanco (Orden de Arroz)",
+      "contenido": "200",
+      "unidad": "G",
+      "presentacion": "200 g",
+      "costo": "7.00",
+      "minimo": 8,
+      "existente": "INS-066"
+    },
+    {
+      "categoria": "Granos",
+      "ubicacion": "R",
+      "nombre": "Rice and beans",
+      "contenido": "200",
+      "unidad": "G",
+      "presentacion": "200 g",
+      "costo": "12.00",
+      "minimo": 8,
+      "existente": "INS-065"
+    },
+    {
+      "categoria": "Granos",
+      "ubicacion": "R",
+      "nombre": "Frijoles fritos",
+      "contenido": "6",
+      "unidad": "OZ",
+      "presentacion": "6 oz",
+      "costo": "10.00",
+      "minimo": 8,
+      "existente": "INS-063"
+    },
+    {
+      "categoria": "Abarrotes",
+      "ubicacion": "R",
+      "nombre": "Huevo entero",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "5.50",
+      "minimo": 12,
+      "existente": "INS-055"
+    },
+    {
+      "categoria": "Lácteos porcionados",
+      "ubicacion": "R",
+      "nombre": "Queso fresco para baleadas y platos catrachos",
+      "contenido": "40",
+      "unidad": "G",
+      "presentacion": "40 g",
+      "costo": "9.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Lácteos porcionados",
+      "ubicacion": "R",
+      "nombre": "Queso amarillo o cheddar en rebanada",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "6.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Lácteos porcionados",
+      "ubicacion": "R",
+      "nombre": "Queso cheddar para nachos",
+      "contenido": "60",
+      "unidad": "G",
+      "presentacion": "60 g",
+      "costo": "16.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Lácteos porcionados",
+      "ubicacion": "R",
+      "nombre": "Queso crema",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "7.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Lácteos porcionados",
+      "ubicacion": "R",
+      "nombre": "Mantequilla hondureña (crema)",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "6.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Lácteos porcionados",
+      "ubicacion": "R",
+      "nombre": "Mantequilla amarilla",
+      "contenido": "15",
+      "unidad": "G",
+      "presentacion": "15 g",
+      "costo": "5.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Harinas",
+      "ubicacion": "R",
+      "nombre": "Tortilla de maíz (paquete existente)",
+      "contenido": "10",
+      "unidad": "UNIDAD",
+      "presentacion": "10 unidades",
+      "costo": "16.00",
+      "minimo": 6,
+      "existente": "INS-057"
+    },
+    {
+      "categoria": "Harinas",
+      "ubicacion": "R",
+      "nombre": "Tortilla de harina",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "5.50",
+      "minimo": 8,
+      "existente": "INS-056"
+    },
+    {
+      "categoria": "Harinas",
+      "ubicacion": "S",
+      "nombre": "Pan blanco",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "8.00",
+      "minimo": 6,
+      "existente": "INS-054"
+    },
+    {
+      "categoria": "Harinas",
+      "ubicacion": "S",
+      "nombre": "Pan de molde para tostadas o Club",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 rebanada",
+      "costo": "3.00",
+      "minimo": 10,
+      "existente": "INS-053"
+    },
+    {
+      "categoria": "Harinas",
+      "ubicacion": "R",
+      "nombre": "Panqueque",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "7.00",
+      "minimo": 8,
+      "existente": "INS-059"
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "S",
+      "nombre": "Chips de tortilla de maíz",
+      "contenido": "100",
+      "unidad": "G",
+      "presentacion": "100 g",
+      "costo": "14.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Guarniciones porcionadas",
+      "ubicacion": "S",
+      "nombre": "Galletas soda para ceviche",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 paquete individual",
+      "costo": "7.50",
+      "minimo": 8
+    },
+    {
+      "categoria": "Pastas",
+      "ubicacion": "S",
+      "nombre": "Pasta linguini seca",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "13.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Chimichurri",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "7.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa ranchera",
+      "contenido": "60",
+      "unidad": "G",
+      "presentacion": "60 g",
+      "costo": "7.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa Alfredo",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "23.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa carbonara",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "25.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa de coco",
+      "contenido": "120",
+      "unidad": "G",
+      "presentacion": "120 g",
+      "costo": "19.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Base de sopa costeña de coco y vegetales",
+      "contenido": "350",
+      "unidad": "G",
+      "presentacion": "350 g",
+      "costo": "30.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Aderezo al ajillo (aceite de oliva, ajo y hierbas)",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "9.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa de soya para salteado",
+      "contenido": "25",
+      "unidad": "G",
+      "presentacion": "25 g",
+      "costo": "4.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa BBQ",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "6.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa tártara",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "7.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa búfalo",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "8.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa honey mustard",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "8.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa chipotle",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "8.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa hondureña",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "6.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "R",
+      "nombre": "Salsa de la casa (mayonesa, cebolla, leche y limón)",
+      "contenido": "30",
+      "unidad": "G",
+      "presentacion": "30 g",
+      "costo": "7.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Salsas porcionadas",
+      "ubicacion": "S",
+      "nombre": "Miel para panqueques",
+      "contenido": "25",
+      "unidad": "G",
+      "presentacion": "25 g",
+      "costo": "8.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Limonada clásica",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "13.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Limonada fresa",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "24.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Limonada menta",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "16.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Limonada cereza",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "20.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Limonada con soda",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "21.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de maracuyá",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "17.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de guanábana",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "19.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de piña",
+      "contenido": "354.882",
+      "unidad": "ML",
+      "presentacion": "354.882 ml (12 fl oz)",
+      "costo": "14.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Jugos",
+      "ubicacion": "R",
+      "nombre": "Jugo de naranja",
+      "contenido": "200",
+      "unidad": "ML",
+      "presentacion": "200 ml",
+      "costo": "11.00",
+      "minimo": 6,
+      "existente": "INS-060"
+    },
+    {
+      "categoria": "Jugos",
+      "ubicacion": "R",
+      "nombre": "Café",
+      "contenido": "16",
+      "unidad": "OZ",
+      "presentacion": "16 oz",
+      "costo": "8.00",
+      "minimo": 6,
+      "existente": "INS-062"
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Coca-Cola original PET",
+      "contenido": "500",
+      "unidad": "ML",
+      "presentacion": "500 ml",
+      "costo": "19.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Coca-Cola Zero lata 500 ml",
+      "contenido": "500",
+      "unidad": "ML",
+      "presentacion": "500 ml",
+      "costo": "18.20",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Canada Dry Ginger Ale lata",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "21.50",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Canada Dry Zero",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "22.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Té frío Lipton",
+      "contenido": "500",
+      "unidad": "ML",
+      "presentacion": "500 ml",
+      "costo": "24.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Salva Vida",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "27.80",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Barena",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "28.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Imperial",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "21.50",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Michelob Ultra",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "31.30",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Corona Extra",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "37.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Miller Genuine Draft",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "33.17",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Bud Light",
+      "contenido": "355",
+      "unidad": "ML",
+      "presentacion": "355 ml",
+      "costo": "30.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Black Label botella",
+      "contenido": "750",
+      "unidad": "ML",
+      "presentacion": "750 ml",
+      "costo": "1050.00",
+      "minimo": 2
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Buchanan’s Deluxe botella",
+      "contenido": "750",
+      "unidad": "ML",
+      "presentacion": "750 ml",
+      "costo": "1150.00",
+      "minimo": 2
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "1800 Cristalino botella",
+      "contenido": "700",
+      "unidad": "ML",
+      "presentacion": "700 ml",
+      "costo": "1173.00",
+      "minimo": 2
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "José Cuervo botella",
+      "contenido": "750",
+      "unidad": "ML",
+      "presentacion": "750 ml",
+      "costo": "640.00",
+      "minimo": 2
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Flor de Caña 12 años botella",
+      "contenido": "750",
+      "unidad": "ML",
+      "presentacion": "750 ml",
+      "costo": "900.00",
+      "minimo": 2
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Gin botella",
+      "contenido": "750",
+      "unidad": "ML",
+      "presentacion": "750 ml",
+      "costo": "790.00",
+      "minimo": 2
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Black Label medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "63.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Buchanan’s medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "69.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "1800 Cristalino medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "75.41",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "José Cuervo medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "38.40",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Vodka medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "30.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Gin medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "47.40",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Ron blanco medida",
+      "contenido": "45",
+      "unidad": "ML",
+      "presentacion": "45 ml",
+      "costo": "28.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Triple sec medida",
+      "contenido": "15",
+      "unidad": "ML",
+      "presentacion": "15 ml",
+      "costo": "16.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Blue curaçao medida",
+      "contenido": "15",
+      "unidad": "ML",
+      "presentacion": "15 ml",
+      "costo": "16.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Vino tinto para sangría",
+      "contenido": "150",
+      "unidad": "ML",
+      "presentacion": "150 ml",
+      "costo": "46.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Agua tónica individual",
+      "contenido": "250",
+      "unidad": "ML",
+      "presentacion": "250 ml",
+      "costo": "23.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Soda sin sabor individual",
+      "contenido": "250",
+      "unidad": "ML",
+      "presentacion": "250 ml",
+      "costo": "19.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de limón para barra",
+      "contenido": "30",
+      "unidad": "ML",
+      "presentacion": "30 ml",
+      "costo": "6.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de piña para barra",
+      "contenido": "90",
+      "unidad": "ML",
+      "presentacion": "90 ml",
+      "costo": "7.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de naranja para barra",
+      "contenido": "90",
+      "unidad": "ML",
+      "presentacion": "90 ml",
+      "costo": "8.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jugo de tomate para Bloody Mary",
+      "contenido": "120",
+      "unidad": "ML",
+      "presentacion": "120 ml",
+      "costo": "13.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Crema de coco para piña colada",
+      "contenido": "60",
+      "unidad": "ML",
+      "presentacion": "60 ml",
+      "costo": "13.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Jarabe simple",
+      "contenido": "20",
+      "unidad": "ML",
+      "presentacion": "20 ml",
+      "costo": "3.50",
+      "minimo": 12
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Granadina medida",
+      "contenido": "15",
+      "unidad": "ML",
+      "presentacion": "15 ml",
+      "costo": "5.50",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Mezcla para michelada",
+      "contenido": "90",
+      "unidad": "ML",
+      "presentacion": "90 ml",
+      "costo": "14.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Frutas",
+      "ubicacion": "P",
+      "nombre": "Cereza para barra",
+      "contenido": "1",
+      "unidad": "UNIDAD",
+      "presentacion": "1 unidad",
+      "costo": "4.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Frutas",
+      "ubicacion": "P",
+      "nombre": "Fresa para barra",
+      "contenido": "50",
+      "unidad": "G",
+      "presentacion": "50 g",
+      "costo": "12.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Frutas",
+      "ubicacion": "P",
+      "nombre": "Pulpa de maracuyá para barra",
+      "contenido": "45",
+      "unidad": "G",
+      "presentacion": "45 g",
+      "costo": "10.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Frutas",
+      "ubicacion": "P",
+      "nombre": "Frutas para sangría",
+      "contenido": "75",
+      "unidad": "G",
+      "presentacion": "75 g",
+      "costo": "8.00",
+      "minimo": 6
+    },
+    {
+      "categoria": "Verduras",
+      "ubicacion": "P",
+      "nombre": "Menta para mojito o limonada",
+      "contenido": "8",
+      "unidad": "UNIDAD",
+      "presentacion": "8 hojas",
+      "costo": "4.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Condimentos",
+      "ubicacion": "S",
+      "nombre": "Sal para escarchar",
+      "contenido": "10",
+      "unidad": "G",
+      "presentacion": "10 g",
+      "costo": "1.50",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "S",
+      "nombre": "Salsa inglesa y picante para Bloody Mary",
+      "contenido": "10",
+      "unidad": "ML",
+      "presentacion": "10 ml",
+      "costo": "4.50",
+      "minimo": 6
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "F",
+      "nombre": "Hielo para barra",
+      "contenido": "200",
+      "unidad": "G",
+      "presentacion": "200 g",
+      "costo": "3.00",
+      "minimo": 12
+    },
+    {
+      "categoria": "Harinas",
+      "ubicacion": "R",
+      "nombre": "Orden de tortillas de maíz",
+      "contenido": "3",
+      "unidad": "UNIDAD",
+      "presentacion": "3 unidades",
+      "costo": "5.00",
+      "minimo": 8
+    },
+    {
+      "categoria": "Bebidas",
+      "ubicacion": "P",
+      "nombre": "Mix de fresa para Miami Vice",
+      "contenido": "100",
+      "unidad": "ML",
+      "presentacion": "100 ml",
+      "costo": "20.00",
+      "minimo": 6
+    }
+  ],
+  "preciosVentaCartaBebidas": [
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Limonada",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Limonada fresa",
+      "precioHNL": 110
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Limonada menta",
+      "precioHNL": 110
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Limonada cereza",
+      "precioHNL": 95
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Limonada con soda",
+      "precioHNL": 110
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Maracuyá",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Guanábana",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Jugos naturales",
+      "nombre": "Piña",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Gaseosas",
+      "nombre": "Coca-Cola",
+      "precioHNL": 45
+    },
+    {
+      "seccion": "Gaseosas",
+      "nombre": "Coca-Cola Zero",
+      "precioHNL": 45
+    },
+    {
+      "seccion": "Gaseosas",
+      "nombre": "Canada Dry",
+      "precioHNL": 45
+    },
+    {
+      "seccion": "Gaseosas",
+      "nombre": "Canada Dry Zero",
+      "precioHNL": 45
+    },
+    {
+      "seccion": "Gaseosas",
+      "nombre": "Té frío",
+      "precioHNL": 45
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Salva Vida",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Barena",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Imperial",
+      "precioHNL": 55
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Ultra",
+      "precioHNL": 75
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Corona",
+      "precioHNL": 75
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Miller Draft",
+      "precioHNL": 75
+    },
+    {
+      "seccion": "Cervezas",
+      "nombre": "Bud Light",
+      "precioHNL": 60
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Black Label sencillo",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Black Label doble",
+      "precioHNL": 260
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Buchanan sencillo",
+      "precioHNL": 180
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Buchanan doble",
+      "precioHNL": 290
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Cuba Libre",
+      "precioHNL": 140
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Shot tequila 1800 Cristalino",
+      "precioHNL": 120
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Shot tequila José Cuervo",
+      "precioHNL": 80
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Shot vodka",
+      "precioHNL": 70
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Vodka Tonic",
+      "precioHNL": 130
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Gin Tonic",
+      "precioHNL": 150
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Gin de fresa",
+      "precioHNL": 160
+    },
+    {
+      "seccion": "Tragos",
+      "nombre": "Mix michelada adicional",
+      "precioHNL": 80
+    },
+    {
+      "seccion": "Micheladas",
+      "nombre": "Cerveza nacional",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Micheladas",
+      "nombre": "Cerveza internacional",
+      "precioHNL": 190
+    },
+    {
+      "seccion": "Micheladas",
+      "nombre": "Maracuyá",
+      "precioHNL": 200
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Piña Colada",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Mojito",
+      "precioHNL": 140
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Mojito de fresa",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Mojito de maracuyá",
+      "precioHNL": 180
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Daiquiri",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Margarita",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Playa Azul",
+      "precioHNL": 170
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Tequila Sunrise",
+      "precioHNL": 175
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Miami Vice",
+      "precioHNL": 175
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Bloody Mary",
+      "precioHNL": 140
+    },
+    {
+      "seccion": "Cócteles",
+      "nombre": "Sangría",
+      "precioHNL": 200
+    },
+    {
+      "seccion": "Botellas",
+      "nombre": "Black Label",
+      "precioHNL": 3500
+    },
+    {
+      "seccion": "Botellas",
+      "nombre": "Buchanan",
+      "precioHNL": 2900
+    },
+    {
+      "seccion": "Botellas",
+      "nombre": "1800 Cristalino",
+      "precioHNL": 2700
+    },
+    {
+      "seccion": "Botellas",
+      "nombre": "José Cuervo",
+      "precioHNL": 1500
+    },
+    {
+      "seccion": "Botellas",
+      "nombre": "Flor de Caña 12 años",
+      "precioHNL": 1500
+    },
+    {
+      "seccion": "Botellas",
+      "nombre": "Gin",
+      "precioHNL": 1900
+    }
+  ]
+}

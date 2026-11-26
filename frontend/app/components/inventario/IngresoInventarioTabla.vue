@@ -1,4 +1,5 @@
 <script setup>
+import SelectorArchivoAdjunto from '../comunes/SelectorArchivoAdjunto.vue'
 import {inventoryDropdownPlacement,dropdownViewport} from '~/utils/inventoryDropdownPlacement.js'
 import {inventoryReceiptReturn} from '~/utils/inventoryReceiptReturn.js'
 import { vInventoryNumber } from '~/utils/inventoryNumericInput'
@@ -213,11 +214,13 @@ async function newFromSearch(row){
  const targetId=target?.id??nextId
  const draftRows=target?rows.value:[...rows.value,fresh()]
  persistDraft()
+ remoteDraft.change()
+ try{await remoteDraft.flush()}catch{return}
  const returnPath=props.embedded
    ? {path:'/inventario/cargar-zona',query:{ubicacion:fixedLocation.value}}
    : {path:route.path,query:{...route.query}}
  receiptSupply.value={
-  opening:true,owner:owner.value,location:fixedLocation.value,
+  opening:true,owner:owner.value,location:fixedLocation.value,serverRevision:remoteDraft.revision.value,
   mode:locations.value.find(location=>location.id===fixedLocation.value)?.modalidad_stock,
   conservationType:locations.value.find(location=>location.id===fixedLocation.value)?.tipo_conservacion,
   conservationEnforced:catalog.value?.conservationEnforced,
@@ -231,29 +234,80 @@ async function newFromSearch(row){
  }
 }
 const searchProducts=row=>productsForRow(row).filter(p=>p.nombre.toLocaleLowerCase().includes(row.lookup.toLocaleLowerCase())).slice(0,12)
-const draftNotice=ref(''),draftEnabled=ref(false)
+const draftNotice=ref(''),draftEnabled=ref(false),endedDraftDialog=ref(null)
 const owner=computed(()=>inventoryDraftScope(session.value))
+const receiptCacheScope=computed(()=>owner.value+':receipt:'+String(props.locationId||route.query.ubicacion||''))
 let draftTimer,writingDraft=false,lastEdit=0,draftOwner=''
 const meaningful=()=>Boolean(header.adjunto||header.documento||header.observaciones||rows.value.length>1||rows.value.some(r=>r.productId||r.codigo||r.nombre||r.lookup||r.cantidad||r.costo||r.proveedor||r.lote))
+function applySharedDraft(stored){
+ dialog.value?.close()
+ writingDraft=true
+ previouslyEnteredRows.clear()
+ Object.assign(sharedSupplier,stored?.data.sharedSupplier||{enabled:false,name:''})
+ sharedSupplierQuery.value=sharedSupplier.name
+ const template=fresh()
+ const restoredIds=new Set()
+ let fallbackId=Math.max(0,...(stored?.data.rows||[]).map(row=>Number.isSafeInteger(row.id)&&row.id>0?row.id:0))+1
+ rows.value=stored?stored.data.rows.map((source,index)=>{
+  const id=Number.isSafeInteger(source.id)&&source.id>0&&!restoredIds.has(source.id)?source.id:fallbackId++
+  restoredIds.add(id)
+  const row={...template,id}
+  for(const key of Object.keys(template))if(key!=='id'&&(typeof source[key]==='string'||typeof source[key]==='boolean'))row[key]=source[key]
+  return row
+ }):[fresh()]
+ nextId=Math.max(...rows.value.map(row=>row.id))+1
+ Object.assign(header,{fecha:today(),hora:horaLocal(),documento:'',observaciones:'',adjunto:null},stored?.data.header||{})
+ requestBody=null;snapshot.value=null;errors.value={}
+ if(stored){lastEdit=stored.updatedAt;scheduleExpiry(stored.expiresAt)}
+ else{lastEdit=0;clearTimeout(draftTimer);removeInventoryDraft(draftStorage(),receiptCacheScope.value)}
+ return nextTick(()=>{writingDraft=false})
+}
+const remoteDraft=useReceiptDraftSync({location:()=>String(props.locationId||route.query.ubicacion||''),owner,
+ getData:()=>meaningful()?JSON.parse(JSON.stringify({header,sharedSupplier,rows:rows.value})):null,
+ restore:applySharedDraft,hasLocal:meaningful,clearLocal:()=>applySharedDraft(null),onEnded:showEndedDraft})
+async function showEndedDraft(){
+ draftEnabled.value=false;writingDraft=true
+ clearStoredDraft();dialog.value?.close();leaveDialog.value?.close()
+ requestBody=null;snapshot.value=null;saveError.value=''
+ await nextTick()
+ if(endedDraftDialog.value&&!endedDraftDialog.value.open)endedDraftDialog.value.showModal()
+}
+function finishEndedDraft(){
+ endedDraftDialog.value?.close()
+ if(props.embedded)emit('completed')
+ else navigateTo(returnDestination.value)
+}
 function draftStorage(){try{return window.localStorage}catch{return null}}
-function clearStoredDraft(){if(owner.value)removeInventoryDraft(draftStorage(),owner.value);clearTimeout(draftTimer)}
-function scheduleExpiry(expires){clearTimeout(draftTimer);draftTimer=setTimeout(()=>{if(saving.value){scheduleExpiry(Date.now()+1000);return}writingDraft=true;clearStoredDraft();Object.assign(sharedSupplier,{enabled:false,name:''});rows.value=[fresh()];Object.assign(header,{fecha:today(),hora:horaLocal(),documento:'',observaciones:''});requestBody=null;snapshot.value=null;errors.value={};dialog.value?.close();draftNotice.value='El borrador venció tras dos horas sin editar y se eliminó.';nextTick(()=>{writingDraft=false})},Math.max(0,expires-Date.now()))}
-function persistDraft(){if(!draftEnabled.value||writingDraft||saved.value||!owner.value||owner.value!==draftOwner)return;if(!meaningful()){clearStoredDraft();return}const ok=writeInventoryDraft(draftStorage(),owner.value,{header:{...header},sharedSupplier:{...sharedSupplier},rows:rows.value,requestBody:requestBody?{...requestBody,header:{...requestBody.header,adjunto:undefined}}:null},lastEdit||Date.now());if(!ok){draftNotice.value='El navegador no pudo guardar el borrador. Conserva esta ventana abierta.';return}scheduleExpiry((lastEdit||Date.now())+INVENTORY_DRAFT_TTL)}
-function draftChanged(){if(!draftEnabled.value||writingDraft||saved.value)return;lastEdit=Date.now();persistDraft()}
+function clearStoredDraft(){
+ if(owner.value){
+  removeInventoryDraft(draftStorage(),receiptCacheScope.value)
+  const legacy=readInventoryDraft(draftStorage(),owner.value)
+  if(legacy?.data.rows.every(row=>row.ubicacion===String(props.locationId||route.query.ubicacion||'')))removeInventoryDraft(draftStorage(),owner.value)
+ }
+ clearTimeout(draftTimer)
+}
+function scheduleExpiry(){clearTimeout(draftTimer)}
+function persistDraft(){if(!draftEnabled.value||writingDraft||saved.value||!owner.value||owner.value!==draftOwner)return;if(!meaningful()){clearStoredDraft();return}const ok=writeInventoryDraft(draftStorage(),receiptCacheScope.value,{header:{...header},sharedSupplier:{...sharedSupplier},rows:rows.value,requestBody:requestBody?{...requestBody,header:{...requestBody.header,adjunto:undefined}}:null},lastEdit||Date.now());if(!ok){draftNotice.value='El navegador no pudo guardar el borrador. Conserva esta ventana abierta.';return}scheduleExpiry((lastEdit||Date.now())+INVENTORY_DRAFT_TTL)}
+function draftChanged(){if(!draftEnabled.value||writingDraft||saved.value)return;lastEdit=Date.now();persistDraft();remoteDraft.change()}
 watch([rows,header,sharedSupplier],draftChanged,{deep:true,flush:'post'})
-onMounted(()=>{
- draftOwner=owner.value;Object.assign(header,{fecha:today(),hora:horaLocal()});const stored=readInventoryDraft(draftStorage(),owner.value)
+onMounted(async()=>{
+ draftOwner=owner.value;Object.assign(header,{fecha:today(),hora:horaLocal()});const stored=readInventoryDraft(draftStorage(),receiptCacheScope.value)||readInventoryDraft(draftStorage(),owner.value)
  if(stored?.data.sharedSupplier&&stored.data.rows.every(row=>row.ubicacion===String(props.locationId||route.query.ubicacion||''))){sharedSupplier.enabled=stored.data.sharedSupplier.enabled===true;sharedSupplier.name=typeof stored.data.sharedSupplier.name==='string'?stored.data.sharedSupplier.name:''}
- if(stored && stored.data.rows.every(row=>row.ubicacion===String(props.locationId||route.query.ubicacion||''))){const template=fresh();rows.value=stored.data.rows.map((source,index)=>{const row={...template,id:index+1};for(const key of Object.keys(template))if(key!=='id'&&(typeof source[key]==='string'||typeof source[key]==='boolean'))row[key]=source[key];return row});nextId=rows.value.length+1;for(const key of ['fecha','hora','documento','observaciones'])if(typeof stored.data.header[key]==='string')header[key]=stored.data.header[key];if(stored.data.header.adjunto)header.adjunto=stored.data.header.adjunto;requestBody=stored.data.requestBody||null;if(requestBody&&header.adjunto)requestBody.header.adjunto=header.adjunto;lastEdit=stored.updatedAt;scheduleExpiry(stored.expiresAt)}
- if(stored && stored.data.rows.some(row=>row.ubicacion!==String(props.locationId||route.query.ubicacion||'')))draftNotice.value='Hay un borrador de otra ubicación. Ábrelo desde esa ubicación para recuperarlo; una nueva captura sustituirá el borrador anterior.'
+ if(stored && stored.data.rows.every(row=>row.ubicacion===String(props.locationId||route.query.ubicacion||''))){const template=fresh();rows.value=stored.data.rows.map((source,index)=>{const row={...template,id:Number.isSafeInteger(source.id)&&source.id>0?source.id:index+1};for(const key of Object.keys(template))if(key!=='id'&&(typeof source[key]==='string'||typeof source[key]==='boolean'))row[key]=source[key];return row});nextId=Math.max(...rows.value.map(row=>row.id))+1;for(const key of ['fecha','hora','documento','observaciones'])if(typeof stored.data.header[key]==='string')header[key]=stored.data.header[key];if(stored.data.header.adjunto)header.adjunto=stored.data.header.adjunto;requestBody=stored.data.requestBody||null;if(requestBody&&header.adjunto)requestBody.header.adjunto=header.adjunto;lastEdit=stored.updatedAt;scheduleExpiry(stored.expiresAt)}
+ if(stored && stored.data.rows.some(row=>row.ubicacion!==String(props.locationId||route.query.ubicacion||'')))draftNotice.value='Hay una copia local de otra ubicación. Ábrela desde esa ubicación para recuperarla.'
+ sharedSupplierQuery.value=sharedSupplier.name
+ await remoteDraft.load()
  nextTick(()=>{draftEnabled.value=true});window.addEventListener('pagehide',persistDraft)
  const handoff=receiptSupply.value
  if(handoff?.owner===owner.value&&handoff.location===fixedLocation.value&&handoff.returnPath.path===route.path){
   receiptSupply.value=null
   supplyNotice.value=handoff.notice||''
-  if(handoff.expiresAt>Date.now()){
+  if(handoff.serverRevision!==remoteDraft.revision.value){
+   supplyNotice.value+=' La carga fue modificada en otro dispositivo; se conservó la versión del servidor.'
+  }else if(handoff.expiresAt>Date.now()){
    Object.assign(header,handoff.draft.header)
    Object.assign(sharedSupplier,handoff.draft.sharedSupplier)
+   sharedSupplierQuery.value=sharedSupplier.name
    rows.value=handoff.draft.rows
    nextId=Math.max(...rows.value.map(row=>row.id))+1
    if(handoff.productId)pendingSupply.value={rowId:handoff.rowId,productId:handoff.productId}
@@ -303,7 +357,8 @@ function requestClose(){
  if(!leaveDialog.value.open)leaveDialog.value.showModal()
  return false
 }
-function confirmLeave(){
+async function confirmLeave(){
+ try{await remoteDraft.flush()}catch{return}
  leaveDialog.value.close()
  emit('completed')
 }
@@ -481,7 +536,7 @@ function lowStock(row){const min=decimal(minimum(row)),quantity=decimal(current(
 function minimumLabel(row){const value=minimum(row);return value===''?'Sin mínimo':new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(value))+' '+(({PORCION:'porciones',UNIDAD:'unidades'}[productOptions.value.find(p=>p.id===row.productId)?.unidad_base]||productOptions.value.find(p=>p.id===row.productId)?.unidad_base||unitLabel(row)))}
 function lookupProduct(row){const value=row.lookup.trim().toLocaleLowerCase();const product=productsForRow(row).find(p=>p.nombre.toLocaleLowerCase()===value);if(product){if(product.id!==row.productId){row.productId=product.id;chooseExisting(row);row.lookup=product.nombre}}else if(row.productId){Object.assign(row,{productId:'',codigo:'',nombre:'',categoria:'',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',proveedor:sharedSupplier.enabled?sharedSupplier.name:'',lote:'',vencimiento:'',condicion:'',preparedSignature:''})}}
 function canEnter(row){return !saving.value&&!(row.mode==='new'&&(!row.newRegistered||row.expanded))&&!Object.keys(validateRows([row])).length}
-async function enterRow(row){if(!canEnter(row))return;const result=validateRows([row]);errors.value=result;if(Object.keys(result).length){if(row.mode==='new')row.expanded=true;return}row.expanded=false;row.preparedSignature=rowSignature(row);snapshot.value=null;let next=rows.value.find(r=>r.id!==row.id&&blankRow(r));if(!next&&rows.value.length<30){next=fresh();rows.value.push(next)}await nextTick();if(next&&isDesktopReceipt())document.querySelector(`[aria-label="Seleccionar insumo fila ${rows.value.indexOf(next)+1}"]`)?.focus()}
+async function enterRow(row){if(!canEnter(row))return;const result=validateRows([row]);errors.value=result;if(Object.keys(result).length){if(row.mode==='new')row.expanded=true;return}row.expanded=false;row.preparedSignature=rowSignature(row);snapshot.value=null;let next=rows.value.find(r=>r.id!==row.id&&blankRow(r));if(!next&&rows.value.length<30){next=fresh();rows.value.push(next)}activeProduct.value=null;await nextTick()}
 function prepareMobileRow(row){
  if(duplicateProductRows.value.has(row.id))return false
  const result=validateRows([row]);errors.value=result
@@ -533,6 +588,8 @@ async function review(){
  if(fichaMovilAbierta.value||saving.value||saved.value||pending.value||catalogPending.value||error.value||catalogError.value||!canReceive.value)return
  reviewing.value=true
  try{
+ await remoteDraft.flush()
+ if(!await remoteDraft.checkCurrent())return
  await Promise.all([refreshCatalog({preserveData:true}),refreshLocations({preserveData:true})])
  if(catalogError.value||error.value){saveError.value='No se pudo actualizar el inventario actual. Reintenta antes de confirmar.';return}
  maxReceiptDate.value=today()
@@ -540,7 +597,8 @@ async function review(){
  const result=erroresRevision(candidates,maxReceiptDate.value)
  errors.value=result;if(Object.keys(result).length){for(const r of rows.value)if(result[r.id]&&r.mode==='new')r.expanded=true;return}
  snapshot.value={reviewedAt:new Date().toISOString(),header:{...header},rows:candidates.map(r=>({...r,currentLabel:currentVisible(r),projectedLabel:projected(r),unitLabel:quantityUnit(r),incomingUnit:incomingUnit(r),priceUnit:priceUnit(r),lineTotal:inventoryMoney(lineCents(r)),total:totalContent(r),ubicacionNombre:locations.value.find(l=>l.id===r.ubicacion).nombre})),total:total.value};const payload={header:{...header},rows:candidates.map(r=>({...r,observaciones:combinedObservations(r),temperatura:'',productId:r.mode==='existing'?r.productId:null,minimo:'',costoUnidad:priceByPound(r)?'lb':'base'}))};if(!requestBody||JSON.stringify({...requestBody,operation:undefined})!==JSON.stringify(payload))requestBody={...payload,operation:operationUuid()};saveError.value='';persistDraft();dialog.value.showModal()
- }finally{reviewing.value=false}
+ }catch(e){if(!remoteDraft.ended.value)saveError.value=e.data?.message||e.message||'No se pudo comprobar la carga. Reintenta antes de continuar.'}
+ finally{reviewing.value=false}
 }
 const receiptPrintError=ref('')
 const preparingReceiptPrint=ref(false)
@@ -632,13 +690,14 @@ async function shareRegisteredReceipt(){
 async function confirm(){
  if(saving.value||saved.value||!requestBody)return
  saving.value=true;saveError.value=''
- try{saved.value=await $fetch('/api/inventario/recepciones',{method:'POST',body:requestBody,headers:{'X-FastRestaurant-Request':'1'}});dialog.value.close();clearStoredDraft();draftNotice.value='';emit('registered',saved.value);await nextTick();successDialog.value.showModal();if(isDesktopReceipt())void printRegisteredReceipt();void prepareReceiptShare()}
+ try{await remoteDraft.flush();if(!await remoteDraft.checkCurrent())return;requestBody.operation=remoteDraft.operation.value;requestBody.draftVersion=remoteDraft.revision.value;const result=await $fetch('/api/inventario/recepciones',{method:'POST',body:requestBody,headers:{'X-FastRestaurant-Request':'1'}});if(result.repetida){remoteDraft.markEnded();return}saved.value=result;dialog.value.close();remoteDraft.completed();clearStoredDraft();draftNotice.value='';emit('registered',saved.value);await nextTick();successDialog.value.showModal();if(isDesktopReceipt())void printRegisteredReceipt();void prepareReceiptShare()}
  catch(e){const status=e.statusCode||e.status||e.response?.status;const message=e.data?.message||e.data?.data?.message;
+ if(status===409){try{await remoteDraft.checkCurrent()}catch{};if(remoteDraft.ended.value)return}
  saveError.value=message||(status===401?'La sesión venció. Inicia sesión nuevamente; el borrador se conserva.':status===403?'No tienes autorización para registrar esta recepción.':status>=500?'El servidor no pudo completar la confirmación. Conserva los datos y reintenta con la misma clave para evitar duplicados.':'No se recibió una confirmación del servidor. Comprueba la conexión con el backend y reintenta sin cambiar los datos para evitar duplicados.')}
  finally{saving.value=false}
 }
 function finishReceipt(){successDialog.value?.close();if(props.embedded)emit('completed');else navigateTo(returnDestination.value)}
-function newReceipt(){receiptDetailRequest=null;receiptFile.value=null;receiptPrintError.value='';clearStoredDraft();draftNotice.value='';lastEdit=0;emit('draft');Object.assign(sharedSupplier,{enabled:false,name:''});rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.hora=horaLocal();header.documento='';header.observaciones='';header.adjunto=null;refreshCatalog();refreshLocations()}
+async function newReceipt(){receiptDetailRequest=null;receiptFile.value=null;receiptPrintError.value='';clearStoredDraft();draftNotice.value='';lastEdit=0;emit('draft');Object.assign(sharedSupplier,{enabled:false,name:''});rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.hora=horaLocal();header.documento='';header.observaciones='';header.adjunto=null;await remoteDraft.load();refreshCatalog();refreshLocations()}
 await Promise.all([initialLocations, initialCatalog])
 capturaCompacta.value = pantallaCaptura?.matches ?? false
 </script>
@@ -650,6 +709,11 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  </header>
 
  <p v-if="(pending&&!data)||(catalogPending&&!catalog)" role="status">Consultando ubicaciones e insumos…</p><p v-if="catalogError" role="alert">{{ catalogError }} <button type="button" class="inventory-secondary-button" @click="refreshCatalog">Reintentar catálogo</button></p><p v-if="error" role="alert">{{ error }}</p>
+ <dialog ref="endedDraftDialog" class="entry-success-dialog entry-ended-dialog" aria-labelledby="entry-ended-title" aria-describedby="entry-ended-description" @cancel.prevent="finishEndedDraft">
+  <h2 id="entry-ended-title">Esta carga ya terminó</h2>
+  <p id="entry-ended-description">El inventario de esta carga ya fue registrado desde otro dispositivo. Se cerrará el formulario para evitar un ingreso duplicado.</p>
+  <button type="button" class="inventory-primary-button" autofocus @click="finishEndedDraft">Cerrar</button>
+ </dialog>
  <dialog ref="leaveDialog" class="entry-success-dialog entry-leave-dialog" aria-labelledby="entry-leave-title" aria-describedby="entry-leave-description">
   <h2 id="entry-leave-title">¿Salir del ingreso de inventario?</h2>
   <p id="entry-leave-description">Tu borrador se conserva en este navegador durante 2 horas desde la última edición. Después se elimina.</p>
@@ -683,14 +747,19 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <p v-if="!canReceive" class="inventory-validation-banner">No tienes permiso para registrar recepciones.</p>
  <p v-if="supplyNotice" class="entry-draft-status" role="status">{{ supplyNotice }}</p>
  <p v-if="draftNotice" class="entry-draft-status" role="status">{{ draftNotice }}</p>
+ <p v-if="saveError&&!snapshot" class="inventory-validation-banner" role="alert">{{ saveError }}</p>
+ <div class="entry-draft-status" role="status"><span>{{ remoteDraft.message.value }}</span>
+  <button v-if="!remoteDraft.ready.value||remoteDraft.conflict.value" type="button" class="inventory-secondary-button" :disabled="remoteDraft.loading.value" @click="remoteDraft.load()">Cargar versión del servidor</button>
+  <button v-else-if="remoteDraft.message.value.startsWith('No se pudo guardar')" type="button" class="inventory-secondary-button" @click="remoteDraft.flush().catch(()=>{})">Reintentar guardado</button>
+ </div>
  <dialog ref="attachmentAlert" class="entry-attachment-alert" aria-labelledby="attachment-alert-title"><h2 id="attachment-alert-title">No se pudo adjuntar el archivo</h2><p>{{ attachmentError }}</p><p v-if="header.adjunto">El documento anterior permanece adjunto.</p><footer><button type="button" class="inventory-primary-button" @click="attachmentAlert.close()">Entendido</button></footer></dialog>
- <form @click="e=>{if(e.target.type==='date')showDate(e)}" @focusin="rememberField" @change="confirmClear" :inert="Boolean(saved)||saving" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2></div></header>
+ <form @click="e=>{if(e.target.type==='date')showDate(e)}" @focusin="rememberField" @change="confirmClear" :inert="Boolean(saved)||saving||remoteDraft.blocked.value" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2></div></header>
  <div class="entry-reception-description"><span><strong>Usuario responsable:</strong> {{ session.usuario.nombre }}</span><span><strong>Sucursal:</strong> {{ session.sucursal.nombre }}</span><span><strong>Moneda:</strong> Lempiras (HNL)</span><span><strong>Modalidad de carga:</strong> {{ storageMode }}</span></div>
  <div class="entry-reception-layout"><div class="entry-reception-fields">
  <div class="inventory-pack-grid"><CalendarioVencimiento v-model="header.fecha" v-model:hora="header.hora" class="entry-header-date" label="Fecha y hora de recepción"
    :min="minReceiptDate" :max="maxReceiptDate" required @opening="maxReceiptDate=today()">
    <small>Desde {{ minReceiptDate }} hasta {{ maxReceiptDate }}.</small>
- </CalendarioVencimiento><label ref="observationsLabel" class="entry-header-observations"><span class="entry-field-title">Observaciones de la recepción</span><textarea ref="observationsField" v-model="header.observaciones" maxlength="500" rows="5" /></label><label class="entry-header-location"><span class="entry-field-title">Ubicación</span><input :value="locations.find(l=>l.id===fixedLocation)?.nombre||'Sin ubicación seleccionada'" disabled aria-label="Ubicación de la recepción" /></label><label class="entry-header-document"><span class="entry-field-title">Número de factura / documento</span><input v-model="header.documento" type="text" pattern="[a-zA-Z0-9]{0,30}" maxlength="30" @input="alphanumericInvoice" /></label><section class="entry-invoice"><label class="entry-invoice-upload"><span><span class="entry-field-title">Adjuntar factura</span> <small class="entry-attachment-formats">PDF, JPG, PNG, HEIC/HEIF · Máx. 7 MB</small></span><span class="entry-file-picker"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /><span class="entry-file-button" aria-hidden="true">Seleccionar archivo</span><span class="entry-file-name" :title="header.adjunto?.nombre||''">{{ header.adjunto?.nombre || 'Ningún archivo seleccionado' }}</span></span></label></section></div></div><aside v-show="header.adjunto" :style="{'--preview-start':previewTop+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div ref="previewFrame" class="entry-invoice-preview" :class="{'is-empty': !header.adjunto,'is-portrait':previewImageRatio>0&&previewImageRatio<1}" :style="{'--portrait-preview-width':portraitPreviewWidth+'px'}"><template v-if="header.adjunto"><div ref="previewMedia" class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><p v-else-if="attachmentPreviewLoading" class="entry-preview-error" role="status">Preparando vista previa HEIC…</p><img v-else-if="!attachmentPreviewError" :src="attachmentUrl" alt="Vista previa de la factura" @load="previewImageLoaded" @error="attachmentPreviewError=true" /><p v-else class="entry-preview-error">Este navegador no pudo mostrar la imagen. El archivo original sigue adjunto.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside>
+ </CalendarioVencimiento><label ref="observationsLabel" class="entry-header-observations"><span class="entry-field-title">Observaciones de la recepción</span><textarea ref="observationsField" v-model="header.observaciones" maxlength="500" rows="5" /></label><label class="entry-header-location"><span class="entry-field-title">Ubicación</span><input :value="locations.find(l=>l.id===fixedLocation)?.nombre||'Sin ubicación seleccionada'" disabled aria-label="Ubicación de la recepción" /></label><label class="entry-header-document"><span class="entry-field-title">Número de factura / documento</span><input v-model="header.documento" type="text" pattern="[a-zA-Z0-9]{0,30}" maxlength="30" @input="alphanumericInvoice" /></label><section class="entry-invoice"><label class="entry-invoice-upload"><span><span class="entry-field-title">Adjuntar factura</span> <small class="entry-attachment-formats">PDF, JPG, PNG, HEIC/HEIF · Máx. 7 MB</small></span><SelectorArchivoAdjunto :file-name="header.adjunto?.nombre || ''"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /></SelectorArchivoAdjunto></label></section></div></div><aside v-show="header.adjunto" :style="{'--preview-start':previewTop+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div ref="previewFrame" class="entry-invoice-preview" :class="{'is-empty': !header.adjunto,'is-portrait':previewImageRatio>0&&previewImageRatio<1}" :style="{'--portrait-preview-width':portraitPreviewWidth+'px'}"><template v-if="header.adjunto"><div ref="previewMedia" class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><p v-else-if="attachmentPreviewLoading" class="entry-preview-error" role="status">Preparando vista previa HEIC…</p><img v-else-if="!attachmentPreviewError" :src="attachmentUrl" alt="Vista previa de la factura" @load="previewImageLoaded" @error="attachmentPreviewError=true" /><p v-else class="entry-preview-error">Este navegador no pudo mostrar la imagen. El archivo original sigue adjunto.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside>
  <section class="entry-shared-supplier" aria-label="Proveedor de la carga">
   <p id="entry-shared-help" class="entry-shared-help" role="status"
     :class="{'is-warning':bloqueaActivarProveedor || (sharedSupplier.enabled && bloqueaEditarProveedor)}">
@@ -1903,8 +1972,82 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .entry-file-picker .entry-file-button {
   background: #e0e4eb;
 }
-:global(html[data-theme=dark]) .inventory-entry-main .entry-file-picker .entry-file-button {
-  background: #404756;
+:global(html[data-theme="dark"] .inventory-entry-main .entry-file-picker) {
+  background:#252b39;
+  border-color:#465166;
+  color:#c4cee0;
+}
+:global(html[data-theme="dark"] .inventory-entry-main .entry-file-picker .entry-file-button) {
+  background:#404b60;
+  color:#f0f4fc;
+  box-shadow:inset 0 0 0 1px #59667d;
+}
+:global(html[data-theme="dark"] .inventory-entry-main .entry-file-picker:hover .entry-file-button) {
+  background:#4a5870;
+}
+:global(html[data-theme="dark"] .inventory-entry-main .entry-file-picker .entry-file-name) {
+  color:#c4cee0;
 }
 
+</style>
+
+<style scoped>
+/* Solo tipografía de tablet: conserva columnas, alturas, padding y separación. */
+@media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
+ .inventory-entry-main .entry-reception-description,
+ .inventory-entry-main .entry-shared-toggle,
+ .inventory-entry-main .entry-shared-select,
+ .inventory-entry-main .inventory-pack-grid :is(label,input,textarea),
+ .inventory-entry-main .entry-header-date :deep(.calendario-entrada),
+ .inventory-entry-main .entry-shared-select :deep(input) {
+  font-size:16px;
+ }
+ .inventory-entry-main .entry-field-title,
+ .inventory-entry-main .entry-header-date :deep(> span:first-child) {
+  font-size:15px;
+ }
+ .inventory-entry-main :is(.entry-file-button,.entry-file-name,.entry-capture-help,.entry-shared-help),
+ .inventory-entry-main .entry-page-heading > p,
+ .inventory-entry-main .entry-header-date :deep(small) {
+  font-size:14px;
+ }
+ .inventory-entry-main .inventory-storage-heading h2 {
+  font-size:19px;
+ }
+ .inventory-entry-main .inventory-entry-grid thead th:nth-child(n) {
+  font-size:14px;
+ }
+ .inventory-entry-main .inventory-entry-grid :is(td,input:not([type=checkbox])),
+ .inventory-entry-main .inventory-entry-grid :deep(.supplier-combobox input) {
+  font-size:14px;
+ }
+}
+</style>
+
+<style scoped>
+.entry-success-dialog.entry-ended-dialog {
+ box-sizing:border-box;
+ width:min(420px,calc(100vw - 32px));
+ padding:22px 24px;
+ border-radius:14px;
+}
+.entry-ended-dialog h2 {
+ margin:0 0 10px;
+ font-size:22px;
+ line-height:1.25;
+}
+.entry-ended-dialog p {
+ margin:0;
+ font-size:15px;
+ line-height:1.5;
+}
+.entry-success-dialog.entry-ended-dialog > .inventory-primary-button {
+ margin-top:18px;
+ min-height:44px;
+ padding:9px 24px;
+}
+@media(max-width:480px) {
+ .entry-success-dialog.entry-ended-dialog { padding:20px; }
+ .entry-ended-dialog h2 { font-size:20px; }
+}
 </style>

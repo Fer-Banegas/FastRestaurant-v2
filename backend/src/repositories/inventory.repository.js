@@ -78,15 +78,23 @@ export const inventorySupplyCatalog=(session,connection)=>read(session,async(c,s
 
 export const inventoryRecipeCatalog=(session,connection)=>read(session,async(client,scope)=>{
  const {rows}=await client.query(`${stockSql}
-  SELECT i.id,i.nombre,i.codigo,coalesce(sum(s.disponible),0)::text AS stock,
-   CASE WHEN coalesce(sum(s.sin_costo),0)=0
-    THEN round(100*sum(s.fisico*s.costo_unitario)/nullif(sum(s.fisico),0))::text END AS cost
+  SELECT i.id,i.nombre,i.codigo,sum(x.cantidad-x.cantidad_reservada)::text AS stock,
+   sum(floor(x.cantidad-x.cantidad_reservada))::text AS whole_portions,
+   array_agg(DISTINCT u.nombre ORDER BY u.nombre) AS locations,
+   CASE WHEN count(*) FILTER(WHERE l.costo_unitario_base IS NULL)=0
+    THEN round(100*sum((x.cantidad-x.cantidad_reservada)*l.costo_unitario_base)
+     /sum(x.cantidad-x.cantidad_reservada))::text END AS cost
   FROM insumos i
   JOIN categorias_insumos c ON (c.empresa_id,c.id)=(i.empresa_id,i.categoria_id) AND c.activa
   JOIN unidades_medida um ON (um.empresa_id,um.id)=(i.empresa_id,i.unidad_base_id) AND um.codigo='PORCION' AND um.activa
-  LEFT JOIN saldos s ON s.id=i.id
+  JOIN existencias x ON x.empresa_id=i.empresa_id AND x.insumo_id=i.id AND x.sucursal_id=$2
+  JOIN ubicaciones u ON u.id=x.ubicacion_id AND u.modalidad_stock IN ('porcionado','mixto')
+  JOIN sucursales sc ON sc.empresa_id=x.empresa_id AND sc.id=x.sucursal_id
+  JOIN lotes_insumos l ON l.empresa_id=x.empresa_id AND l.id=x.lote_id AND l.insumo_id=i.id
   WHERE i.empresa_id=$1 AND i.activo
-   AND coalesce(i.modalidad_stock,'porcionado')='porcionado'
+   AND coalesce(i.modalidad_stock,'porcionado') IN ('porcionado','mixto')
+   AND x.cantidad>x.cantidad_reservada AND NOT l.bloqueado
+   AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento>=(clock_timestamp() AT TIME ZONE sc.zona_horaria)::date)
   GROUP BY i.id ORDER BY i.nombre,i.codigo`,scope);
  return {supplies:rows};
 },connection);

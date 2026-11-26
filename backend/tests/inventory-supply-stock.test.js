@@ -6,9 +6,11 @@ import {validateSupplyMinimum} from '../src/repositories/inventory-supply-stock.
 process.loadEnvFile(fileURLToPath(new URL('../.env',import.meta.url)));
 assert.equal(process.env.DB_NAME,'fastrestaurant_v2_test');
 const {pool}=await import('../src/config/database.js');
-const {createSupply,editSupply}=await import('../src/repositories/inventory-supply.repository.js');
+const {createSupply:registerSupply,editSupply}=await import('../src/repositories/inventory-supply.repository.js');
 const {inventorySupplyCatalog,inventoryReceiptCatalog,inventoryLocation}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+// Los fixtures declaran su conservación; las validaciones operativas siguen activas.
+const createSupply=(session,input,c)=>registerSupply(session,{conservationTypes:['ambiente','refrigerado','congelado'],...input},c);
 
 test('Mínimo decimal exacto, opcional y sin valores negativos o fuera de precisión',()=>{
  for(const value of [undefined,null,''])assert.equal(validateSupplyMinimum(value),null);
@@ -41,11 +43,11 @@ test('Crear y editar mínimos por sucursal conserva existencias, permisos, concu
   assert.equal(item.modalidad_stock,'porcionado');
   assert.deepEqual(item.tipos_conservacion,['congelado','refrigerado']);
   assert.equal(item.modalidad_por_revisar,false);
-  assert.equal((await policies()).length,item.ubicaciones);
+  assert.equal((await policies()).length,0);
   assert.ok((await policies()).every(p=>p.creado_por===session.usuario_id));
-  assert.equal((await inventoryReceiptCatalog(session,c)).minimums.filter(p=>p.product_id===product.id).length,item.ubicaciones);
+  assert.equal((await inventoryReceiptCatalog(session,c)).minimums.filter(p=>p.product_id===product.id).length,1);
   await createSupply(session,input,c);
-  assert.equal((await policies()).length,item.ubicaciones);
+  assert.equal((await policies()).length,0);
   const patch={id:product.id,name:input.name,description:null,version:item.version,minimum:'5',stockMode:'mixto',conservationTypes:['ambiente'],stockVersion:item.stock_version};
   assert.equal((await editSupply(session,patch,c)).changed,true);
   await assert.rejects(editSupply(session,patch,c),e=>e.status===409);
@@ -69,8 +71,8 @@ test('Crear y editar mínimos por sucursal conserva existencias, permisos, concu
   }
   await editSupply(session,{...rename,minimum:'0'},c);
   assert.deepEqual(await policies(),zeroPolicies);
-  const {rows:audit}=await c.query("select usuario_id,datos_anteriores,datos_nuevos from auditoria_eventos where entidad='politicas_stock' and registro_id=any($1::uuid[])",[saved.map(p=>p.id)]);
-  assert.ok(audit.length>=saved.length*3);
+  const {rows:audit}=await c.query("select usuario_id,datos_anteriores,datos_nuevos from auditoria_eventos where entidad='minimos_catalogo_insumos' and datos_nuevos->>'insumo_id'=$1",[product.id]);
+  assert.ok(audit.length>=3);
   assert.ok(audit.every(event=>event.usuario_id===session.usuario_id));
   assert.deepEqual(await balances(),before);
  }finally{
@@ -250,7 +252,9 @@ test('Guardar mínimo con varios proveedores conserva sus vínculos y elimina el
   const saved=(await inventorySupplyCatalog(s,c)).products.find(p=>p.id===product.id);
   assert.equal(saved.stock_minimo,'50.000000');
   const {rows:policies}=await c.query('SELECT stock_minimo::text,activa FROM politicas_stock WHERE insumo_id=$1',[product.id]);
-  assert.ok(policies.length>0);
+  assert.equal(policies.length,0);
+  const central=(await c.query('SELECT minimo::text FROM minimos_catalogo_insumos WHERE insumo_id=$1 AND sucursal_id=$2',[product.id,s.sucursal_id])).rows;
+  assert.deepEqual(central,[{minimo:'50.000000'}]);
   assert.ok(policies.every(p=>p.activa&&p.stock_minimo==='50.000000'));
  }finally{await c.query('ROLLBACK');c.release()}
 });

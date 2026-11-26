@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../../compartido/conexion/vista_web_integrada.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../compartido/conexion/cliente_api.dart';
 import '../../../compartido/componentes/logotipo.dart';
 
@@ -30,6 +31,9 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   Timer? _timer, _debounce;
   bool _visible = true;
   bool _sidebarAbierto = true;
+  static const _preferencias = MethodChannel('fastrestaurant/preferencias');
+  Set<String> _gruposAbiertos = {};
+  bool _gruposCargados = false;
   final _buscar = TextEditingController();
   final _rolagem = ScrollController();
   bool _puede(String permiso) =>
@@ -57,10 +61,47 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _cargarGrupos();
     _cargar();
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_visible) _cargar();
     });
+  }
+
+  Future<void> _cargarGrupos() async {
+    try {
+      final grupos = await _preferencias.invokeListMethod<String>(
+        'leerGruposSidebar',
+      );
+      if (!mounted || _gruposCargados) return;
+      setState(() {
+        _gruposAbiertos = grupos?.toSet() ?? {};
+        _gruposCargados = true;
+      });
+    } on MissingPluginException {
+      // Se conserva la selección en memoria.
+    } on PlatformException {
+      // Se conserva la selección en memoria.
+    }
+  }
+
+  Future<void> _guardarGrupo(String titulo, bool abierto) async {
+    _gruposCargados = true;
+    if (abierto) {
+      _gruposAbiertos.add(titulo);
+    } else {
+      _gruposAbiertos.remove(titulo);
+    }
+    try {
+      await _preferencias.invokeMethod<void>(
+        'guardarGruposSidebar',
+        _gruposAbiertos.toList(),
+      );
+    } on MissingPluginException {
+      // Se conserva la selección en memoria.
+    } on PlatformException {
+      // Se conserva la selección en memoria.
+    }
   }
 
   @override
@@ -269,7 +310,9 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   );
   Widget _grupo(String titulo, IconData icono, List<Widget> opciones) =>
       ExpansionTile(
-        initiallyExpanded: true,
+        key: ValueKey((titulo, _gruposCargados)),
+        initiallyExpanded: _gruposAbiertos.contains(titulo),
+        onExpansionChanged: (abierto) => _guardarGrupo(titulo, abierto),
         leading: Icon(icono),
         title: Text(titulo),
         childrenPadding: const EdgeInsets.only(left: 12),

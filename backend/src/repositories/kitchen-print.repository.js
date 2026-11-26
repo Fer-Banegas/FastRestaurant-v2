@@ -1,0 +1,125 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { pool } from '../config/database.js';
+import { ReceiptError } from '../services/inventory-receipt.validation.js';
+import { draftUuid } from '../services/order-draft.validation.js';
+import { kitchenEscPos } from '../../../shared/kitchen-esc-pos.mjs';
+import { compositionChanges } from '../../../shared/order-composition.mjs';
+
+const destinations = ['kitchen', 'reception'];
+const digest = value => createHash('sha256').update(value).digest();
+const configuredAgents = () => {
+  let config;
+  try {
+    config = JSON.parse(process.env.FASTRESTAURANT_PRINT_AGENTS ??
+      readFileSync(new URL('../../.env.print-agents.json', import.meta.url), 'utf8'));
+  }
+  catch { return []; }
+  if (!Array.isArray(config)) return [];
+  return config.filter(agent => agent && draftUuid(agent.company) && draftUuid(agent.branch) &&
+    destinations.includes(agent.destination) && /^[a-f0-9]{64}$/.test(agent.sha256));
+};
+const routeConfigured = (s, target) => configuredAgents().some(agent =>
+  agent.company === s.empresa_id && agent.branch === s.sucursal_id && agent.destination === target);
+const scope = s => [s.empresa_id, s.sucursal_id, s.usuario_id];
+
+export function authenticatePrintAgent(header) {
+  const match = /^Bearer ([a-f0-9]{64})$/.exec(header ?? '');
+  if (!match) return null;
+  const hash = digest(match[1]);
+  const agent = configuredAgents().find(item => timingSafeEqual(hash, Buffer.from(item.sha256, 'hex')));
+  return agent ? [agent.company, agent.branch, agent.destination] : null;
+}
+
+export async function buildPrintSnapshot(client, s, draft, result) {
+  const { rows: [ identity ] } = await client.query(`
+    SELECT e.nombre AS empresa, u.nombre_completo AS mesero, sc.zona_horaria
+    FROM sucursales sc JOIN empresas e ON e.id=sc.empresa_id
+    JOIN usuarios u ON u.empresa_id=e.id AND u.id=$3
+    WHERE sc.empresa_id=$1 AND sc.id=$2`, scope(s));
+  const groups = new Map();
+  let count = 0;
+  for (const line of draft.lines) {
+    const product = draft.products.find(item => item.id === line.productId);
+    if (!product) continue;
+    const options = [
+      ...product.options.filter(option => line.optionIds.includes(option.id)).map(option => option.label),
+      ...compositionChanges(product.ingredients, line.composition),
+    ].join('\n');
+    if (!groups.has(product.id)) groups.set(product.id, { name: product.name, units: [] });
+    for (let index = 0; index < line.quantity; index++) {
+      groups.get(product.id).units.push({ options, notes: line.notes });
+      count++;
+    }
+  }
+  const channel = draft.channel;
+  const data = draft.details[channel];
+  return {
+    ...result,
+    business: identity.empresa,
+    date: new Intl.DateTimeFormat('es-HN', {
+      dateStyle: 'short', timeStyle: 'short', timeZone: identity.zona_horaria,
+    }).format(new Date()),
+    attendedBy: identity.mesero,
+    channel: { local: 'Comer en restaurante', delivery: 'Entrega a domicilio', pickup: 'Retiro en restaurante' }[channel],
+    destinationLabel: { local: 'Mesa', delivery: 'Entrega', pickup: 'Retiro' }[channel],
+    destination: channel === 'local' ? String(data.tableId ?? 'Por indicar') :
+      channel === 'delivery' ? [data.address, data.city].filter(Boolean).join(', ') : 'En restaurante',
+    customer: (data.customer || data.receiver || '').trim() || 'Sin nombre de cliente',
+    people: channel === 'local' ? data.people : null,
+    schedule: channel === 'local' ? '' : data.timing === 'scheduled' ? data.scheduledAt.replace('T', ' · ') : 'Lo antes posible',
+    customerNotes: data.customerNotes,
+    instructions: data.instructions,
+    groups: [...groups.values()], count,
+  };
+}
+
+export async function enqueueKitchenPrint(client, s, operation, target, key, order) {
+  if (!routeConfigured(s, target)) return false;
+  const bytes = Buffer.from(kitchenEscPos(order, target));
+  if (bytes.length > 65536) return false;
+  await client.query(`INSERT INTO cola_comandas_lan (empresa_id,sucursal_id,usuario_id,operacion,destino,clave,contenido)
+    VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (empresa_id,sucursal_id,usuario_id,operacion,destino,clave) DO NOTHING`,
+  [...scope(s), operation, target, key, bytes]);
+  return true;
+}
+
+export async function requestKitchenPrint(s, { operation, destination, key } = {}) {
+  if (!draftUuid(operation) || !draftUuid(key) || !destinations.includes(destination)) {
+    throw new ReceiptError(400, 'Solicitud de impresión inválida.');
+  }
+  const { rows: [draft] } = await pool.query(`SELECT resultado->'impresion' AS ticket
+    FROM borradores_pedido WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 AND operacion=$4 AND estado='finalizado'`,
+  [...scope(s), operation]);
+  if (!draft?.ticket) throw new ReceiptError(404, 'No hay una comanda guardada para este pedido.');
+  if (!await enqueueKitchenPrint(pool, s, operation, destination, key, draft.ticket)) {
+    throw new ReceiptError(409, 'No hay una ruta de impresión disponible para ese destino o la comanda excede el tamaño admitido.');
+  }
+  return { queued: true };
+}
+
+export async function claimKitchenPrint(agent, db = pool) {
+  await db.query(`UPDATE cola_comandas_lan SET estado='incierto',finalizado_en=clock_timestamp()
+    WHERE empresa_id=$1 AND sucursal_id=$2 AND destino=$3 AND estado='enviando'
+    AND tomado_en < clock_timestamp() - interval '2 minutes'`, agent);
+  const { rows: [job] } = await db.query(`
+    WITH next_job AS (
+      SELECT id FROM cola_comandas_lan WHERE empresa_id=$1 AND sucursal_id=$2 AND destino=$3 AND estado='pendiente'
+      ORDER BY creado_en,id LIMIT 1 FOR UPDATE SKIP LOCKED
+    )
+    UPDATE cola_comandas_lan q SET estado='enviando',tomado_en=clock_timestamp()
+    FROM next_job WHERE q.id=next_job.id RETURNING q.id,q.contenido`, agent);
+  return job ? { id: job.id, payload: job.contenido.toString('base64') } : null;
+}
+
+export async function finishKitchenPrint(agent, id, body, db = pool) {
+  if (!draftUuid(id) || !['enviado', 'incierto'].includes(body?.status) ||
+      (body.status === 'enviado' && (!Number.isInteger(body.spoolJob) || body.spoolJob < 1 || body.spoolJob > 2147483647))) return false;
+  const spoolJob = body.status === 'enviado' ? body.spoolJob : null;
+  const { rowCount } = await db.query(`UPDATE cola_comandas_lan
+    SET estado=$5,trabajo_windows=$6,finalizado_en=clock_timestamp()
+    WHERE empresa_id=$1 AND sucursal_id=$2 AND destino=$3 AND id=$4
+    AND (estado='enviando' OR (estado=$5 AND trabajo_windows IS NOT DISTINCT FROM $6::integer))`,
+  [...agent, id, body.status, spoolJob]);
+  return rowCount === 1;
+}

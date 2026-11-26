@@ -1,3 +1,5 @@
+import {nextKitchenFolio} from './kitchen-folio.repository.js';
+import {lockOrderDraft,completeOrderDraft} from './order-draft.repository.js';
 import {createHash} from 'node:crypto';
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
@@ -87,8 +89,10 @@ export async function dispatchKitchenPilot(session,body,connection){
   if(previous){
    if(previous.hash!==hash||previous.confirmado_por!==actor)throw new ReceiptError(409,'La clave de envío ya corresponde a otro pedido.');
    if(!connection)await client.query('COMMIT');
-   return {number:previous.codigo};
+   return {number:previous.codigo,repeated:true};
   }
+  const sharedOrder=await lockOrderDraft(client,session,body.draftVersion,operation);
+  if(sharedOrder.contenido.lines.some(line=>line.composition!=null))throw new ReceiptError(409,'El piloto operativo solo admite la receta original; no se puede registrar una composición personalizada en este flujo.');
   const origins=await rows(`SELECT id FROM ubicaciones_inventario WHERE empresa_id=$1 AND sucursal_id=$2 AND activa AND es_hoja
    AND modalidad_stock IN ('porcionado','mixto') AND tipo<>'transito' AND lower(nombre)='freezer cocina' FOR UPDATE`,scope);
   if(origins.length!==1)throw new ReceiptError(409,'Freezer cocina no está disponible como origen del piloto.');
@@ -155,8 +159,11 @@ export async function dispatchKitchenPilot(session,body,connection){
    await rows('UPDATE existencias SET cantidad=cantidad-$4::numeric,version=$5 WHERE empresa_id=$1 AND sucursal_id=$2 AND id=$3',
     [...scope,lot.id,lot.amount,version]);
   }
+  const folio=await nextKitchenFolio(client,session);
+  const result={number:code,folio,real:true};
+  await completeOrderDraft(client,session,operation,result,sharedOrder.contenido);
   if(!connection)await client.query('COMMIT');
-  return {number:code};
+  return result;
  }catch(error){
   if(!connection)await client.query('ROLLBACK');
   if(error.code==='23505')throw new ReceiptError(409,'Existe una configuración operativa en conflicto con el piloto.');

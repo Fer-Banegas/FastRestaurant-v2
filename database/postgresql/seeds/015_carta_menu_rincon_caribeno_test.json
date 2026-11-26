@@ -1,0 +1,529 @@
+{
+  "comida": [
+    [
+      "alimentos",
+      "Continental",
+      160,
+      "2 huevos revueltos, jamón, tostadas y frutas. Jugo o café.",
+      "I055:2,007,I053,036,I060",
+      "Para pruebas el acompañamiento base es jugo de naranja de 200 ml. Ofrecer café como alternativa."
+    ],
+    [
+      "alimentos",
+      "Ranchero",
+      160,
+      "2 huevos estrellados, salsa ranchera, frijoles fritos, tortillas de maíz y chorizo. Jugo o café.",
+      "I055:2,047,I063,116,I058,I060",
+      "Para pruebas el acompañamiento base es jugo de naranja de 200 ml. Ofrecer café como alternativa."
+    ],
+    [
+      "alimentos",
+      "Burrita",
+      160,
+      "Tres tortillas de maíz en capas, frijoles fritos, plátano maduro, queso, huevo estrellado, mantequilla y escabeche. Jugo o café.",
+      "116,I063,I051,037,I055,041,030,I060",
+      "Para pruebas el acompañamiento base es jugo de naranja de 200 ml. Ofrecer café como alternativa."
+    ],
+    [
+      "alimentos",
+      "Panqueques",
+      140,
+      "Orden de 3 suaves y esponjosos panqueques con miel, mantequilla amarilla y acompañado de frutas frescas. Jugo o café.",
+      "I059:3,061,042,036,I060",
+      "Para pruebas el acompañamiento base es jugo de naranja de 200 ml. Ofrecer café como alternativa."
+    ],
+    [
+      "entradas",
+      "Chicken Fingers",
+      190,
+      "Deditos de pollo crujiente, acompañado de papas fritas y aderezo.",
+      "004,I068,060",
+      "Aderezo de la casa como elección de prueba."
+    ],
+    [
+      "entradas",
+      "Fish Fingers",
+      190,
+      "Deditos de pescado crujiente, acompañado de papas fritas y aderezo.",
+      "012,I068,055",
+      "Tártara como aderezo de prueba."
+    ],
+    [
+      "entradas",
+      "Alitas BBQ/Búfalo",
+      185,
+      "Alitas de pollo acompañados con papas fritas y aderezo.",
+      "I043,I068,054,060",
+      "BBQ como salsa inicial. Búfalo es la alternativa. Lleva aderezo de la casa."
+    ],
+    [
+      "entradas",
+      "Club Sándwich",
+      180,
+      "Acompañado con papas fritas.",
+      "I053:3,007,I045,008,038,032,060,I068",
+      "Club de prueba: tres rebanadas tostadas, pollo, jamón, tocino, queso, tomate, lechuga y aderezo."
+    ],
+    [
+      "entradas",
+      "Bacon Burger",
+      200,
+      "Cebolla caramelizada, carne de res, queso amarillo, tomate, lechuga, tocino, pepinillos, acompañado con papas fritas.",
+      "031,I041,038,032,008,033,I068,I054",
+      "Usar pan blanco como base de la hamburguesa."
+    ],
+    [
+      "entradas",
+      "Nachos Chili",
+      195,
+      "Chips de tortillas de maíz, acompañados de carne chili, queso cheddar y escabeche.",
+      "043,006,039,030"
+    ],
+    [
+      "entradas",
+      "Nachos de pollo",
+      180,
+      "Chips de tortillas de maíz, acompañados de trocitos de pollo, queso cheddar, frijoles y escabeche.",
+      "043,005,039,I063,030"
+    ],
+    [
+      "entradas",
+      "Baleadas Teleñas",
+      140,
+      "Orden de 2 baleadas (frijoles fritos, huevo, chorizo, queso o mantequilla).",
+      "I056:2,I063,I055,I058,037",
+      "Queso fresco como elección inicial. Mantequilla hondureña como alternativa."
+    ],
+    [
+      "alimentos",
+      "Pescado frito entero",
+      290,
+      "Pescado frito estilo la costa, acompañado de rice and beans, escabeche, más 1 complemento.",
+      "I064,I065,030,028",
+      "Tajadas verdes como complemento de prueba."
+    ],
+    [
+      "alimentos",
+      "Pescado frito entero (segunda tarifa)",
+      310,
+      "Pescado frito estilo la costa, acompañado de rice and beans, escabeche, más 1 complemento.",
+      "014,I065,030,028",
+      "Se asignaron 650 g a la segunda tarifa de prueba. Tajadas verdes como complemento de prueba."
+    ],
+    [
+      "alimentos",
+      "Filete de Pescado",
+      240,
+      "Preparado al gusto (al ajillo o empanizado) acompañado de rice and beans, vegetales salteados, escabeche, más 1 complemento.",
+      "I065,025,030,011,052,028",
+      "Preparación base al ajillo y tajadas verdes. Se puede sustituir el pescado y el aderezo por filete empanizado."
+    ],
+    [
+      "alimentos",
+      "Camarón",
+      290,
+      "Preparado al gusto (al ajillo o empanizado) acompañado de rice and beans, vegetales salteados, más 1 complemento.",
+      "I065,025,I046,052,028",
+      "Preparación base al ajillo y tajadas verdes. Camarón empanizado como alternativa."
+    ],
+    [
+      "alimentos",
+      "Caracol",
+      250,
+      "Preparado al gusto (al ajillo o empanizado) acompañado de rice and beans, vegetales salteados, más 1 complemento.",
+      "I065,025,015,052,028",
+      "Preparación base al ajillo y tajadas verdes. Caracol empanizado como alternativa."
+    ],
+    [
+      "alimentos",
+      "Sopa de caracol",
+      320,
+      "Deliciosa sopa de caracol costeña, acompañado con arroz blanco y tajadas verdes.",
+      "I047,051,I066,028"
+    ],
+    [
+      "alimentos",
+      "Sopa de camarón",
+      350,
+      "Deliciosa sopa de camarón costeña, acompañado con arroz blanco y tajadas verdes.",
+      "010,051,I066,028"
+    ],
+    [
+      "alimentos",
+      "Sopa Marinera",
+      370,
+      "Jaiba, filete de pescado, camarón, aros de calamar y caracol, acompañado con arroz blanco y tajadas verdes.",
+      "019,011,I046,017,015,I066,028,051",
+      "Usar base costeña para la prueba."
+    ],
+    [
+      "entradas",
+      "Ceviche de Camarón",
+      250,
+      "Ceviche de camarón acompañado de galleta soda.",
+      "010,034,044"
+    ],
+    [
+      "entradas",
+      "Ceviche de Caracol",
+      250,
+      "Ceviche de caracol acompañado de galleta soda.",
+      "015,034,044"
+    ],
+    [
+      "entradas",
+      "Ceviche Mixto",
+      300,
+      "Ceviche mixto acompañado de galleta soda.",
+      "044,010,015,034",
+      "Versión mixta de camarón y caracol."
+    ],
+    [
+      "alimentos",
+      "Churrasco",
+      300,
+      "Filete de res a la plancha con chimichurri, acompañado de papas wedges sazonadas y brócoli.",
+      "I067,046,020,023"
+    ],
+    [
+      "alimentos",
+      "Pasta Alfredo de Pollo",
+      180,
+      "Delicioso linguini en salsa alfredo acompañado de unas doradas, crujientes tiras de pollo y pan tostado.",
+      "045,048,004,I053"
+    ],
+    [
+      "alimentos",
+      "Pasta Alfredo de Pollo y Brócoli",
+      190,
+      "Delicioso linguini en salsa alfredo acompañado de unas tiras de pollo a la plancha, brócoli y pan tostado.",
+      "045,048,003,023,I053"
+    ],
+    [
+      "alimentos",
+      "Pasta de camarones al ajo",
+      200,
+      "Delicioso linguini en aceite de oliva con albahaca y pimienta negra acompañada de unos deliciosos camarones y pan tostado.",
+      "045,052,I046,I053",
+      "Usar el aderezo al ajillo con aceite de oliva. Terminar con albahaca y pimienta negra según la carta; el insumo de aderezo agrupa la preparación."
+    ],
+    [
+      "alimentos",
+      "Pasta Carbonara",
+      160,
+      "Deliciosa pasta linguini en una cremosa salsa de yema de huevo, queso, tocino crujiente con un toque sutil de pimienta negra y pan tostado.",
+      "045,049,008,I053"
+    ],
+    [
+      "alimentos",
+      "Mar y Tierra",
+      280,
+      "Filete de res a la plancha con camarones empanizados, acompañado de rice and beans, tostones y vegetales salteados.",
+      "I040,009,I065,I052,025"
+    ],
+    [
+      "alimentos",
+      "Cena Típica",
+      230,
+      "Filete de res, arroz blanco, frijoles fritos, chips, plátano maduro y chorizo parrillero.",
+      "I040,I066,I063,043,I051,I058"
+    ],
+    [
+      "alimentos",
+      "Caribeño",
+      270,
+      "Filete de pescado a la plancha, camarones bañado en salsa de coco, acompañado con rice and beans, tostones y vegetales salteados.",
+      "011,I046,050,I065,I052,025"
+    ],
+    [
+      "alimentos",
+      "Pechuga Caribeña",
+      260,
+      "Pechuga de pollo a la plancha con camarones bañados en una deliciosa salsa de coco, acompañado con rice and beans, tostones.",
+      "I045,I046,050,I065,I052"
+    ],
+    [
+      "alimentos",
+      "Churrasco Catracho",
+      350,
+      "7 Oz de churrasco de res a la plancha, acompañado de frijoles, queso, chorizo, tajadas verdes, chimichurri y chimol.",
+      "001,I063,037,I058,028,046,029"
+    ],
+    [
+      "alimentos",
+      "Pechuga de pollo catracha",
+      250,
+      "7 Oz de pollo a la plancha, acompañado de frijoles, queso, chorizo, tajadas verdes, tortillas de maíz, chimichurri y chimol.",
+      "002,I063,037,I058,028,116,046,029"
+    ],
+    [
+      "alimentos",
+      "Camarón en coco",
+      300,
+      "Camarones en una deliciosa crema de leche de coco, acompañado de rice and beans, vegetales salteados y tostones.",
+      "I046,050,I065,025,I052"
+    ],
+    [
+      "alimentos",
+      "Salteado de pollo",
+      180,
+      "Jugosas fajitas de pollo salteado acompañado brócoli y zanahoria en salsa de soya y arroz blanco.",
+      "003,023,026,053,I066"
+    ],
+    [
+      "alimentos",
+      "Filete de pescado a la plancha",
+      200,
+      "Acompañado de papa al horno y vegetales salteados.",
+      "011,022,025"
+    ],
+    [
+      "entradas",
+      "Pikadera Clásica",
+      400,
+      "Filete de res en fajitas, camarón empanizado, pollo a la plancha en fajitas y caracol empanizado. Acompañado de tajadas de plátano verde y 2 salsas de tu elección.",
+      "I040,009,003,016,028,054,055",
+      "Salsas iniciales de prueba: BBQ y tártara."
+    ],
+    [
+      "entradas",
+      "Pikadera Del Mar",
+      420,
+      "Aros de calamar empanizado, camarón al ajillo, deditos de pescado empanizado y caracol al ajillo. Acompañado de tostones y 2 salsas de elección.",
+      "018,I046,012,015,I052,052:2,055,060",
+      "Salsas iniciales de prueba: tártara y de la casa."
+    ],
+    [
+      "entradas",
+      "Pikadera Casual",
+      380,
+      "Crujientes deditos de pollo, alitas y unas doradas y sabrosas sincronizadas de jamón y queso, papas wedges sazonadas, acompañados de apio y zanahoria en bastones con 2 salsas de tu elección.",
+      "004,I043,I056:2,007,038,020,027,026,054,057",
+      "Salsas iniciales de prueba: BBQ y honey mustard."
+    ]
+  ],
+  "extrasCarta": [
+    [
+      "3 Tortillas maíz",
+      20,
+      "116"
+    ],
+    [
+      "2 Tortillas harina",
+      30,
+      "I056:2"
+    ],
+    [
+      "Frijoles",
+      30,
+      "I063"
+    ],
+    [
+      "Queso crema",
+      15,
+      "040"
+    ],
+    [
+      "Mantequilla",
+      15,
+      "041"
+    ],
+    [
+      "Tajadas de plátano maduro",
+      30,
+      "I051"
+    ],
+    [
+      "Frutas",
+      50,
+      "036"
+    ],
+    [
+      "1 Chorizo parrillero",
+      25,
+      "I058"
+    ],
+    [
+      "1 Jamón",
+      20,
+      "007"
+    ],
+    [
+      "Huevo",
+      25,
+      "I055"
+    ],
+    [
+      "Pan tostado",
+      20,
+      "I053"
+    ],
+    [
+      "Tajadas de plátano verde",
+      30,
+      "028"
+    ],
+    [
+      "Papas fritas",
+      30,
+      "I068"
+    ],
+    [
+      "Tostones",
+      30,
+      "I052"
+    ],
+    [
+      "Tostones (complemento de Mariscos)",
+      40,
+      "I052",
+      "La carta también publica L 30 en Platos fuertes. Esta ficha se conserva inactiva para evitar dos tarifas automáticas para la misma porción."
+    ],
+    [
+      "Papa salteada",
+      30,
+      "021"
+    ],
+    [
+      "Arroz blanco",
+      20,
+      "I066"
+    ],
+    [
+      "Rice and beans",
+      30,
+      "I065"
+    ],
+    [
+      "1 Limón",
+      15,
+      "035"
+    ],
+    [
+      "Escabeche",
+      20,
+      "030"
+    ],
+    [
+      "Orden de vegetales",
+      50,
+      "025"
+    ],
+    [
+      "Ensalada verde",
+      30,
+      "I049"
+    ],
+    [
+      "BBQ",
+      40,
+      "054"
+    ],
+    [
+      "Tártara",
+      40,
+      "055"
+    ],
+    [
+      "Búfalo",
+      40,
+      "056"
+    ],
+    [
+      "Honey Mustard",
+      40,
+      "057"
+    ],
+    [
+      "Salsa Chipotle",
+      40,
+      "058"
+    ],
+    [
+      "Salsa Hondureña",
+      40,
+      "059"
+    ],
+    [
+      "Salsa de la casa",
+      40,
+      "060"
+    ]
+  ],
+  "bebidasDirectas": {
+    "Limonada": "062",
+    "Limonada fresa": "063",
+    "Limonada menta": "064",
+    "Limonada cereza": "065",
+    "Limonada con soda": "066",
+    "Maracuyá": "067",
+    "Guanábana": "068",
+    "Piña": "069",
+    "Coca-Cola": "070",
+    "Coca-Cola Zero": "071",
+    "Canada Dry": "072",
+    "Canada Dry Zero": "073",
+    "Té frío": "074",
+    "Salva Vida": "075",
+    "Barena": "076",
+    "Imperial": "077",
+    "Ultra": "078",
+    "Corona": "079",
+    "Miller Draft": "080",
+    "Bud Light": "081",
+    "Black Label sencillo": "088",
+    "Black Label doble": "088:2",
+    "Buchanan sencillo": "089",
+    "Buchanan doble": "089:2",
+    "Shot tequila 1800 Cristalino": "090",
+    "Shot tequila José Cuervo": "091",
+    "Shot vodka": "092",
+    "Mix michelada adicional": "107",
+    "Black Label": "082",
+    "Buchanan": "083",
+    "1800 Cristalino": "084",
+    "José Cuervo": "085",
+    "Flor de Caña 12 años": "086",
+    "Gin": "087"
+  },
+  "bebidasPropuestas": {
+    "Cuba Libre": "094,070,100,115",
+    "Vodka Tonic": "092,098,115",
+    "Gin Tonic": "093,098,115",
+    "Gin de fresa": "093,109,098,100,115",
+    "Piña Colada": "094,101,104,115",
+    "Mojito": "094,100,105,112,099,115",
+    "Mojito de fresa": "094,100,105,112,099,115,109",
+    "Mojito de maracuyá": "094,100,105,112,099,115,110",
+    "Daiquiri": "094,100,105,115",
+    "Margarita": "091,095,100,113,115",
+    "Playa Azul": "092,096:2,099,100,105,115",
+    "Tequila Sunrise": "091,102,106,115",
+    "Miami Vice": "094,101,104,117,115",
+    "Bloody Mary": "092,103,100,114,115",
+    "Sangría": "097,111,102,105,115",
+    "Cerveza nacional": "075,107,100,113",
+    "Cerveza internacional": "079,107,100,113",
+    "Micheladas/Maracuyá": "075,107,110,100,113"
+  },
+  "preparacionBebidas": {
+    "Cuba Libre": "Servir 45 ml de ron blanco y 30 ml de jugo de limón con hielo. Abrir Coca-Cola de 500 ml y usar aproximadamente 120 ml. El costo contempla un envase abierto.",
+    "Vodka Tonic": "Servir 45 ml de vodka con hielo. Completar con unos 120 ml de tónica desde el envase individual de 250 ml.",
+    "Gin Tonic": "Servir 45 ml de gin con hielo. Completar con unos 120 ml de tónica desde el envase individual de 250 ml.",
+    "Gin de fresa": "Machacar 50 g de fresa con 30 ml de jugo de limón. Añadir 45 ml de gin, hielo y aproximadamente 120 ml de tónica.",
+    "Piña Colada": "Licuar 45 ml de ron blanco, 90 ml de jugo de piña y 60 ml de crema de coco con hielo.",
+    "Mojito": "Presionar suavemente 8 hojas de menta con 30 ml de jugo de limón y 20 ml de jarabe. Agregar 45 ml de ron blanco, hielo y unos 90 ml de soda desde un envase de 250 ml.",
+    "Mojito de fresa": "Preparar el mojito de 45 ml de ron con 30 ml de limón, 20 ml de jarabe, 8 hojas de menta y hielo. Incorporar 50 g de fresa y completar con unos 90 ml de soda.",
+    "Mojito de maracuyá": "Preparar el mojito de 45 ml de ron con 30 ml de limón, 20 ml de jarabe, 8 hojas de menta y hielo. Incorporar 45 ml de pulpa porcionada de maracuyá y completar con unos 90 ml de soda.",
+    "Daiquiri": "Agitar 45 ml de ron blanco, 30 ml de jugo de limón y 20 ml de jarabe con hielo. Colar al servir.",
+    "Margarita": "Agitar 45 ml de tequila José Cuervo, 15 ml de triple sec y 30 ml de jugo de limón con hielo. Escarchar el vaso con sal.",
+    "Playa Azul": "Agitar 45 ml de vodka, 30 ml de blue curaçao, 30 ml de jugo de limón y 20 ml de jarabe con hielo. Completar con unos 90 ml de soda.",
+    "Tequila Sunrise": "Servir 45 ml de tequila y 90 ml de jugo de naranja con hielo. Añadir 15 ml de granadina al final para formar el degradado.",
+    "Miami Vice": "Preparar por separado la capa de piña colada y la de fresa. Repartir los 45 ml de ron y el hielo entre las dos. Usar 90 ml de piña y 60 ml de coco en una capa y 100 ml de mix de fresa en la otra.",
+    "Bloody Mary": "Mezclar 45 ml de vodka, 120 ml de jugo de tomate, 30 ml de jugo de limón y una medida de salsa inglesa con picante. Servir con hielo.",
+    "Sangría": "Mezclar 150 ml de vino tinto, 90 ml de jugo de naranja, 20 ml de jarabe y 75 g de fruta porcionada. Servir sobre hielo.",
+    "Cerveza nacional": "Escarchar con sal. Agregar 90 ml de mezcla de michelada y 30 ml de jugo de limón. Completar con una Salva Vida de 355 ml.",
+    "Cerveza internacional": "Escarchar con sal. Agregar 90 ml de mezcla de michelada y 30 ml de jugo de limón. Completar con una Corona de 355 ml.",
+    "Micheladas/Maracuyá": "Escarchar con sal. Agregar 90 ml de mezcla, 30 ml de jugo de limón y una porción de 45 ml de pulpa. Completar con Salva Vida de 355 ml."
+  }
+}

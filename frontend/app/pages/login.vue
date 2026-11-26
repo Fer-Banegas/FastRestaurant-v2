@@ -33,7 +33,12 @@ onMounted(async () => {
     const saved = localStorage.getItem(storageKey)
     if (saved) { identifier.value = saved; remember.value = true }
   } catch { /* El formulario sigue disponible si el almacenamiento está bloqueado. */ }
-  try { await refresh(); await navigateTo('/dashboard') } catch { /* Permitir iniciar sesión o volver a intentar si el backend no responde. */ }
+  try {
+    await refresh()
+    await navigateTo('/dashboard')
+  } catch (error) {
+    if (error.statusCode===401) window.FastRestaurantAndroid?.sesionFinalizada?.()
+  }
 })
 async function submit() {
   if (loading.value) return

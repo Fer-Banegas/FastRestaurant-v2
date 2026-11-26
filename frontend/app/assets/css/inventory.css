@@ -282,7 +282,6 @@
 .inventory-home .inventory-history-table{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-gutter:stable}.inventory-home .inventory-history-table table{display:table;width:100%;min-width:690px;table-layout:auto}.inventory-home .inventory-history-table thead{display:table-header-group}.inventory-home .inventory-history-table tbody{display:table-row-group}.inventory-home .inventory-history-table tr{display:table-row;padding:0;margin:0;border:0;border-radius:0}.inventory-home .inventory-history-table th,.inventory-home .inventory-history-table td{display:table-cell;padding:clamp(9px,1cqi,15px) clamp(7px,.8cqi,12px);font-size:clamp(11px,.95cqi,13px);line-height:1.5;word-break:normal;overflow-wrap:normal;vertical-align:middle}.inventory-home .inventory-history-table td:before{display:none}.inventory-home .inventory-history-table th:first-child{width:24%}.inventory-home .inventory-history-table td:first-child{overflow-wrap:anywhere}.inventory-home .inventory-history-table :is(td,th):nth-child(5),.inventory-home .inventory-history-table :is(td,th):nth-child(6){white-space:nowrap;font-variant-numeric:tabular-nums}.inventory-home .inventory-history-table .management-tag{white-space:nowrap;word-break:normal;font-size:11px;padding:5px 8px}
 @container inventory-home (max-width:1050px){.inventory-home .inventory-location-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inventory-home .inventory-stat-card{align-items:flex-start;flex-direction:column}.inventory-home .inventory-history-search{flex-basis:280px}.inventory-home .inventory-stat-card h2{min-height:30px}}
 @container inventory-home (max-width:640px){.inventory-home .inventory-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inventory-home .inventory-stat-card{flex-direction:row;align-items:center}.inventory-home .inventory-location-grid{grid-template-columns:minmax(0,1fr)}.inventory-home .inventory-history-search{flex:1 1 100%;min-width:0}.inventory-home .inventory-storage-heading>button{margin-left:0}.inventory-home .inventory-stat-card h2{min-height:0}}
-@media(min-width:781px){.dashboard-shell:has(.inventory-home){--inventory-sidebar-width:clamp(190px,16vw,236px);grid-template-columns:var(--inventory-sidebar-width) minmax(0,1fr)}.dashboard-shell:has(.inventory-home)>.dashboard-sidebar{width:var(--inventory-sidebar-width)}.dashboard-shell.sidebar-hidden:has(.inventory-home){grid-template-columns:0px minmax(0,1fr)}.dashboard-shell:has(.inventory-home) .sidebar-brand .brand-name{font-size:clamp(15px,1.2vw,18px)}}
 @media(max-width:1100px){.dashboard-shell:has(.inventory-home) .profile-copy{display:none}}
 @media(max-width:560px){.inventory-home>.inventory-page-heading .inventory-heading-actions{width:100%;justify-content:flex-start}.inventory-home>.inventory-page-heading .inventory-heading-actions>*{flex:1 1 135px;min-height:44px}.inventory-home .inventory-history-search input{font-size:16px}.inventory-home .inventory-zone-actions>*{min-height:44px}.inventory-home .inventory-location-card .inventory-location-totals{margin-top:18px}}
 
@@ -301,6 +300,18 @@ html[data-theme=dark] .receipt-grid table tbody tr:nth-child(even) td{background
 .inventory-list-title{font-size:clamp(18px,2.5cqi,24px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
 .inventory-list-panel .inventory-list-title{margin:0 0 10px}
 .inventory-list-table{width:100%;table-layout:fixed;border-collapse:collapse}
+.inventory-list-table.inventory-list-red-header thead { clip-path: inset(0 round 8px); }
+.inventory-list-table.inventory-list-red-header thead th {
+ background: #d61129;
+ color: #fff;
+ font-weight: 800;
+}
+.inventory-list-table.inventory-list-red-header thead .inventory-sort-button,
+.inventory-list-table.inventory-list-red-header thead .inventory-sort-button > span { color: inherit; }
+.inventory-list-table.inventory-list-red-header thead .inventory-sort-button:focus-visible {
+ outline-color: currentColor;
+ outline-offset: 1px;
+}
 .inventory-detail-list {
  --inventory-detail-link: #245ba5;
 }

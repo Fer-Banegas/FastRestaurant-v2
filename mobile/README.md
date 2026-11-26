@@ -96,10 +96,20 @@ Validado en el emulador: desplazamiento hasta el final del dashboard y del menú
 
 El login incluye «Recordar usuario». Guarda solo el identificador en SharedPreferences privado de Android y UserDefaults de iOS mediante un canal nativo acotado, sin paquetes nuevos. Desmarcar elimina la preferencia de usuario. El almacenamiento cifrado de sesión de Android es independiente de esa casilla. La implementación iOS queda pendiente de validación en dispositivo, conforme al orden Android/iOS. En plataformas sin canal disponible el acceso sigue funcionando y se informa si no puede guardarse la preferencia.
 
-El sidebar tiene botón «Cerrar menú». En teléfono cierra el Drawer; en pantallas amplias oculta la columna y permite recuperarla desde «Abrir menú» en la cabecera.
+En Android, el acceso con Flutter abre Inicio en el visor web, tanto al iniciar sesión como al restaurar una sesión guardada. Inicio y los demás módulos usan la barra lateral de Nuxt. En espacios compactos se abre como diálogo. En pantallas amplias se puede ocultar y recuperar desde la cabecera.
 
 ## Inventario en Android
 
-Inventario, Insumos y Proveedores ya abren el módulo web completo dentro de un visor nativo Android, con la sesión existente. **Las pantallas de inventario se reutilizan de Nuxt mediante WebView; no están reescritas como formularios Flutter.** El dashboard/login siguen en Flutter. Es necesario mantener el servidor web y su proxy de API disponibles en la LAN; `API_BASE_URL` debe apuntar a ese origen. No hay dependencias nuevas ni acceso directo a PostgreSQL.
+Inventario, Insumos y Proveedores reutilizan las pantallas de Nuxt dentro del visor nativo Android, con la misma sesión que Inicio y los demás módulos. La navegación aplica los permisos de la web. Es necesario mantener el servidor web y su proxy de API disponibles en la LAN. `API_BASE_URL` debe apuntar a ese origen.
 
 Resumen, detalle, ubicaciones, catálogos, recepciones, salidas, historiales y vistas previas conservan permisos, reglas y confirmaciones de la web. Incluye elección de adjuntos y destino de descargas del sistema. Ver [alcance y validación](../docs/inventario_movil_android_v2.md). La integración iOS queda pendiente.
+
+### Configuración local del teléfono por Wi-Fi
+
+Guardar el origen accesible del servidor en `config/telefono-lan.local.json` (excluido de Git), con la clave `API_BASE_URL`. La dirección pertenece a la instalación, no al código fuente. Compilar desde `mobile/`:
+
+```sh
+flutter build apk --debug --dart-define-from-file=config/telefono-lan.local.json
+```
+
+Instalar la APK resultante sobre la app existente sin desinstalarla. Una vez instalada, el cable puede retirarse: el teléfono y el servidor deben permanecer en la misma LAN, con Nuxt y backend encendidos. Al cambiar del origen USB al origen LAN se requiere iniciar sesión nuevamente, porque las sesiones del dispositivo se separan por origen. Para evitar que cambie la dirección del servidor, reservar su IP mediante DHCP en el router; esa configuración se realiza por instalación. Si cambia, actualizar el archivo local y recompilar. La instalación de desarrollo usa HTTP solo en debug; producción requiere el despliegue HTTPS definido para esa instalación.

@@ -21,6 +21,7 @@ const paths = {
  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
  warning: 'M12 3 1 21h22z M12 9v5 M12 17h.01',
  calendar: 'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6 M7 14h2 M12 14h2 M17 14h.01 M7 18h2 M12 18h2 M17 18h.01',
+ 'recipe-edit': 'M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8l4 4v3 M13 3v5h4 M7 9h3 M7 13h5 M7 17h2 M13 21l1-4 5-5a1.4 1.4 0 0 1 2 2l-5 5z',
  edit: 'M14 4l6 6 M3 21l5-1L21 7a2 2 0 0 0-4-4L4 16z',
  pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
  phone: 'M22 16v3a2 2 0 0 1-2 2A19 19 0 0 1 3 4a2 2 0 0 1 2-2h3l2 6-3 2a15 15 0 0 0 7 7l2-3z',
@@ -52,6 +53,7 @@ const paths = {
  history: 'M3 3v6h6 M3 9a9 9 0 1 1 0 6 M12 7v5l3 2',
  refresh: 'M20 4v6h-6 M4 20v-6h6 M4 9a8 8 0 0 1 13-5l3 6 M4 14l3 6a8 8 0 0 0 13-5',
  logout: 'M9 3H3v18h6 M10 12h12 M17 7l5 5-5 5',
+ power: 'M12 2v10 M6.4 5.4a9 9 0 1 0 11.2 0',
 
  user: 'M20 21v-2a7 7 0 0 0-14 0v2z M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
  lock: 'M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3',

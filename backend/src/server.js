@@ -1,15 +1,19 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import {assertDatabaseDurability} from './services/database-durability.js';
 
 let pool;
 let server;
 let stopping = false;
 let shutdownPromise;
+let inventoryHoldTimer;
+let inventoryHoldSweep;
 
 function shutdown(exitCode = 0) {
   process.exitCode = Math.max(process.exitCode || 0, exitCode);
   if (shutdownPromise) return shutdownPromise;
   stopping = true;
+  clearInterval(inventoryHoldTimer);
   shutdownPromise = (async () => {
     const deadline = setTimeout(() => {
       console.error('El cierre excedió 10 segundos. Se finalizará el proceso.');
@@ -21,6 +25,7 @@ function shutdown(exitCode = 0) {
       if (server?.listening) {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       }
+      await inventoryHoldSweep;
       await pool?.end();
       console.log('Backend detenido; conexiones cerradas.');
     } catch {
@@ -73,6 +78,8 @@ async function start() {
   }
   const { rows } = await pool.query("SELECT current_setting('server_version_num')::integer AS version");
   if (Math.floor(rows[0].version / 10000) !== 18) throw new Error('Se requiere PostgreSQL 18.');
+  const durability=(await pool.query("SELECT name,setting FROM pg_settings WHERE name IN ('fsync','full_page_writes','synchronous_commit')")).rows;
+  assertDatabaseDurability(Object.fromEntries(durability.map(row=>[row.name,row.setting])));
   if (stopping) return;
 
   const { sessionHours } = await import('./services/auth.service.js');
@@ -93,6 +100,19 @@ async function start() {
   if (stopping) {
     server.close();
     return;
+  }
+  if (identity.base_de_datos === 'fastrestaurant_v2_test') {
+    const { releaseExpiredOrderHolds } = await import('./repositories/order-inventory-hold.repository.js');
+    if(stopping)return;
+    const sweep = () => {
+      if (inventoryHoldSweep) return;
+      inventoryHoldSweep = releaseExpiredOrderHolds()
+        .catch(() => console.error('No se pudo liberar los apartados de pedido vencidos.'))
+        .finally(() => { inventoryHoldSweep = undefined; });
+    };
+    sweep();
+    inventoryHoldTimer = setInterval(sweep, 15000);
+    inventoryHoldTimer.unref();
   }
   console.log(`PostgreSQL conectado: ${identity.base_de_datos}; usuario: ${identity.usuario}.`);
   console.log(`Backend escuchando en http://${host}:${port}`);

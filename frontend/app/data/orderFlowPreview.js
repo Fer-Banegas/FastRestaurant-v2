@@ -14,7 +14,7 @@ export function branchLocalMinute(timezone,now=new Date()){
   const part=type=>parts.find(p=>p.type===type).value
   return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`
 }
-export function validateOrderDetails(channel,details,timezone){
+export function validateOrderDetails(channel,details,timezone,tables=previewTables){
   const errors={}
   const data=details[channel]
   const required=(key,label)=>{if(!data[key]?.trim())errors[key]=`${label} es obligatorio.`}
@@ -24,7 +24,7 @@ export function validateOrderDetails(channel,details,timezone){
   }
   if(channel==='local'){
     if(!Number.isInteger(data.people)||data.people<1||data.people>99)errors.people='Indica entre 1 y 99 personas para esta vista previa.'
-    if(!previewTables.some(t=>t.id===data.tableId && !t.occupied))errors.tableId='Selecciona una mesa disponible.'
+    if(!tables.some(t=>t.id===data.tableId && !t.occupied))errors.tableId='Selecciona una mesa habilitada.'
   }
   if(channel==='delivery'){
     required('receiver','El nombre de quien recibe');phone('phone','El teléfono de quien recibe');required('city','La ciudad');required('address','La dirección de entrega')

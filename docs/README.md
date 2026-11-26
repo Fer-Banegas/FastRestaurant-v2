@@ -47,3 +47,8 @@ Los lineamientos académicos con otros motores no cambian el stack aprobado. La 
 - [Inventario móvil Android](inventario_movil_android_v2.md): integración del módulo web adaptable en la app Flutter, sesión compartida del mismo origen, formularios, adjuntos, reportes y límites de validación.
 
 - [Salidas documentadas de materia prima](salidas_materia_prima_v2.md): rebaja del origen en test, destino previsto y comprobante con registro manual de resultados.
+
+- [Borradores privados de recepción entre dispositivos](borradores_recepcion_compartidos_v2.md): recuperación de carga por cuenta, sucursal y ubicación, versiones concurrentes y confirmación única.
+- [Borradores privados de pedidos y finalización única](borradores_pedido_compartidos_v2.md): continuidad entre dispositivos, aislamiento por cuenta y protección contra envíos repetidos.
+
+- [Auditoría de persistencia del 22/11/2026](auditoria_persistencia_2026-11-22.md): ingresos verificados, caducidad aislada de borradores, menú persistente, evidencia y límites de producción.

@@ -1,11 +1,10 @@
 <script setup>
 import { formatPreviewMoney as money } from '~/data/menuPreview'
-import { previewTables } from '~/data/orderFlowPreview'
-const props=defineProps({groups:{type:Array,required:true},channel:{type:String,required:true},details:{type:Object,required:true},total:{type:Number,required:true},count:{type:Number,required:true},attendedBy:{type:String,required:true},timezone:{type:String,required:true}})
+const props=defineProps({groups:{type:Array,required:true},channel:{type:String,required:true},details:{type:Object,required:true},total:{type:Number,required:true},count:{type:Number,required:true},attendedBy:{type:String,required:true},timezone:{type:String,required:true},tables:{type:Array,required:true}})
 const emit=defineEmits(['edit','menu'])
 const showDetails=ref(false)
 const data=computed(()=>props.details[props.channel])
-const table=computed(()=>previewTables.find(t=>t.id===data.value.tableId)?.name || 'Sin mesa')
+const table=computed(()=>props.tables.find(t=>t.id===data.value.tableId)?.name || 'Sin mesa')
 const rows = computed(() => props.groups.map(group => {
   const price = group.units[0].line.unitPrice
   const unitPrice = group.units.every(unit => unit.line.unitPrice === price) ? price : null

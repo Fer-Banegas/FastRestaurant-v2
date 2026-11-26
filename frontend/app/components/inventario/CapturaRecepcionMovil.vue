@@ -4,6 +4,11 @@ const props=defineProps({visible:Boolean,resumedRowId:Number,rows:{type:Array,re
 const emit=defineEmits(['editando'])
 const activeId=ref(null),search=ref(''),removal=ref(null),pendingRemoval=ref(null)
 const selector=ref(null), alertaDuplicado=ref(null), duplicado=ref(null), editor=ref(null)
+function unitText(unit,amount,singular=false){
+ const one=singular||Number(String(amount).replaceAll(',',''))===1
+ const names={lb:['libra','libras'],kg:['kilogramo','kilogramos'],g:['gramo','gramos'],oz:['onza','onzas'],l:['litro','litros'],ml:['mililitro','mililitros'],mg:['miligramo','miligramos'],porciones:['porción','porciones'],unidades:['unidad','unidades'],'unid.':['unidad','unidades'],cajas:['caja','cajas'],cartones:['cartón','cartones'],sacos:['saco','sacos'],botes:['bote','botes'],arrobas:['arroba','arrobas']}
+ return names[String(unit).toLowerCase()]?.[one?0:1]||unit
+}
 const selectorProveedor=ref(null), busquedaProveedor=ref('')
 const textoProveedor=computed(()=>busquedaProveedor.value.trim())
 const proveedoresFiltrados=computed(()=>props.supplierOptions.filter(proveedor=>
@@ -166,18 +171,15 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
     <fieldset class="receipt-product-fields" :disabled="!active.productId">
       <div v-if="active.productId" class="receipt-quantity-field">
         <span>Inventario actual</span>
-        <output class="receipt-quantity-box receipt-stacked-value">
-          <strong>{{ helpers.currentVisible(active) }}</strong>
-          <small>{{ helpers.quantityUnit(active) }}</small>
-        </output>
+        <output class="receipt-quantity-box receipt-current-stock" aria-label="Inventario actual, solo consulta">{{ helpers.currentVisible(active) }} {{ unitText(helpers.quantityUnit(active),helpers.currentVisible(active)) }}</output>
       </div>
-      <label>Cantidad a ingresar *
-        <span class="receipt-quantity-box receipt-stacked-value">
+      <label><span class="receipt-quantity-label">Cantidad a ingresar *</span>
+        <span class="receipt-mobile-input-unit receipt-incoming-quantity">
           <input v-inventory-number data-max-integer-digits="5" v-model="active.cantidad" :inputmode="helpers.wholeReceiptQuantity(active)?'numeric':'decimal'" maxlength="16" placeholder="0" />
-          <span>{{ helpers.incomingUnit(active) }}</span>
+          <span>{{ unitText(helpers.incomingUnit(active),active.cantidad) }}</span>
         </span>
       </label>
-      <label>Costo unitario (L) *<span class="receipt-mobile-input-unit"><input v-inventory-number data-max-integer-digits="5" v-model="active.costo" inputmode="decimal" maxlength="16" placeholder="0.00" /><span>/ {{ helpers.priceUnit(active) }}</span></span></label>
+      <label>Costo unitario (L) *<span class="receipt-mobile-input-unit"><input v-inventory-number data-max-integer-digits="5" v-model="active.costo" inputmode="decimal" maxlength="16" placeholder="0.00" /><span>/ {{ unitText(helpers.priceUnit(active),1,true) }}</span></span></label>
       <div v-if="!sharedSupplier.enabled||!sharedSupplier.name" class="receipt-product-field">
         <span id="receipt-supplier-label">Proveedor *</span>
         <details ref="selectorProveedor" class="receipt-product-select"
@@ -206,15 +208,10 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
         </details>
       </div>
       <p v-else>Proveedor: <strong>{{ sharedSupplier.name }}</strong></p>
-      <CalendarioVencimiento v-model="active.vencimiento" :min="minExpiry" :required="active.perecedero" />
+      <CalendarioVencimiento class="receipt-editor-date" v-model="active.vencimiento" :min="minExpiry" :required="active.perecedero" />
       <small v-if="(active.productId)&&!active.perecedero&&!active.vencimiento">Producto no perecedero: se conservará la justificación de vencimiento no declarado.</small>
       <label>Estado del producto *<select v-model="active.condicion"><option value="">Selecciona…</option><option value="integro">Íntegro</option><option value="danado">Dañado</option><option value="inservible">Inservible</option></select></label>
         <small v-if="(active.productId)&&active.condicion!=='integro'">Solo se permite registrar productos íntegros.</small>
-      <details><summary>Más datos del producto</summary><div class="receipt-mobile-extra">
-        <label>Lote del proveedor (opcional)<input v-model="active.lote" maxlength="100" /></label>
-        <label>Fecha de fabricación<input v-model="active.fabricacion" type="date" /></label>
-
-      </div></details>
       <label>Observaciones<textarea v-model="active.observaciones" maxlength="100" rows="3" /></label>
       <div v-if="active.productId" class="receipt-mobile-stock"><span>Inventario proyectado</span><output class="receipt-stacked-value"><strong>{{ helpers.projected(active) }}</strong><small>{{ helpers.quantityUnit(active) }}</small></output><strong>Subtotal: {{ helpers.money(helpers.lineCents(active)) }}</strong></div>
     </fieldset>
@@ -431,4 +428,56 @@ html[data-theme="dark"] .receipt-mobile-pending{
 .receipt-product-dialog p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .receipt-product-dialog .receipt-mobile-actions { justify-content: center; gap: 12px; margin-top: 14px; }
 .receipt-product-dialog button { min-height: 44px; padding: 6px 14px; }
+</style>
+
+<style scoped>
+@media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
+ .receipt-mobile-capture { font-size:16px; }
+ .receipt-mobile-heading h3 { font-size:19px; }
+ .receipt-mobile-heading p,
+ .receipt-mobile-capture small { font-size:14px; }
+ .receipt-mobile-capture button { font-size:15px; }
+ .receipt-mobile-editor :is(input,select,textarea) { font-size:17px; }
+}
+</style>
+
+<style scoped>
+.receipt-quantity-label{width:max-content;max-width:100%}
+.receipt-mobile-editor .receipt-product-select,
+.receipt-mobile-editor .receipt-quantity-box,
+.receipt-mobile-editor label > :is(input,select,textarea),
+.receipt-mobile-editor .receipt-editor-date :deep(.calendario-entrada) {
+ width:100%;
+ box-sizing:border-box;
+}
+.receipt-mobile-editor .receipt-mobile-input-unit {
+ display:flex;
+ flex-direction:row;
+ align-items:center;
+ gap:10px;
+ min-width:0;
+}
+.receipt-mobile-editor .receipt-mobile-input-unit input {
+ width:0;
+ max-width:none;
+ flex:1 1 0;
+}
+.receipt-mobile-editor .receipt-mobile-input-unit > span {
+ flex:0 1 auto;
+ max-width:35%;
+ min-width:0;
+ font-size:14px;
+ font-weight:400;
+ overflow-wrap:anywhere;
+}
+.receipt-mobile-editor .receipt-current-stock {
+ display:flex;
+ align-items:center;
+ padding:10px 12px;
+ background:color-mix(in srgb,var(--entry-control,Canvas) 78%,#87909f);
+ border-color:color-mix(in srgb,var(--entry-lines,#667085) 65%,transparent);
+ color:var(--entry-muted,#8792a5);
+ font-weight:400;
+ cursor:default;
+}
 </style>

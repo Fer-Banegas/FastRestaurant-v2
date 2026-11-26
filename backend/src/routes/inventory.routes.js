@@ -1,3 +1,4 @@
+import * as drafts from '../controllers/inventory-draft.controller.js';
 import {categoryCommand,migratePreview,supplyState} from '../controllers/inventory-catalog.controller.js';
 import * as outgoing from '../controllers/inventory-outgoing.controller.js';
 import * as losses from '../controllers/inventory-loss.controller.js';
@@ -12,6 +13,9 @@ import {receive} from '../controllers/inventory-receipt.controller.js';
 import {notifications,summary,location,receiptHistory,receiptDetail,receiptAttachment,activityHistory,activityDetail} from '../controllers/inventory.controller.js';
 const router=Router();
 router.use(requireSession,requirePermission('inventario.ver'));
+router.get('/borradores-recepcion',requirePermission('inventario.recibir'),drafts.list);
+router.get('/borradores-recepcion/:id',requirePermission('inventario.recibir'),drafts.get);
+router.put('/borradores-recepcion/:id',requireBrowserIntent,requirePermission('inventario.recibir'),drafts.save);
 router.get('/bajas/catalogo',losses.catalog);
 router.post('/bajas',requireBrowserIntent,losses.request);
 router.post('/bajas/:id/revision',requireBrowserIntent,requirePermission('inventario.ajustes.aprobar'),losses.review);

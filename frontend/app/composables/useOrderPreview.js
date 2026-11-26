@@ -1,39 +1,28 @@
-import { previewProducts, formatPreviewMenuCode } from '~/data/menuPreview'
-import { previewRecipes, previewSuppliesById } from '~/data/menuRecipePreview'
+import {compositionPricing} from '~/utils/orderCompositionPricing.js'
 import { emptyOrderDetails } from '~/data/orderFlowPreview'
-function createPreviewMenu() {
-  return previewProducts.map((product, index) => ({
-    ...product,
-    code: formatPreviewMenuCode(index),
-    ingredients: (previewRecipes[product.id] ?? []).map(supplyId => ({
-      supplyId,
-      portions: 1,
-      name: previewSuppliesById.get(supplyId).nombre,
-    })),
-  }))
-}
-
 export function useOrderPreview() {
   const {session}=useAuth()
-  const fresh=owner=>({owner,lines:[],nextId:1,channel:'local',step:1,details:emptyOrderDetails()})
+  const fresh=owner=>({owner,lines:[],products:[],nextId:1,channel:'local',step:1,details:emptyOrderDetails()})
   const state=useState('order-preview',()=>fresh(null))
   const owner=computed(()=>session.value?`${session.value.empresa}:${session.value.sucursal.nombre}:${session.value.usuario.identificador}`:null)
   watch(owner,value=>{
     if(state.value.owner!==value)state.value=fresh(value)
     else if(!state.value.details)Object.assign(state.value,{channel:'local',step:1,details:emptyOrderDetails()})
   },{immediate:true})
-  const menu = useState('order-preview-menu', createPreviewMenu)
-  watch(owner, () => { menu.value = createPreviewMenu() }, { flush: 'sync' })
-  const productFor = id => menu.value.find(product => product.id === id)
+  const {menu,catalogError:menuError,catalogPending:menuPending,loadMenu}=useMenuCatalog()
+  const productFor = id => menu.value.find(product => product.id === id) ?? state.value.products?.find(product=>product.id===id)
   const lines=computed(()=>state.value.lines)
   const total=computed(()=>lines.value.reduce((sum,line)=>sum+line.unitPrice*line.quantity,0))
   const count=computed(()=>lines.value.reduce((sum,line)=>sum+line.quantity,0))
-  function configure(productId,quantity,optionIds,notes,id=null,unitIndex=null){
+  function configure(productId,quantity,optionIds,notes,id=null,unitIndex=null,composition=null,saleExtras=null){
     const product=productFor(productId)
     if(!owner.value||!product||!Number.isInteger(quantity)||quantity<1||quantity>99||notes.length>200)return false
     if (product.active === false && id === null) return false
+    if(composition!==null&&(!Array.isArray(composition)||composition.length>60||composition.some(i=>!i.supplyId||!i.name||!Number.isSafeInteger(i.portions)||i.portions<1||i.portions>100000)||new Set(composition.map(i=>i.supplyId)).size!==composition.length))return false
+    const pricing=compositionPricing(product,composition,saleExtras??menu.value)
+    if(!pricing.valid)return false
     const options=product.options.filter(o=>optionIds.includes(o.id))
-    const line={id:id ?? state.value.nextId++,productId:product.id,quantity,optionIds:options.map(o=>o.id),notes:notes.trim(),basePrice:product.price,unitPrice:product.price+options.reduce((sum,o)=>sum+o.price,0)}
+    const line={id:id ?? state.value.nextId++,productId:product.id,quantity,optionIds:options.map(o=>o.id),notes:notes.trim(),composition:composition?.map(i=>({supplyId:i.supplyId,name:i.name,portions:i.portions,...(i.replaces?.length?{replaces:i.replaces.map(origin=>({...origin}))}:{})}))??null,basePrice:product.price,unitPrice:pricing.price+options.reduce((sum,o)=>sum+o.price,0)}
     if (id !== null) return replaceLine(id, unitIndex, line)
     else state.value.lines.push(line)
     return true
@@ -53,6 +42,18 @@ export function useOrderPreview() {
     state.value.lines.splice(index, 1, ...next)
     return true
   }
+  function configureBatch(selections) {
+    if (!selections.length || lines.value.length + selections.length > 100) return false
+    const previousLength = lines.value.length
+    const previousId = state.value.nextId
+    for (const {productId,quantity,optionIds,notes,composition,extraPrices} of selections) {
+      if (configure(productId,quantity,optionIds,notes,null,null,composition,extraPrices)) continue
+      state.value.lines.splice(previousLength)
+      state.value.nextId = previousId
+      return false
+    }
+    return true
+  }
   function remove(id, unitIndex = null) {
     return replaceLine(id, unitIndex, null)
   }
@@ -60,5 +61,14 @@ export function useOrderPreview() {
   const channel=computed({get:()=>state.value.channel,set:value=>{if(['local','delivery','pickup'].includes(value)){state.value.channel=value;state.value.step=1}}})
   const step=computed({get:()=>state.value.step,set:value=>{if([1,2,3].includes(value))state.value.step=value}})
   const details=computed(()=>state.value.details)
-  return {menu,productFor,lines,total,count,channel,step,details,configure,remove,clear}
+  function draftData(){
+    if(!lines.value.length)return null
+    const ids=new Set(lines.value.map(line=>line.productId))
+    return JSON.parse(JSON.stringify({lines:lines.value,channel:channel.value,step:step.value,details:details.value,products:[...ids].map(productFor).filter(Boolean).map(product=>({...product,photo:undefined,options:product.options||[],ingredients:product.ingredients||[]}))}))
+  }
+  function restoreDraft(data){
+    if(!data){clear();return}
+    state.value={...fresh(owner.value),lines:data.lines,products:data.products,nextId:Math.max(0,...data.lines.map(line=>line.id))+1,channel:data.channel,step:data.step,details:data.details}
+  }
+  return {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,configure,configureBatch,remove,clear,draftData,restoreDraft,draftOwner:owner}
 }

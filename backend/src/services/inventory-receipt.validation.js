@@ -39,7 +39,9 @@ export function validateReceipt(body){
   if (seen.has(productKey)) fail('Este producto ya se está ingresando en esta carga. Añade la cantidad en la primera fila de ese producto o selecciona otro.');
   seen.add(productKey);
   return row;
- });return {operation:body.operation,header,rows};
+ });
+ if(body.draftVersion!==undefined&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.draftVersion))fail('Versión de borrador no válida.');
+ return {operation:body.operation,header,rows,...(body.draftVersion?{draftVersion:body.draftVersion}:{})};
 }
 
 // Current day is supplied by PostgreSQL using the branch time zone.

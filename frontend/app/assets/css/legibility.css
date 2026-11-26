@@ -53,3 +53,34 @@
     font-size: var(--readable-secondary);
   }
 }
+
+/* Tabletas táctiles: el menú desplegable también necesita tipografía legible.
+   El lado corto de 600 px deja fuera teléfonos, incluso en horizontal;
+   pointer:coarse conserva la presentación de escritorio con ratón. */
+@media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
+  :is(.dashboard-sidebar,.mobile-navigation) .dashboard-nav .nav-item {
+    font-size:17px;
+    line-height:1.4;
+    min-height:48px;
+  }
+  :is(.dashboard-sidebar,.mobile-navigation) .dashboard-nav .nav-children > :is(a,button) {
+    font-size:16px;
+    line-height:1.4;
+    min-height:44px;
+  }
+  :is(.dashboard-sidebar,.mobile-navigation) .dashboard-nav .nav-item > svg {
+    width:21px;
+    height:21px;
+    flex-shrink:0;
+  }
+  :is(.dashboard-sidebar,.mobile-navigation) .dashboard-nav .nav-children > :is(a,button) > svg {
+    width:19px;
+    height:19px;
+    flex-shrink:0;
+  }
+  :is(.dashboard-sidebar,.mobile-navigation) .sidebar-brand small,
+  :is(.dashboard-sidebar,.mobile-navigation) .branch-status :is(strong,small) {
+    font-size:14px;
+    line-height:1.5;
+  }
+}

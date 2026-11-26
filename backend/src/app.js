@@ -1,4 +1,6 @@
+import kitchenPrintAgentRoutes from './routes/kitchen-print-agent.routes.js';
 import express from 'express';
+import menuRoutes from './routes/menu.routes.js';
 import inventoryRoutes from './routes/inventory.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import kitchenPilotRoutes from './routes/kitchen-pilot.routes.js';
@@ -12,11 +14,17 @@ app.use('/api',(_req,res,next)=>{
 });
 app.use('/api/inventario/recepciones',express.json({limit:'11mb'}));
 app.use('/api/inventario/catalogo/importar',express.json({limit:'5mb'}));
+app.use('/api/inventario/borradores-recepcion',express.json({limit:'11mb'}));
+app.use('/api/pedidos/borradores',express.json({limit:'256kb'}));
+app.use('/api/pedidos/operativo/apartado',express.json({limit:'256kb'}));
+app.use('/api/menu',express.json({limit:'5mb'}));
 app.use(express.json({limit:'8kb'}));
+app.use('/api/menu',menuRoutes);
 app.use('/api/auth',authRoutes);
 app.use('/api/dashboard',dashboardRoutes);
 app.use('/api/inventario',inventoryRoutes);
 app.use('/api/pedidos',kitchenPilotRoutes);
+app.use('/api/impresion/agente',kitchenPrintAgentRoutes);
 app.use('/api',(_req,res)=>res.status(404).json({message:'Ruta no disponible.'}));
 app.use((error,_req,res,_next)=>{
   if(error.type==='entity.parse.failed'||error.type==='entity.too.large')return res.status(error.status).json({message:'La solicitud no es válida.'});

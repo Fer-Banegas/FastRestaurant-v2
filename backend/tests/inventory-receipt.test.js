@@ -18,6 +18,7 @@ test('La transacción propia revierte altas si una fila posterior apunta fuera d
 test('Reabastece un producto existente sin duplicar ficha ni cambiar su unidad; nuevo lote y saldo agregado',()=>fixture(async(c,s,body)=>{
  const firstReceipt=await receiveInventory(s,validateReceipt({...body,operation:randomUUID()}),c);await c.query('SET CONSTRAINTS ALL DEFERRED');
  const original=(await c.query(`select i.id,i.codigo,i.unidad_base_id,i.presentacion_tipo,sum(e.cantidad)::text as saldo from insumos i join existencias e on e.insumo_id=i.id and e.empresa_id=i.empresa_id where i.empresa_id=$1 and e.sucursal_id=$2 and e.ubicacion_id=$3 and i.codigo=$4 group by i.id order by i.codigo limit 1`,[s.empresa_id,s.sucursal_id,body.rows[0].ubicacion,body.rows[0].codigo.toUpperCase()])).rows[0];
+ await c.query("update insumos set tipos_conservacion=ARRAY[(select tipo_conservacion from ubicaciones_inventario where id=$2)] where id=$1",[original.id,body.rows[0].ubicacion]);
  const before=(await c.query('select count(*)::int n from insumos')).rows[0].n;
  body.rows[0]={...body.rows[0],productId:original.id,nombre:'No debe sobrescribir',codigo:'NO-SOBRESCRIBIR',cantidad:'3',costo:'10',lote:'REAB-'+randomUUID()};
  const result=await receiveInventory(s,validateReceipt(body),c);
@@ -34,6 +35,7 @@ test('Reabastece un producto existente sin duplicar ficha ni cambiar su unidad; 
 test('Precio por libra se convierte a costo base KG sin cambiar cantidades históricas',()=>fixture(async(c,s,body)=>{
  await receiveInventory(s,validateReceipt({...body,operation:randomUUID(),rows:[{...body.rows[0],presentacion:'granel',contenido:'1',unidad:'kg'}]}),c);await c.query('SET CONSTRAINTS ALL DEFERRED');
  const product=(await c.query(`select i.id,e.ubicacion_id from insumos i join unidades_medida u on u.id=i.unidad_base_id join existencias e on e.insumo_id=i.id and e.empresa_id=i.empresa_id where i.empresa_id=$1 and e.sucursal_id=$2 and u.codigo='KG' and i.codigo=$3 limit 1`,[s.empresa_id,s.sucursal_id,body.rows[0].codigo.toUpperCase()])).rows[0];
+ await c.query("update insumos set tipos_conservacion=ARRAY[(select tipo_conservacion from ubicaciones_inventario where id=$2)] where id=$1",[product.id,product.ubicacion_id]);
  body.rows[0]={...body.rows[0],productId:product.id,ubicacion:product.ubicacion_id,cantidad:'2',costo:'100',costoUnidad:'lb',lote:'LB-'+randomUUID()};
  const result=await receiveInventory(s,validateReceipt(body),c);const row=(await c.query('select cantidad::text,costo_unitario::text,presentacion_snapshot from recepciones_detalle where recepcion_id=$1',[result.id])).rows[0];assert.equal(row.cantidad,'2.000000');assert.equal(row.costo_unitario,'220.462262');assert.equal(row.presentacion_snapshot.unidad_costo,'lb');assert.equal(row.presentacion_snapshot.costo_ingresado,'100');
 }));

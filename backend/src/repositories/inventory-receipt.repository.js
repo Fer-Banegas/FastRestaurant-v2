@@ -7,7 +7,7 @@ import {ReceiptError,validateReceiptDateWindow,validateReceiptStorageMode} from 
 export async function receiveInventory(session,input,connection){
  if(input.rows.some(row=>row.minimo!==undefined&&row.minimo!==''))throw new ReceiptError(400,'El stock mínimo se administra exclusivamente desde Insumos.');
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El registro de inventario está habilitado únicamente en test.');
- const c=connection??await pool.connect(),hash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
+ const c=connection??await pool.connect(),hash=createHash('sha256').update(JSON.stringify({...input,draftVersion:undefined})).digest('hex');
  const empresa=session.empresa_id,sucursal=session.sucursal_id,actor=session.usuario_id;
  const insert=async(table,row)=>{const keys=Object.keys(row);return(await c.query(`INSERT INTO ${table}(${keys.join(',')}) VALUES(${keys.map((_,i)=>'$'+(i+1)).join(',')}) RETURNING *`,Object.values(row))).rows[0]};
  try{
@@ -19,6 +19,13 @@ export async function receiveInventory(session,input,connection){
   const existing=(await c.query('SELECT id,codigo,hash_solicitud,sucursal_id,recibido_en,recibido_por FROM recepciones WHERE empresa_id=$1 AND clave_operacion=$2',[empresa,input.operation])).rows[0];
   const responsibleName=async id=>(await c.query('SELECT nombre_completo FROM usuarios WHERE empresa_id=$1 AND id=$2',[empresa,id])).rows[0]?.nombre_completo;
   if(existing){if(existing.sucursal_id!==sucursal||existing.hash_solicitud!==hash)throw new ReceiptError(409,'La clave de operación ya se utilizó con otros datos.');const responsable=await responsibleName(existing.recibido_por);if(!connection)await c.query('COMMIT');return {id:existing.id,codigo:existing.codigo,repetida:true,responsable,recibido_en:existing.recibido_en};}
+  let sharedDraft=null;
+  if(input.draftVersion){
+   const location=input.rows[0].ubicacion;
+   if(input.rows.some(r=>r.ubicacion!==location))throw new ReceiptError(400,'El borrador debe corresponder a una sola ubicación.');
+   sharedDraft=(await c.query('SELECT * FROM borradores_recepcion WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 AND ubicacion_id=$4 AND contenido IS NOT NULL AND vence_en>clock_timestamp() FOR UPDATE',[empresa,sucursal,actor,location])).rows[0];
+   if(!sharedDraft||sharedDraft.revision!==input.draftVersion||sharedDraft.operacion!==input.operation)throw new ReceiptError(409,'La carga cambió o ya fue confirmada desde otro dispositivo. Vuelve a abrir el borrador.');
+  }
   const branch=(await c.query('SELECT zona_horaria FROM sucursales WHERE empresa_id=$1 AND id=$2 AND activa',[empresa,sucursal])).rows[0];if(!branch)throw new ReceiptError(403,'Sucursal no disponible.');
   const today=(await c.query('SELECT (clock_timestamp() AT TIME ZONE $1)::date::text AS fecha',[branch.zona_horaria])).rows[0].fecha;validateReceiptDateWindow(input.header.fecha,today);
   await c.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.clave_operacion',$3,true),set_config('app.sesion_id',$4,true)",[actor,'Ingreso de inventario confirmado por formulario',input.operation,session.id||'']);
@@ -86,6 +93,7 @@ export async function receiveInventory(session,input,connection){
    await insert('movimientos_inventario',{empresa_id:empresa,sucursal_id:sucursal,existencia_id:stock.id,tipo:'recepcion',cantidad_delta:r.cantidad,version_saldo:2,usuario_id:actor,motivo:'Ingreso '+receipt.codigo,recepcion_detalle_id:detail.id,clave_operacion:input.operation,indice_operacion:index+1,hash_solicitud:hash});
    await c.query('UPDATE existencias SET cantidad=$1,version=2 WHERE id=$2',[r.cantidad,stock.id]);
   }
+  if(sharedDraft)await c.query('UPDATE borradores_recepcion SET contenido=NULL,revision=gen_random_uuid() WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 AND ubicacion_id=$4',[empresa,sucursal,actor,sharedDraft.ubicacion_id]);
   const responsable=await responsibleName(receipt.recibido_por);await c.query('SET CONSTRAINTS ALL IMMEDIATE');if(!connection)await c.query('COMMIT');return {id:receipt.id,codigo:receipt.codigo,repetida:false,productos:pending.length,responsable,recibido_en:receipt.recibido_en};
  }catch(e){if(!connection)await c.query('ROLLBACK');throw e}finally{if(!connection)c.release()}
 }

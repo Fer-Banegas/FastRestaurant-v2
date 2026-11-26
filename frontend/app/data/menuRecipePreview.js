@@ -35,3 +35,19 @@ export function summarizePreviewRecipe(ingredients, suppliesById = previewSuppli
   }
   return { cost, capacity }
 }
+
+// Importes en centavos; un insumo sin costo nunca se trata como gratuito.
+export function calculateRecipeCost(ingredients, suppliesById = previewSuppliesById) {
+  let knownCost=0,pricedRows=0,incompleteRows=0
+  const missingCosts=[]
+  for(const row of ingredients??[]){
+    if(!row.supplyId||!Number.isSafeInteger(row.portions)||row.portions<1){incompleteRows++;continue}
+    const supply=suppliesById.get(row.supplyId)
+    if(!supply||!Number.isSafeInteger(supply.cost)||supply.cost<0){missingCosts.push({supplyId:row.supplyId,name:supply?.nombre||row.name||'Insumo'});continue}
+    const subtotal=supply.cost*row.portions
+    if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(knownCost+subtotal)){incompleteRows++;continue}
+    knownCost+=subtotal;pricedRows++
+  }
+  const complete=Boolean(ingredients?.length)&&!incompleteRows&&!missingCosts.length
+  return {cost:complete?knownCost:null,knownCost,pricedRows,incompleteRows,missingCosts,complete}
+}

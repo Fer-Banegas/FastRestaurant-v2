@@ -5,14 +5,19 @@ const {session,logout}=useAuth()
 const route=useRoute()
 const {canPreviewInventory,canReadInventory}=usePermissions()
 const menu=ref(null)
+const compactNavigation=ref(false)
 const sidebarHidden=useState('sidebar-hidden',()=>false)
 function toggleSidebar(){sidebarHidden.value=!sidebarHidden.value;try{localStorage.setItem('fastrestaurant.sidebar-hidden',String(sidebarHidden.value))}catch{/* La navegación sigue disponible sin almacenamiento. */}}
 onMounted(()=>{
  try{sidebarHidden.value=localStorage.getItem('fastrestaurant.sidebar-hidden')==='true'}catch{}
- const desktop=matchMedia('(min-width: 781px)')
- const resize=()=>{if(desktop.matches)menu.value?.close()}
- desktop.addEventListener('change',resize)
- onBeforeUnmount(()=>desktop.removeEventListener('change',resize))
+ const compact=matchMedia('(max-width: 780px), (max-width: 1100px) and (max-height: 500px) and (orientation: landscape)')
+ const resize=()=>{
+   if(!compact.matches)menu.value?.close()
+   compactNavigation.value=compact.matches
+ }
+ resize()
+ compact.addEventListener('change',resize)
+ onBeforeUnmount(()=>compact.removeEventListener('change',resize))
 })
 const logoutError=ref('')
 const leaving=ref(false)
@@ -29,12 +34,15 @@ async function signOut(){
 }
 </script>
 <template>
-  <div v-if="session" :class="['dashboard-shell',{'sidebar-hidden':sidebarHidden}]">
-    <aside :inert="sidebarHidden" id="desktop-sidebar" class="dashboard-sidebar"><BarraLateral :session="session" :view="view" :active-count="activeCount" @select="selectView" @navigate="menu?.close()" /></aside>
+  <div v-if="session" :class="['dashboard-shell',{'sidebar-hidden':sidebarHidden,'compact-navigation':compactNavigation}]">
     <dialog id="mobile-sidebar" ref="menu" class="mobile-navigation" aria-label="Menú principal" @click="event=>{if(event.target===menu)menu.close()}">
       <button class="icon-button close-menu" aria-label="Cerrar menú" @click="menu.close()"><IconoAplicacion name="close" /></button>
-      <BarraLateral :session="session" :view="view" :active-count="activeCount" @select="selectView" @navigate="menu?.close()" />
     </dialog>
+    <aside :inert="sidebarHidden || compactNavigation" id="desktop-sidebar" class="dashboard-sidebar">
+      <Teleport to="#mobile-sidebar" :disabled="!compactNavigation" defer>
+        <BarraLateral :session="session" :view="view" :active-count="activeCount" @select="selectView" @navigate="menu?.close()" />
+      </Teleport>
+    </aside>
     <div class="dashboard-workspace">
       <header class="dashboard-topbar">
         <button type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @click="toggleSidebar"><IconoAplicacion name="menu" /></button>
@@ -53,3 +61,16 @@ async function signOut(){
     </div>
   </div>
 </template>
+
+<style scoped>
+.dashboard-shell.compact-navigation {
+  grid-template-columns: minmax(0, 1fr);
+}
+.compact-navigation > .dashboard-sidebar,
+.compact-navigation .sidebar-toggle {
+  display: none;
+}
+.compact-navigation .mobile-menu-button {
+  display: grid;
+}
+</style>

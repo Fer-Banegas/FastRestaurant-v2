@@ -278,9 +278,9 @@ defineExpose({open, openCreate: stockMode => open(null, stockMode)})
     <label class="flow-field storage-full storage-short-field">
      Tipo de inventario *
      <select v-model="form.stockMode" :disabled="configurationLocked">
-      <option value="bruto">Producto bruto · libras</option>
-      <option value="porcionado">Producto porcionado · onzas</option>
-      <option value="mixto">Mixto · según presentación</option>
+      <option value="bruto">Producto en bruto</option>
+      <option value="porcionado">Producto porcionado</option>
+      <option value="mixto">Mixto (bruto y porcionado)</option>
      </select>
      <small class="storage-use-description">{{ useDescriptions[form.stockMode] }}</small>
     </label>

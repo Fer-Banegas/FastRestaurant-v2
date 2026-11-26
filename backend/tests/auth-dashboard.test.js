@@ -68,8 +68,8 @@ test('Repositorio aísla empresa, sucursal y pedidos propios; búsqueda y pagina
   session.branch.permisos=['pedidos.ver_sucursal'];const all=await dashboard(session,filters,client);assert.equal(all.total,12);
  }finally{await client.query('ROLLBACK');client.release();}
 });
-test('Auditoría no guarda hashes ni tokens y esquema conserva las 93 tablas',async()=>{
+test('Auditoría no guarda hashes ni tokens y esquema conserva las 100 tablas vigentes',async()=>{
  const result=await pool.query(`SELECT count(*)::int AS total FROM auditoria_eventos WHERE entidad IN('usuarios','sesiones_usuario')
  AND (coalesce(datos_nuevos,'{}') ?| ARRAY['hash_contrasena','hash_token'] OR coalesce(datos_anteriores,'{}') ?| ARRAY['hash_contrasena','hash_token'])`);assert.equal(result.rows[0].total,0);
- const tables=await pool.query("SELECT count(*)::int AS total FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'");assert.equal(tables.rows[0].total,93);
+ const tables=await pool.query("SELECT count(*)::int AS total FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'");assert.equal(tables.rows[0].total,100);
 });

@@ -51,3 +51,11 @@ Pruebas: `inventory-receipt-state.test.js`, `inventory-receipt-flow.test.js` e `
 ## Tres tipos de conservación
 
 Ampliación expresa del propietario: categorías e insumos permiten seleccionar de uno a tres tipos distintos. No se agregan tipos automáticamente. Migración 018 aplicada y verificada en test/dev, sin copiar datos. Se mantiene nullable la columna histórica de insumos para no reinterpretar fichas antiguas; altas y ediciones por API exigen al menos un tipo. La configuración de categorías sigue siendo obligatoria. Pruebas de servicio y PostgreSQL con ROLLBACK: admiten uno, dos y tres; rechazan vacío, duplicados y tipos desconocidos. Huellas de las selecciones existentes de 68 insumos y 19 categorías idénticas antes y después.
+
+## Insumos para recetas (22/11/2026)
+
+El selector de recetas consulta exclusivamente existencias disponibles con unidad base PORCION en ubicaciones activas finales porcionadas o mixtas de la sucursal de sesión. Excluye cantidades reservadas, lotes bloqueados/vencidos y fichas sin existencias. El costo por porción pondera las cantidades disponibles de esos lotes; un costo ausente no se sustituye por cero. No convierte productos en libras en porciones ni registra producción.
+
+Camarones 6unidades, Tostones, Rice and Beans y Ensalada verde pertenecen al catálogo recuperado el 19/11, pero la revisión del 22/11 encontró cero lotes y posiciones para esas fichas. Se conservan en catálogo; dejan de ofrecerse en recetas mientras no tengan porciones disponibles. Los camarones en bruto son una ficha distinta.
+
+Las etiquetas, controles y avisos de cada ingrediente ocupan filas explícitas independientes para mantener alineados el selector, las porciones y quitar en escritorio, tablet y móvil. Pruebas: `recipe-cost.test.js`, `recipe-inventory-catalog.test.js` (lectura transaccional de test sin escrituras) y compilación Nuxt.

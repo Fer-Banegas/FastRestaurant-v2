@@ -35,7 +35,7 @@ export async function registerPortionedFoodsCategory(session){
  }
 }
 
-export async function hasSupplyPermission(rows,session,permission){
+export async function hasSupplyPermission(rows,session,permission,{requiresInventoryRead=true}={}){
  const {empresa_id:company,sucursal_id:branch,usuario_id:actor}=session;
  const [access]=await rows(`SELECT 1 FROM usuarios_sucursales_roles a
    JOIN usuarios u ON (u.empresa_id,u.id)=(a.empresa_id,a.usuario_id) AND u.activo
@@ -45,7 +45,8 @@ export async function hasSupplyPermission(rows,session,permission){
    JOIN roles_permisos rp ON (rp.empresa_id,rp.rol_id)=(a.empresa_id,a.rol_id)
    JOIN permisos p ON (p.empresa_id,p.id)=(rp.empresa_id,rp.permiso_id)
    WHERE a.empresa_id=$1 AND a.sucursal_id=$2 AND a.usuario_id=$3 AND a.activo
-   AND p.codigo IN ('inventario.ver',$4) GROUP BY a.empresa_id HAVING count(DISTINCT p.codigo)=2`,[company,branch,actor,permission]);
+   AND p.codigo=ANY($4::text[]) GROUP BY a.empresa_id HAVING count(DISTINCT p.codigo)=$5`,
+   [company,branch,actor,requiresInventoryRead?['inventario.ver',permission]:[permission],requiresInventoryRead?2:1]);
  return Boolean(access);
 }
 

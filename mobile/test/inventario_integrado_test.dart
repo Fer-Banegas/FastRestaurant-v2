@@ -55,5 +55,7 @@ void main() {
     expect(llamada?.method, 'abrir');
     expect(llamada?.arguments['origen'], 'http://servidor:3000');
     expect(llamada?.arguments['ruta'], '/inventario/insumos');
+    await VistaWebIntegrada().abrir(denegada, '/dashboard', oscuro: true);
+    expect(llamada?.arguments['ruta'], '/dashboard');
   });
 }

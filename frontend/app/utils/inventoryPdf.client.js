@@ -4,11 +4,11 @@ const encoder=new TextEncoder()
 const ascii=text=>encoder.encode(text)
 const join=parts=>{const length=parts.reduce((n,p)=>n+p.length,0);const output=new Uint8Array(length);let offset=0;for(const part of parts){output.set(part,offset);offset+=part.length}return output}
 export function pdfFromImages(images){
- const {width,height}=pdfPageSize
  const objects=[]
  objects.push(ascii('<< /Type /Catalog /Pages 2 0 R >>'))
  objects.push(ascii(`<< /Type /Pages /Count ${images.length} /Kids [${images.map((_,i)=>`${3+i*3} 0 R`).join(' ')}] >>`))
  images.forEach((image,index)=>{
+  const {width,height}=image.pageSize ?? pdfPageSize
   const page=3+index*3,img=page+1,content=page+2
   objects.push(ascii(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`))
   objects.push(join([ascii(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.bytes.length} >>\nstream\n`),image.bytes,ascii('\nendstream')]))

@@ -1,62 +1,116 @@
 <script setup>
 import { formatPreviewMoney as money } from '~/data/menuPreview'
+import { kitchenTicketDocument } from '~/utils/kitchenTicketPdf.js'
 
 
 const props = defineProps({ order: { type: Object, required: true } })
-const views = computed(()=>props.order.real?['Resumen','Cocina']:['Resumen','Cocina','Recepción'])
-const view = ref('Resumen')
+defineEmits(['close'])
+const destination = defineModel('destination', { type: String, required: true })
+const views = ['Resumen', 'Cocina', 'Recepción']
+const view = ref('Cocina')
+const pdfUrl = ref('')
+const previewUrls = ref([])
+const pdfError = ref('')
+watch(view, value => {
+  if (value !== 'Resumen') destination.value = value === 'Recepción' ? 'reception' : 'kitchen'
+})
+watch([() => props.order, destination], async ([order, target], _, onCleanup) => {
+  if (!import.meta.client) return
+  let active = true
+  const urls = []
+  onCleanup(() => {
+    active = false
+    urls.forEach(url => URL.revokeObjectURL(url))
+  })
+  pdfUrl.value = ''
+  previewUrls.value = []
+  pdfError.value = ''
+  try {
+    const { pdf, previews } = await kitchenTicketDocument(order, target)
+    if (active) {
+      urls.push(URL.createObjectURL(pdf))
+      for (const page of previews) urls.push(URL.createObjectURL(page))
+      pdfUrl.value = urls[0]
+      previewUrls.value = urls.slice(1)
+    }
+  } catch {
+    if (active) pdfError.value = 'No se pudo generar la vista previa PDF.'
+  }
+}, { immediate: true })
 </script>
 
 <template>
   <div class="order-dispatch-preview">
-    <h2 id="send-kitchen-title" tabindex="-1">{{ order.real ? 'Pedido enviado a cocina' : 'Envío de prueba confirmado' }}</h2>
-    <p class="dispatch-number">Orden <strong>{{ order.number }}</strong></p>
+    <header class="dispatch-heading">
+      <h2 id="send-kitchen-title" tabindex="-1">{{ order.real ? 'Pedido enviado a cocina' : 'Envío de prueba confirmado' }}</h2>
+      <button type="button" class="icon-button" aria-label="Cerrar comanda" @click="$emit('close')">
+        <IconoAplicacion name="close" />
+      </button>
+    </header>
+    <div class="dispatch-scroll">
+      <p class="dispatch-number">Orden <strong>{{ order.folio || order.number }}</strong></p>
 
-    <div class="dispatch-views" role="group" aria-label="Vistas del pedido">
-      <button
-        v-for="item in views"
-        :key="item"
-        type="button"
-        class="secondary-button"
-        :aria-pressed="view === item"
-        @click="view = item"
-      >{{ item }}</button>
-    </div>
+      <div class="dispatch-views" role="group" aria-label="Vistas del pedido">
+        <button
+          v-for="item in views"
+          :key="item"
+          type="button"
+          class="secondary-button"
+          :aria-pressed="view === item"
+          @click="view = item"
+        >{{ item }}</button>
+      </div>
 
-    <section class="dispatch-ticket">
-      <h3>{{ view === 'Resumen' ? 'Resumen del pedido' : 'Comanda de ' + view.toLowerCase() + (order.real ? '' : ' · Vista previa') }}</h3>
-      <dl>
-        <div><dt>Modalidad</dt><dd>{{ order.channel }}</dd></div>
-        <div><dt>{{ order.destinationLabel }}</dt><dd>{{ order.destination }}</dd></div>
-        <div v-if="view !== 'Cocina'"><dt>Cliente</dt><dd>{{ order.customer }}</dd></div>
-        <div v-if="order.people"><dt>Personas</dt><dd>{{ order.people }}</dd></div>
-        <div v-if="order.schedule"><dt>Horario</dt><dd>{{ order.schedule }}</dd></div>
-        <div><dt>Atendido por</dt><dd>{{ order.attendedBy }}</dd></div>
-      </dl>
-      <ul class="dispatch-items">
-        <li v-for="group in order.groups" :key="group.id">
-          <div class="dispatch-product">
-            <strong>{{ group.name }} × {{ group.units.length }}</strong>
-            <strong v-if="view !== 'Cocina'">{{ money(group.subtotal) }}</strong>
-          </div>
-          <template v-for="(unit, index) in group.units" :key="index">
-            <div v-if="unit.options || unit.notes" class="dispatch-unit">
-              <strong>Unidad {{ index + 1 }}</strong>
-              <div v-if="unit.options">{{ unit.options }}</div>
-              <div v-if="unit.notes">{{ unit.notes }}</div>
+      <section v-if="view !== 'Resumen'" class="dispatch-ticket">
+        <div v-if="pdfUrl" class="dispatch-pdf" role="region" tabindex="0" :aria-label="`Vista previa de la comanda de ${view}`">
+          <img v-for="(url, index) in previewUrls" :key="url" :src="url"
+            :alt="`Comanda de ${view}, página ${index + 1} de ${previewUrls.length}`" />
+        </div>
+        <p v-else-if="pdfError" role="alert">{{ pdfError }}</p>
+        <p v-else role="status">Generando vista previa…</p>
+      </section>
+      <section v-else class="dispatch-ticket">
+        <h3>{{ view === 'Resumen' ? 'Resumen del pedido' : 'Comanda de ' + view.toLowerCase() + (order.real ? '' : ' · Vista previa') }}</h3>
+        <dl>
+          <div><dt>Modalidad</dt><dd>{{ order.channel }}</dd></div>
+          <div><dt>{{ order.destinationLabel }}</dt><dd>{{ order.destination }}</dd></div>
+          <div><dt>Cliente</dt><dd>{{ order.customer }}</dd></div>
+          <div v-if="order.people"><dt>Personas</dt><dd>{{ order.people }}</dd></div>
+          <div v-if="order.schedule"><dt>Horario</dt><dd>{{ order.schedule }}</dd></div>
+          <div><dt>Atendido por</dt><dd>{{ order.attendedBy }}</dd></div>
+        </dl>
+        <ul class="dispatch-items">
+          <li v-for="group in order.groups" :key="group.id">
+            <div class="dispatch-product">
+              <strong>{{ group.name }} × {{ group.units.length }}</strong>
+              <strong>{{ money(group.subtotal) }}</strong>
             </div>
-          </template>
-        </li>
-      </ul>
-      <div v-if="order.customerNotes" class="dispatch-note"><strong>Observaciones del cliente</strong><div>{{ order.customerNotes }}</div></div>
-      <div v-if="order.instructions" class="dispatch-note"><strong>Indicaciones adicionales</strong><div>{{ order.instructions }}</div></div>
-      <div v-if="view !== 'Cocina'" class="dispatch-total"><span>{{ order.count }} unidades</span><strong>Total {{ money(order.total) }}</strong></div>
-    </section>
+            <template v-for="(unit, index) in group.units" :key="index">
+              <div v-if="unit.options || unit.notes" class="dispatch-unit">
+                <strong v-if="group.units.length > 1">Unidad {{ index + 1 }}</strong>
+                <div v-if="unit.options">{{ unit.options }}</div>
+                <div v-if="unit.notes">{{ unit.notes }}</div>
+              </div>
+            </template>
+          </li>
+        </ul>
+        <div v-if="order.customerNotes" class="dispatch-note"><strong>Observaciones del cliente</strong><div>{{ order.customerNotes }}</div></div>
+        <div v-if="order.instructions" class="dispatch-note"><strong>Indicaciones adicionales</strong><div>{{ order.instructions }}</div></div>
+        <div class="dispatch-total"><span>{{ order.count }} unidades</span><strong>Total {{ money(order.total) }}</strong></div>
+      </section>
+    </div>
+    <slot name="actions" :pdf-url="pdfUrl" />
   </div>
 </template>
 
 <style scoped>
-.order-dispatch-preview { margin-block-end: 18px; overflow-wrap: anywhere; }
+.dispatch-pdf { display: grid; justify-items: center; gap: 12px; padding: 12px; margin-bottom: 8px; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 8px; }
+.dispatch-pdf img { display: block; width: min(100%, 320px); height: auto; box-shadow: 0 1px 5px #0003; }
+.order-dispatch-preview { display: flex; flex-direction: column; min-height: 0; gap: 12px; overflow-wrap: anywhere; }
+.dispatch-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.dispatch-heading h2 { margin: 0; }
+.dispatch-heading .icon-button { width: 44px; height: 44px; }
+.dispatch-scroll { min-height: 0; overflow-y: auto; }
 .order-dispatch-preview h2 { font-size: clamp(22px, 3vw, 28px); }
 .order-dispatch-preview .dispatch-number { font-size: 18px; margin-bottom: 14px; }
 .dispatch-views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }

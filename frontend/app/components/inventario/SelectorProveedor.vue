@@ -46,7 +46,9 @@ onBeforeUnmount(()=>{document.removeEventListener('pointerdown',outside);window.
 <style scoped>
 .supplier-combobox{position:relative;display:block;width:100%;min-width:0}.supplier-combobox input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:36px;padding:8px 28px 8px 10px!important;border:1px solid var(--entry-lines,#d8e0eb);border-radius:7px;background:var(--entry-control,#fff);color:var(--entry-ink,#26364e);font:inherit;text-align:left!important}.supplier-combobox input:focus{outline:2px solid #ed142c88;outline-offset:1px}.supplier-combobox svg{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:14px;height:14px;pointer-events:none;fill:none;stroke:currentColor;stroke-width:1.6}.supplier-combobox:has(input:disabled){opacity:.8}
 .supplier-options{margin:0;inset:auto;box-sizing:border-box;z-index:100;overflow:auto;overscroll-behavior:contain;border:1px solid #d8e0eb;border-radius:10px;background:#fff;color:#26364e;box-shadow:0 8px 24px #0003;padding:4px}.supplier-options button{display:block;width:100%;min-height:44px;padding:9px 10px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.supplier-options strong{display:block;font-size:13px;font-weight:500;overflow-wrap:anywhere}.supplier-options small{display:block;margin-top:3px;font-size:11px;opacity:.7}.supplier-options button:hover,.supplier-options .is-highlighted,.supplier-options button[aria-selected=true]{background:#ed142c12}.supplier-options p{padding:10px;font-size:13px}
-:global(html[data-theme=dark]) .supplier-options{background:#252b39;color:#edf1f9;border-color:#ffffff2e}
+:global(html[data-theme="dark"] .supplier-options){background:#252b39;color:#edf1f9;border-color:#536078;color-scheme:dark}
+:global(html[data-theme="dark"] .supplier-options small){color:#bac6d9;opacity:1}
+:global(html[data-theme="dark"] .supplier-options button:is(:hover,:focus-visible,[aria-selected="true"],.is-highlighted)){background:#34445e;color:#fff}
 
 .supplier-wrap-value {
   display: grid;
