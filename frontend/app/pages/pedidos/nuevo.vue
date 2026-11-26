@@ -50,7 +50,7 @@ const pendingChannel=ref('')
 const cartList=ref(null)
 const revealingProduct=ref(null)
 const feedback=ref('')
-const {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,configure,configureBatch,remove,clear,draftData,restoreDraft,draftOwner}=useOrderPreview()
+const {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,accountId,configure,configureBatch,remove,clear,draftData,restoreDraft,draftOwner}=useOrderPreview()
 const {data:tableCatalog,status:tableStatus,refresh:refreshTables}=useAsyncData(
   computed(()=>`pedido-mesas:${draftOwner.value}`),
   ()=> $fetch('/api/pedidos/mesas'),
@@ -113,7 +113,22 @@ const orderDraft=useReceiptDraftSync({endpoint:'/api/pedidos/borradores',subject
  restore:async stored=>{restoringOrder=true;channelDialog.value?.close();pendingChannel.value='';restoreDraft(stored.data);await nextTick();restoringOrder=false},
  clearLocal:async result=>{restoringOrder=true;if(result.revision||lines.value.length)clear();await nextTick();restoringOrder=false},onEnded:showEndedOrder})
 watch([lines,channel,step,details,menu],()=>{if(!restoringOrder)orderDraft.change()},{deep:true,flush:'post'})
-onMounted(()=>orderDraft.load())
+const accountLinkError=ref('')
+onMounted(async ()=>{
+ await orderDraft.load()
+ const requested=route.query.cuenta
+ if(typeof requested!=='string')return
+ try{
+  const account=await $fetch(`/api/pedidos/cuentas/${encodeURIComponent(requested)}`)
+  if(!account.canAdd)throw new Error('Tu acceso permite consultar esta cuenta.')
+  if(lines.value.length&&accountId.value!==account.id)throw new Error('Tienes otro pedido abierto. Termínalo antes de agregar a esta cuenta.')
+  if(!lines.value.length){
+   channel.value='local'
+   accountId.value=account.id
+   Object.assign(details.value.local,{customer:account.cliente_nombre??'',people:account.personas,tableId:Number(account.mesa)})
+  }
+ }catch(error){accountLinkError.value=error.data?.message||error.message}
+})
 async function ensureOrderCurrent(){
  try{await orderDraft.flush();return await orderDraft.checkCurrent()}
  catch(e){if(e.data?.code==='DRAFT_COMPLETED')orderDraft.markEnded();feedback.value=e.data?.message||e.message||'No se pudo comprobar el pedido.';kitchenError.value=feedback.value;return false}
@@ -160,7 +175,7 @@ const pilotStatus=ref('pending')
 let pilotRequest
 let operationalRequest
 const isPilotProduct=product=>Boolean(pilotProduct.value&&product?.name.trim().toLowerCase()===pilotProduct.value.name.toLowerCase())
-const isPilotOrder=computed(()=>!usesHold.value&&lines.value.some(line=>isPilotProduct(productFor(line.productId))))
+const isPilotOrder=computed(()=>!accountId.value&&!usesHold.value&&lines.value.some(line=>isPilotProduct(productFor(line.productId))))
 const needsPilotStatus=computed(()=>!usesHold.value&&session.value?.usuario.identificador==='admin.prueba'&&pilotStatus.value!=='ready'&&
  lines.value.some(line=>productFor(line.productId)?.name.trim().toLowerCase()==='pollo guisado'))
 async function loadPilot(){
@@ -184,7 +199,7 @@ const pageSubtitle=computed(()=>step.value===1?'Selecciona los productos para ag
 watch(() => route.query.tipo, requestChannelChange, { immediate: true })
 
 function requestChannelChange(nextChannel) {
-  if (nextChannel === channel.value || !orderChannels.some(item => item.id === nextChannel)) return
+  if (accountId.value || nextChannel === channel.value || !orderChannels.some(item => item.id === nextChannel)) return
   if (!lines.value.length) {
     channel.value = nextChannel
     return
@@ -215,7 +230,7 @@ function scrollToHeading(){
 }
 function goBack(target){step.value=target;errors.value={};stepError.value='';scrollToHeading()}
 async function nextStep(){
-  if(stepChecking.value||!lines.value.length)return
+  if(stepChecking.value||accountLinkError.value||!lines.value.length)return
   stepError.value=''
   if(step.value===2){
     if(channel.value==='local'&&tableStatus.value!=='success'){
@@ -272,7 +287,7 @@ const orderProducts = computed(() => {
   return [...groups.values()]
 })
 async function confirmKitchenPreview() {
-  if (kitchenPreview.value || kitchenSending.value || kitchenChecking.value || !lines.value.length) return
+  if (accountLinkError.value || kitchenPreview.value || kitchenSending.value || kitchenChecking.value || !lines.value.length) return
   kitchenChecking.value=true
   receiptPrintError.value=''
   printDestination.value = 'kitchen'
@@ -314,7 +329,7 @@ async function confirmKitchenPreview() {
       units: group.units.map(unit => ({ options: lineOptionLabels(unit.line).join('\n'), notes: unit.line.notes })),
     })),
   }
-  if(usesHold.value){
+  if(usesHold.value || accountId.value){
     kitchenSending.value=true
     kitchenError.value=''
     try{
@@ -330,7 +345,7 @@ async function confirmKitchenPreview() {
       pilotUnresolved.value=false
       holdError.value=''
       orderDraft.completed()
-      kitchenPreview.value={...summary,number:result.number,folio:result.folio,operation:result.operation,printQueued:result.printQueued,repeated:result.repeated,real:true}
+      kitchenPreview.value={...summary,number:result.number,folio:result.folio,operation:result.operation,accountId:result.accountId,printQueued:result.printQueued,repeated:result.repeated,real:true}
     }catch(error){
       const status=error.response?.status
       pilotUnresolved.value=!status||status>=500
@@ -409,8 +424,11 @@ async function printConfirmedKitchenOrder() {
 
 async function closeKitchenResult(){
  const sent=Boolean(kitchenPreview.value)
+ const completedAccount=kitchenPreview.value?.accountId
+ const wasAdding=Boolean(accountId.value)
  kitchenPreview.value=null
  if(sent&&!orderDraft.ended.value){restoringOrder=true;collapsedProducts.value.clear();clear();await nextTick();restoringOrder=false;await orderDraft.load()}
+ if(wasAdding&&completedAccount)await navigateTo(`/pedidos/activos?cuenta=${completedAccount}`)
 }
 async function saveSelection(selection) {
   const { productId, quantity, optionIds, notes, id, unitIndex, composition, extraPrices } = selection
@@ -516,7 +534,7 @@ async function cancelOrder(){
           <button v-if="!orderDraft.ready.value||orderDraft.conflict.value" type="button" class="secondary-button" :disabled="orderDraft.loading.value" @click="orderDraft.load()">Cargar versión del servidor</button>
           <button v-else-if="orderDraft.message.value.startsWith('No se pudo guardar')" type="button" class="secondary-button" @click="orderDraft.flush().catch(()=>{})">Reintentar guardado</button>
         </div>
-        <div v-if="step === 1" class="order-channel-switch" :inert="orderDraft.blocked.value" role="group" aria-label="Tipo de pedido">
+        <div v-if="step === 1 && !accountId" class="order-channel-switch" :inert="orderDraft.blocked.value" role="group" aria-label="Tipo de pedido">
           <button v-for="item in orderChannels" :key="item.id" type="button" :aria-pressed="channel === item.id" :class="{active: channel === item.id}" @click="requestChannelChange(item.id)">
             <IconoAplicacion :name="item.icon" />{{ item.label }}
           </button>
@@ -532,6 +550,8 @@ async function cancelOrder(){
         </div>
       </header>
 
+      <p v-if="accountLinkError" class="inventory-validation-banner" role="alert">{{ accountLinkError }} <NuxtLink to="/pedidos/nuevo">Ir al pedido abierto</NuxtLink></p>
+      <p v-else-if="accountId" role="status">Agregando a la cuenta de {{ details.local.customer || 'consumo' }} · Mesa {{ details.local.tableId }}</p>
       <p v-if="feedback && step!==1" role="status">{{ feedback }}</p>
       <p v-if="holdError" class="inventory-validation-banner" role="alert">{{ holdError }}</p>
       <div :inert="step === 1 && orderDraft.blocked.value" class="order-draft-content">
@@ -623,7 +643,7 @@ async function cancelOrder(){
       <template v-else-if="step===2">
         <p v-if="Object.keys(errors).length" class="flow-validation-banner" role="alert">Revisa los campos indicados para continuar.</p>
         <fieldset class="new-order-details-fields" :disabled="orderDraft.blocked.value || stepChecking">
-          <DatosCanalPedido :channel="channel" :details="details" :errors="errors" :timezone="timezone" :tables="orderTables" :preview="usingPreviewTables" :table-status="tableStatus" @retry-tables="refreshTables()" />
+          <DatosCanalPedido :channel="channel" :details="details" :account-linked="Boolean(accountId)" :errors="errors" :timezone="timezone" :tables="orderTables" :preview="usingPreviewTables" :table-status="tableStatus" @retry-tables="refreshTables()" />
         </fieldset>
         <p v-if="stepError" class="flow-validation-banner" role="alert">{{ stepError }}</p>
         <footer class="flow-navigation">

@@ -56,13 +56,20 @@ export function kitchenTicketLines(order, destination = 'kitchen') {
 }
 
 export function kitchenEscPos(order, destination) {
-  const lines = kitchenTicketLines(order, destination)
-  // ESC 2 selects nominal 1/6-inch spacing. Three final feed lines plus
-  // at least 15 text lines give a short ticket about three inches of feed.
-  const text = lines.join('\n') + '\n'.repeat(1 + Math.max(0, 15 - lines.length))
+  return encodeTicketLines(kitchenTicketLines(order, destination))
+}
+
+export function encodeTicketLines(lines, cut = true, feedLines = 3) {
+  // ESC 2 selects nominal 1/6-inch spacing. Advance the requested lines after the last text.
+  const body = lines.join('\n') + '\n'
+  // Put a printable tear guide after the blank lines so they aren't trailing whitespace.
+  const text = cut
+    ? body + '\n'.repeat(Math.max(0, 15 - lines.length))
+    : body + '\n'.repeat(feedLines) + '-'.repeat(36) + '\n'
   const encoded = Array.from(text, char => {
     const code = char.charCodeAt(0)
     return spanish.get(char) ?? (code === 10 || (code >= 32 && code <= 126) ? code : 63)
   })
-  return Uint8Array.from([...setup, ...encoded, ...finish])
+  const advance = cut ? [...finish.slice(0, 2), feedLines, ...finish.slice(3)] : []
+  return Uint8Array.from([...setup, ...encoded, ...advance])
 }

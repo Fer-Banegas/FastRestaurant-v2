@@ -88,6 +88,7 @@ export async function completeOrderDraft(c,s,operation,result,draft){
 }
 export async function finishOrderPreview(s,command,connection){return transaction(s,async c=>{
  const r=await lockOrderDraft(c,s,command.revision,command.operation);
+ if(r.contenido.accountId)throw new ReceiptError(409,'Los consumos de una cuenta requieren envío operativo a cocina.');
  if(!r.contenido.lines.length)throw new ReceiptError(400,'Agrega productos antes de finalizar la vista previa.');
  const result={number:'PRUEBA-'+r.operacion.toUpperCase(),folio:await nextKitchenFolio(c,s),real:false};
  await completeOrderDraft(c,s,r.operacion,result,r.contenido);return result;

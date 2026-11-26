@@ -1,8 +1,9 @@
 import { kitchenTicketLines } from './kitchenEscPos.js'
 import { pdfFromImages } from './inventoryPdf.client.js'
 
-export async function kitchenTicketDocument(order, destination) {
-  const lines = kitchenTicketLines(order, destination)
+export const kitchenTicketDocument = (order, destination) => ticketDocument(kitchenTicketLines(order, destination))
+
+export async function ticketDocument(lines, paperWidth = 227) {
   const pages = []
   const previews = []
   // Keep each canvas bounded even when an order has many customized units.
@@ -23,7 +24,7 @@ export async function kitchenTicketDocument(order, destination) {
     previews.push(image)
     pages.push({
       width: canvas.width, height: canvas.height,
-      pageSize: { width: 227, height: Math.ceil(canvas.height * 227 / canvas.width) },
+      pageSize: { width: paperWidth, height: Math.ceil(canvas.height * paperWidth / canvas.width) },
       bytes: new Uint8Array(await image.arrayBuffer()),
     })
   }

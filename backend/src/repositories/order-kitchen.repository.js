@@ -1,3 +1,4 @@
+import {getActiveAccount} from './active-accounts.repository.js';
 import {nextKitchenFolio} from './kitchen-folio.repository.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {pool} from '../config/database.js';
@@ -198,12 +199,12 @@ export async function sendOrder(s,command,connection){
  if(![operation,revision,selection].every(draftUuid))fail('Identificadores de pedido inválidos.',400);
  return transaction(s,'Enviar pedido a cocina y consumir insumos',async(c,scope)=>{
   const actor=s.usuario_id;
-  const [previous]=await rows(c,'SELECT codigo,confirmado_por FROM pedidos WHERE empresa_id=$1 AND sucursal_id=$2 AND clave_operacion=$3',[...scope,operation]);
+  const [previous]=await rows(c,'SELECT codigo,confirmado_por,pedido_cuenta_id FROM pedidos WHERE empresa_id=$1 AND sucursal_id=$2 AND clave_operacion=$3',[...scope,operation]);
   if(previous){
    if(previous.confirmado_por!==actor)fail('Esta operación pertenece a otro pedido.');
    const [draft]=await rows(c,`SELECT resultado->>'folio' AS folio FROM borradores_pedido
      WHERE empresa_id=$1 AND sucursal_id=$2 AND operacion=$3 AND usuario_id=$4`,[...scope,operation,actor]);
-   return {number:previous.codigo,folio:draft?.folio,operation,repeated:true};
+   return {number:previous.codigo,folio:draft?.folio,operation,accountId:previous.pedido_cuenta_id,repeated:true};
   }
   const draft=await lockOrderDraft(c,s,revision,operation);
   const type=draft.contenido.channel;
@@ -213,7 +214,11 @@ export async function sendOrder(s,command,connection){
   const [station]=await rows(c,"SELECT id FROM estaciones_cocina WHERE empresa_id=$1 AND sucursal_id=$2 AND nombre='Cocina' AND activa FOR SHARE",[...scope]);
   if(!station)fail('La estación Cocina no está habilitada.');
   const details=draft.contenido.details[type];
+  const accountId=draft.contenido.accountId;
+  if(accountId&&type!=='local')fail('La cuenta admite consumos en mesa.');
   const {table,customer,notes,schedule}=await orderDestination(c,scope,type,details,actor);
+  const account=accountId?await getActiveAccount(s,accountId,c,true):null;
+  if(account&&(account.sesion!==table||customer.trim()!==(account.cliente_nombre??'').trim()))fail('El cliente y la mesa deben coincidir con la cuenta activa.');
   await ensureHeldLots(c,s,scope,selection,demandFor(lines));
   const allocations=await closeOrderHold(c,s,selection,'consumido');
   const {rows:lots}=await c.query(`SELECT x.id,x.insumo_id,l.costo_unitario_base FROM existencias x JOIN lotes_insumos l
@@ -222,9 +227,9 @@ export async function sendOrder(s,command,connection){
   const remaining=new Map(allocations.map(r=>[r.existencia_id,Number(r.cantidad)]));
   const code='COC-'+operation;
   const hash=createHash('sha256').update(JSON.stringify(draft.contenido)).digest('hex');
-  const [order]=await rows(c,`INSERT INTO pedidos(empresa_id,sucursal_id,codigo,tipo,sesion_mesa_id,creado_por,tomado_por,modificado_por,confirmado_por,confirmado_en,cliente_nombre,estado,observaciones,clave_operacion)
-   VALUES($1,$2,$3,$4,$5,$6,$6,$6,$6,clock_timestamp(),nullif($7,''),'confirmado',nullif($8,''),$9) RETURNING id`,
-   [...scope,code,type,table,actor,customer,notes,operation]);
+  const [order]=await rows(c,`INSERT INTO pedidos(empresa_id,sucursal_id,codigo,tipo,sesion_mesa_id,creado_por,tomado_por,modificado_por,confirmado_por,confirmado_en,cliente_nombre,estado,observaciones,clave_operacion,pedido_cuenta_id)
+   VALUES($1,$2,$3,$4,$5,$6,$6,$6,$6,clock_timestamp(),nullif($7,''),'confirmado',nullif($8,''),$9,$10) RETURNING id`,
+   [...scope,code,type,table,actor,customer,notes,operation,accountId??null]);
   if(type==='delivery'){
    await c.query(`INSERT INTO delivery_info(empresa_id,sucursal_id,pedido_id,empresa_entrega,conductor,telefono_conductor,receptor,telefono_receptor,direccion,referencia,programado_en,observaciones)
     VALUES($1,$2,$3,nullif($4,''),nullif($5,''),nullif($6,''),$7,$8,$9,nullif($10,''),$11,nullif($12,''))`,
@@ -273,7 +278,7 @@ export async function sendOrder(s,command,connection){
   }
   await c.query(`INSERT INTO pedidos_eventos(empresa_id,sucursal_id,pedido_id,usuario_id,accion,estado_nuevo,datos,clave_evento)
    VALUES($1,$2,$3,$4,'enviar_cocina','confirmado',$5,$6)`,[...scope,order.id,actor,{comandaId:ticket.id,hash},operation]);
-  const result={number:code,folio:await nextKitchenFolio(c,s),real:true};
+  const result={number:code,folio:await nextKitchenFolio(c,s),real:true,accountId:accountId??(type==='local'?order.id:null)};
   await completeOrderDraft(c,s,operation,result,draft.contenido);
   return result;
  },connection);

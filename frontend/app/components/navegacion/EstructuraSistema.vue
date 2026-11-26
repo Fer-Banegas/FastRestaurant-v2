@@ -24,6 +24,7 @@ const leaving=ref(false)
 const initials=computed(()=>(session.value?.usuario.nombre.split(' ').slice(0,2).map(n=>n[0]).join('') || '').toUpperCase())
 async function selectView(view){
   menu.value?.close()
+  if(view==='activos')return navigateTo('/pedidos/activos')
   if(route.path==='/dashboard')emit('select',view)
   else await navigateTo({path:'/dashboard',query:view==='todos'?{}:{estado:view}})
 }

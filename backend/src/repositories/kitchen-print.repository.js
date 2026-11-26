@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import { pool } from '../config/database.js';
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
 import { draftUuid } from '../services/order-draft.validation.js';
-import { kitchenEscPos } from '../../../shared/kitchen-esc-pos.mjs';
+import { prebillLines } from '../../../shared/prebill.mjs';
+import { kitchenEscPos, encodeTicketLines } from '../../../shared/kitchen-esc-pos.mjs';
 import { compositionChanges } from '../../../shared/order-composition.mjs';
 
-const destinations = ['kitchen', 'reception'];
+const destinations = ['kitchen', 'reception', 'prebill'];
 const digest = value => createHash('sha256').update(value).digest();
 const configuredAgents = () => {
   let config;
@@ -85,7 +86,7 @@ export async function enqueueKitchenPrint(client, s, operation, target, key, ord
 }
 
 export async function requestKitchenPrint(s, { operation, destination, key } = {}) {
-  if (!draftUuid(operation) || !draftUuid(key) || !destinations.includes(destination)) {
+  if (!draftUuid(operation) || !draftUuid(key) || !['kitchen','reception'].includes(destination)) {
     throw new ReceiptError(400, 'Solicitud de impresión inválida.');
   }
   const { rows: [draft] } = await pool.query(`SELECT resultado->'impresion' AS ticket
@@ -96,6 +97,17 @@ export async function requestKitchenPrint(s, { operation, destination, key } = {
     throw new ReceiptError(409, 'No hay una ruta de impresión disponible para ese destino o la comanda excede el tamaño admitido.');
   }
   return { queued: true };
+}
+
+export async function queuePrebill(client,s,id,key,account) {
+  if(!routeConfigured(s,'prebill')) throw new ReceiptError(409,'Configura la estación de precuentas antes de imprimir.');
+  // Leave ten blank lines before the manual tear guide.
+  const lines=prebillLines(account, {taxExample: Boolean(account.test)});
+  const bytes=Buffer.from(encodeTicketLines(lines, false, 10));
+  if(bytes.length>65536)throw new ReceiptError(400,'La precuenta excede el tamaño de impresión admitido.');
+  await client.query(`INSERT INTO cola_comandas_lan(empresa_id,sucursal_id,usuario_id,pedido_cuenta_id,operacion,destino,clave,contenido)
+    VALUES($1,$2,$3,$4,$5,'prebill',$6,$7) ON CONFLICT DO NOTHING`,
+  [...scope(s),account.test?null:id,account.test?id:null,key,bytes]);
 }
 
 export async function claimKitchenPrint(agent, db = pool) {

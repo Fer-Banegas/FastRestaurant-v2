@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][uri]$Origen,
     [string]$ConfiguracionLan,
+    [string]$ImpresoraPrecuenta,
     [string]$Impresora = 'Wispos POS-80',
     [string]$Puerto = 'USB001',
     [string]$ImpresoraRecepcion,
@@ -14,7 +15,15 @@ if ($Origen.Scheme -notin @('http', 'https') -or $Origen.AbsolutePath -ne '/' -o
 }
 $allowedOrigin = $Origen.GetLeftPart([UriPartial]::Authority)
 $lan = if ($ConfiguracionLan) { Get-Content -Raw -LiteralPath $ConfiguracionLan | ConvertFrom-Json }
+if ($ImpresoraPrecuenta) {
+    if (-not $ConfiguracionLan -or -not $lan.prebill -or $lan.kitchen -or $lan.reception) {
+        throw 'La estacion de precuentas requiere un archivo LAN exclusivo para precuenta.'
+    }
+    if ($ImpresoraPrecuenta -match '["\r\n]') { throw 'Nombre de cola no admitido.' }
+    Get-Printer -Name $ImpresoraPrecuenta | Out-Null
+}
 $stations = @()
+if ($ImpresoraPrecuenta) { $stations += @{ Queue = $ImpresoraPrecuenta; Token = $lan.prebill } }
 if (-not $ConfiguracionLan -or $lan.kitchen) {
     $queue = Get-Printer -Name $Impresora
     if ($queue.PortName -ne $Puerto -or $queue.DriverName -ne 'Generic / Text Only') {

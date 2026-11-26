@@ -2,7 +2,7 @@ import {compositionPricing} from '~/utils/orderCompositionPricing.js'
 import { emptyOrderDetails } from '~/data/orderFlowPreview'
 export function useOrderPreview() {
   const {session}=useAuth()
-  const fresh=owner=>({owner,lines:[],products:[],nextId:1,channel:'local',step:1,details:emptyOrderDetails()})
+  const fresh=owner=>({owner,lines:[],products:[],nextId:1,channel:'local',step:1,details:emptyOrderDetails(),accountId:null})
   const state=useState('order-preview',()=>fresh(null))
   const owner=computed(()=>session.value?`${session.value.empresa}:${session.value.sucursal.nombre}:${session.value.usuario.identificador}`:null)
   watch(owner,value=>{
@@ -60,15 +60,16 @@ export function useOrderPreview() {
   function clear(){state.value=fresh(owner.value)}
   const channel=computed({get:()=>state.value.channel,set:value=>{if(['local','delivery','pickup'].includes(value)){state.value.channel=value;state.value.step=1}}})
   const step=computed({get:()=>state.value.step,set:value=>{if([1,2,3].includes(value))state.value.step=value}})
+  const accountId=computed({get:()=>state.value.accountId??null,set:value=>{state.value.accountId=value}})
   const details=computed(()=>state.value.details)
   function draftData(){
     if(!lines.value.length)return null
     const ids=new Set(lines.value.map(line=>line.productId))
-    return JSON.parse(JSON.stringify({lines:lines.value,channel:channel.value,step:step.value,details:details.value,products:[...ids].map(productFor).filter(Boolean).map(product=>({...product,photo:undefined,options:product.options||[],ingredients:product.ingredients||[]}))}))
+    return JSON.parse(JSON.stringify({lines:lines.value,channel:channel.value,step:step.value,details:details.value,accountId:accountId.value,products:[...ids].map(productFor).filter(Boolean).map(product=>({...product,photo:undefined,options:product.options||[],ingredients:product.ingredients||[]}))}))
   }
   function restoreDraft(data){
     if(!data){clear();return}
-    state.value={...fresh(owner.value),lines:data.lines,products:data.products,nextId:Math.max(0,...data.lines.map(line=>line.id))+1,channel:data.channel,step:data.step,details:data.details}
+    state.value={...fresh(owner.value),lines:data.lines,products:data.products,nextId:Math.max(0,...data.lines.map(line=>line.id))+1,channel:data.channel,step:data.step,details:data.details,accountId:data.accountId??null}
   }
-  return {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,configure,configureBatch,remove,clear,draftData,restoreDraft,draftOwner:owner}
+  return {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,accountId,configure,configureBatch,remove,clear,draftData,restoreDraft,draftOwner:owner}
 }

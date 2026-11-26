@@ -92,6 +92,7 @@ export async function dispatchKitchenPilot(session,body,connection){
    return {number:previous.codigo,repeated:true};
   }
   const sharedOrder=await lockOrderDraft(client,session,body.draftVersion,operation);
+  if(sharedOrder.contenido.accountId)throw new ReceiptError(409,'Los consumos de una cuenta requieren envío operativo a cocina.');
   if(sharedOrder.contenido.lines.some(line=>line.composition!=null))throw new ReceiptError(409,'El piloto operativo solo admite la receta original; no se puede registrar una composición personalizada en este flujo.');
   const origins=await rows(`SELECT id FROM ubicaciones_inventario WHERE empresa_id=$1 AND sucursal_id=$2 AND activa AND es_hoja
    AND modalidad_stock IN ('porcionado','mixto') AND tipo<>'transito' AND lower(nombre)='freezer cocina' FOR UPDATE`,scope);

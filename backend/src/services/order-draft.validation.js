@@ -9,6 +9,7 @@ export function validateOrderDraft(body){
  if(body.data===null)return {...command,data:null};
  const d=body.data;
  if(!d||!['local','delivery','pickup'].includes(d.channel)||!Array.isArray(d.lines)||d.lines.length>100||!Array.isArray(d.products)||d.products.length>100||!d.details)fail();
+ if(d.accountId!=null&&(!draftUuid(d.accountId)||d.channel!=='local'))fail();
  const details={};
  const fields={local:{customer:'',people:1,tableId:null,customerNotes:'',instructions:''},delivery:{company:'',driver:'',driverPhone:'',receiver:'',phone:'',city:'',address:'',reference:'',timing:'asap',scheduledAt:'',instructions:''},pickup:{customer:'',phone:'',samePerson:true,collector:'',collectorPhone:'',timing:'asap',scheduledAt:'',instructions:''}};
  for(const [channel,shape] of Object.entries(fields)){
@@ -52,5 +53,5 @@ export function validateOrderDraft(body){
   }
   return {id,composition,productId:text(l.productId,120),quantity:integer(l.quantity,1,99),optionIds:l.optionIds.map(id=>text(id,120)),notes:text(l.notes,200),basePrice:integer(l.basePrice,0,100000000),unitPrice:integer(l.unitPrice,0,100000000)};
  });
- return {...command,data:{channel:d.channel,step:integer(d.step,1,3),details,lines,products}};
+ return {...command,data:{channel:d.channel,step:integer(d.step,1,3),details,lines,products,...(d.accountId?{accountId:d.accountId}:{})}};
 }
