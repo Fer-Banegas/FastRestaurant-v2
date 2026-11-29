@@ -1,17 +1,21 @@
+/* Este archivo reúne el funcionamiento de inventario recepción reporte. */
 import {inventoryMoney} from './inventoryDecimal.js'
 import {escapeHtml,logoSvg} from './inventoryStatusReport.js'
 
+/* Define las opciones de recepción que se usan en esta sección. */
 export const receiptSignatureLabels = {
   entered: 'Firma de quien ingresó inventario',
   validated: 'Firma de quien validó el ingreso'
 }
 
 export const receiptReportTitle='Detalle de recepción'
+/* Define las opciones de recepción, columnas que se usan en esta sección. */
 export const receiptColumns=['#','Producto','Ubicación','Stock anterior','Cantidad','Stock nuevo','Costo unitario','Subtotal','Proveedor','Vencimiento','Observaciones']
 const calendarDate=new Intl.DateTimeFormat('es-HN',{dateStyle:'medium',timeZone:'UTC'})
 const expiryDate=new Intl.DateTimeFormat('es-HN',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'})
 const money=new Intl.NumberFormat('es-HN',{minimumFractionDigits:2,maximumFractionDigits:2})
 const currency=value=>`L ${money.format(value)}`
+/* Prepara los datos de recepción, cantidad que usa esta operación. */
 export function receiptQuantity(value,unit){
  if(value==null)return '—'
  const number=String(value).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')
@@ -24,6 +28,7 @@ function subtotalCents(value){
 
 const storageModes=new Map([['bruto','En bruto'],['porcionado','Porcionado'],['mixto','Mixta']])
 
+/* Prepara los datos de recepción, reporte que usa esta operación. */
 export function receiptReport(detail,branch,formatTime){
  const {receipt,rows}=detail
  const modes=[...new Set(rows.map(row=>storageModes.get(row.modalidad_stock)).filter(Boolean))]
@@ -48,6 +53,7 @@ export function receiptReport(detail,branch,formatTime){
  }
 }
 
+/* Prepara los datos de recepción, impresión que usa esta operación. */
 export function receiptPrintHtml({title,metadata,records,signer,total}){
  const cell=(tag,value)=>`<${tag}>${escapeHtml(value)}</${tag}>`
  const details=metadata.map(([label,value])=>`<div><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</div>`).join('')

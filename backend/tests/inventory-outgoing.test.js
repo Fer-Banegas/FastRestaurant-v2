@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de las salidas de inventario y el registro de sus movimientos. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -24,6 +25,7 @@ async function fixture(fn){const c=await pool.connect();try{
  const input=validateOutgoing({operation:randomUUID(),source,destination,snapshot:catalog.snapshot,reasonCode:'porciones',comments:'Entrega física para preparación manual',confirm:true,rows:[{productId:catalog.lots[0].insumo_id,quantity:'15'}]});
  await fn(c,s,input,catalog);
  }finally{await c.query('rollback');c.release()}}
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('salida real: solo rebaja origen, costo histórico, conciliación e idempotencia',()=>fixture(async(c,s,input,catalog)=>{
  const destinationBefore=(await c.query('select * from existencias where ubicacion_id=$1',[input.destination])).rows;
  const result=await registerOutgoing(s,input,c);assert.equal(result.total,'1500.00');assert.equal(result.rows[0].cantidad,'15.000000');
@@ -60,6 +62,7 @@ test('reserva, costo desconocido y aislamiento del comprobante',()=>fixture(asyn
  const unknown=await outgoingCatalog(s,input.source,c);
  await assert.rejects(registerOutgoing(s,{...input,snapshot:unknown.snapshot},c),e=>e.status===409&&e.message.includes('costo'));
 }));
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('validación exacta y asignación FEFO sin redondear unidades',()=>{
  const product=randomUUID(),lot=(id,available,cost)=>({id,insumo_id:product,disponible:available,costo_unitario:cost,unidad:'LB'});
  assert.deepEqual(allocateOutgoing([{productId:product,quantity:'2.100001'}],[lot('1','2.000000','5'),lot('2','4.000000','7')]).map(r=>r.quantity),['2.000000','0.100001']);
@@ -92,6 +95,7 @@ test('excluye lotes bloqueados y vencidos de la disponibilidad',()=>fixture(asyn
 }));
 
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('historial clasifica salidas, traslados y bajas sin duplicar ni exponer otra sucursal',()=>fixture(async(c,s,input,catalog)=>{
  const {inventoryActivityHistory,inventoryActivityDetail}=await import('../src/repositories/inventory-activity.repository.js');
  const {listInventoryLocations}=await import('../src/repositories/inventory-locations.repository.js');

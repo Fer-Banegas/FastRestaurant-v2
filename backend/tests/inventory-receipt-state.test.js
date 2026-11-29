@@ -1,6 +1,8 @@
+/* Este archivo reúne las pruebas de inventario recepción state. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {receiptProductCompatible,receiptProjection} from '../../frontend/app/utils/inventoryReceiptState.js';
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Recepción filtra modalidad y conservación, incluso sin existencias previas',()=>{
  const product={modalidad_stock:'bruto',tipos_conservacion:['congelado']};
  assert.equal(receiptProductCompatible({modalidad_stock:'bruto',tipo_conservacion:'congelado'},product),true);

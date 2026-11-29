@@ -1,11 +1,14 @@
+/* Este archivo reúne las operaciones sobre los proveedores de inventario. */
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 import {hasSupplyPermission} from './inventory-supply.repository.js';
 const fields=`id,'PRV-'||lpad(numero::text,greatest(6,length(numero::text)),'0') AS code,nombre AS name,identificacion_fiscal AS "taxId",giro AS business,telefono AS phone,correo AS email,contacto AS contact,cargo AS position,direccion AS address,ciudad AS city,departamento AS region,activo AS active,actualizado_en::text AS version`;
+/* Prepara los datos de lista que usa esta operación. */
 export async function listSuppliers(session,connection=pool){
  const {rows}=await connection.query(`SELECT ${fields} FROM proveedores WHERE empresa_id=$1 ORDER BY numero`,[session.empresa_id]);
  return rows;
 }
+/* Guarda los datos que corresponden a proveedor. */
 export async function saveSupplier(session,input,connection){
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'La gestión de proveedores está habilitada únicamente en test.');
  const client=connection??await pool.connect();

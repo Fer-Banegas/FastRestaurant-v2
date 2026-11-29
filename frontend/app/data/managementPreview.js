@@ -1,7 +1,9 @@
 // Ejemplos visuales independientes de PostgreSQL y de la sesión autenticada.
+/* Este archivo reúne el funcionamiento de management vista previa. */
 export const previewStaff=[
  ['Ana Martínez','amartinez','Cajero','La Ceiba','Activo'],['Carlos López','clopez','Gerente','La Ceiba','Activo'],['José Ramírez','jramirez','Cajero','Tela','Activo'],['Sara Mejía','smejia','Mesero','La Ceiba','Activo'],['Luis Fernández','lfernandez','Cocina','La Ceiba','Activo'],['María Torres','mtorres','Mesero','Roatán','Activo'],['Diego Castillo','dcastillo','Cocina','Tela','Inactivo'],['Fernando Banegas','fbanegas','Propietario','Todas','Activo']
 ].map(([name,username,role,branch,status],i)=>({id:i+1,name,username,roles:[role],branches:branch==='Todas'?['La Ceiba','Tela','Roatán']:[branch],status,email:'',phone:''}))
+/* Define las opciones de vista previa que se usan en esta sección. */
 export const previewAccess=['Ver mesas','Registrar pedidos','Cobrar y cerrar cuentas','Aplicar propinas','Solicitar descuentos','Solicitar anulaciones','Aprobar descuentos','Aprobar anulaciones','Ver reportes','Realizar cierre de caja','Gestionar inventario','Configuración del sistema']
 export const previewRoles=['Cajero','Gerente','Mesero','Cocina','Propietario'].map(name=>({name,permissions:[]}))
 export const reportSupplies=[

@@ -1,3 +1,4 @@
+/* Este archivo reúne la preparación, el envío y el seguimiento de trabajos de impresión. */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pool } from '../config/database.js';
@@ -24,6 +25,7 @@ const routeConfigured = (s, target) => configuredAgents().some(agent =>
   agent.company === s.empresa_id && agent.branch === s.sucursal_id && agent.destination === target);
 const scope = s => [s.empresa_id, s.sucursal_id, s.usuario_id];
 
+/* Prepara los datos de impresión que usa esta operación. */
 export function authenticatePrintAgent(header) {
   const match = /^Bearer ([a-f0-9]{64})$/.exec(header ?? '');
   if (!match) return null;
@@ -32,6 +34,7 @@ export function authenticatePrintAgent(header) {
   return agent ? [agent.company, agent.branch, agent.destination] : null;
 }
 
+/* Prepara los datos que corresponden a impresión. */
 export async function buildPrintSnapshot(client, s, draft, result) {
   const { rows: [ identity ] } = await client.query(`
     SELECT e.nombre AS empresa, u.nombre_completo AS mesero, sc.zona_horaria
@@ -55,6 +58,12 @@ export async function buildPrintSnapshot(client, s, draft, result) {
   }
   const channel = draft.channel;
   const data = draft.details[channel];
+  const table = channel === 'local' && data.tableId != null
+    ? (await client.query(`SELECT m.numero_area AS number,a.nombre AS location
+      FROM mesas m JOIN areas_mesas a ON (a.empresa_id,a.sucursal_id,a.id)=(m.empresa_id,m.sucursal_id,m.area_id)
+      WHERE (m.empresa_id,m.sucursal_id,m.numero)=($1,$2,$3)`,
+      [s.empresa_id,s.sucursal_id,String(data.tableId)])).rows[0]
+    : null;
   return {
     ...result,
     business: identity.empresa,
@@ -63,8 +72,9 @@ export async function buildPrintSnapshot(client, s, draft, result) {
     }).format(new Date()),
     attendedBy: identity.mesero,
     channel: { local: 'Comer en restaurante', delivery: 'Entrega a domicilio', pickup: 'Retiro en restaurante' }[channel],
+    ...(table ? { tableNumber: table.number, tableLocation: table.location } : {}),
     destinationLabel: { local: 'Mesa', delivery: 'Entrega', pickup: 'Retiro' }[channel],
-    destination: channel === 'local' ? String(data.tableId ?? 'Por indicar') :
+    destination: channel === 'local' ? (table ? `${table.number} · ${table.location}` : String(data.tableId ?? 'Por indicar')) :
       channel === 'delivery' ? [data.address, data.city].filter(Boolean).join(', ') : 'En restaurante',
     customer: (data.customer || data.receiver || '').trim() || 'Sin nombre de cliente',
     people: channel === 'local' ? data.people : null,
@@ -75,6 +85,7 @@ export async function buildPrintSnapshot(client, s, draft, result) {
   };
 }
 
+/* Prepara los datos de cocina, impresión que usa esta operación. */
 export async function enqueueKitchenPrint(client, s, operation, target, key, order) {
   if (!routeConfigured(s, target)) return false;
   const bytes = Buffer.from(kitchenEscPos(order, target));
@@ -85,6 +96,7 @@ export async function enqueueKitchenPrint(client, s, operation, target, key, ord
   return true;
 }
 
+/* Solicita los datos que corresponden a cocina, impresión. */
 export async function requestKitchenPrint(s, { operation, destination, key } = {}) {
   if (!draftUuid(operation) || !draftUuid(key) || !['kitchen','reception'].includes(destination)) {
     throw new ReceiptError(400, 'Solicitud de impresión inválida.');
@@ -99,10 +111,11 @@ export async function requestKitchenPrint(s, { operation, destination, key } = {
   return { queued: true };
 }
 
-export async function queuePrebill(client,s,id,key,account) {
+/* Pone en cola los datos que corresponden a precuenta. */
+export async function queuePrebill(client,s,id,key,account,{ includeEstimates = false } = {}) {
   if(!routeConfigured(s,'prebill')) throw new ReceiptError(409,'Configura la estación de precuentas antes de imprimir.');
   // Leave ten blank lines before the manual tear guide.
-  const lines=prebillLines(account, {taxExample: Boolean(account.test)});
+  const lines=account.precuenta_caja ?? account.respaldo?.precuenta ?? prebillLines(account, {taxExample: Boolean(account.test), includeEstimates});
   const bytes=Buffer.from(encodeTicketLines(lines, false, 10));
   if(bytes.length>65536)throw new ReceiptError(400,'La precuenta excede el tamaño de impresión admitido.');
   await client.query(`INSERT INTO cola_comandas_lan(empresa_id,sucursal_id,usuario_id,pedido_cuenta_id,operacion,destino,clave,contenido)
@@ -110,6 +123,7 @@ export async function queuePrebill(client,s,id,key,account) {
   [...scope(s),account.test?null:id,account.test?id:null,key,bytes]);
 }
 
+/* Prepara los datos de cocina, impresión que usa esta operación. */
 export async function claimKitchenPrint(agent, db = pool) {
   await db.query(`UPDATE cola_comandas_lan SET estado='incierto',finalizado_en=clock_timestamp()
     WHERE empresa_id=$1 AND sucursal_id=$2 AND destino=$3 AND estado='enviando'
@@ -124,6 +138,7 @@ export async function claimKitchenPrint(agent, db = pool) {
   return job ? { id: job.id, payload: job.contenido.toString('base64') } : null;
 }
 
+/* Completa los datos que corresponden a cocina, impresión. */
 export async function finishKitchenPrint(agent, id, body, db = pool) {
   if (!draftUuid(id) || !['enviado', 'incierto'].includes(body?.status) ||
       (body.status === 'enviado' && (!Number.isInteger(body.spoolJob) || body.spoolJob < 1 || body.spoolJob > 2147483647))) return false;

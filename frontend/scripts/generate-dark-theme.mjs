@@ -1,9 +1,11 @@
 // Genera variantes de las declaraciones de color existentes. Ejecutar al cambiar la paleta.
 // No transforma imágenes, SVG, tamaños ni composición. No requiere dependencias.
+/* Este archivo reúne el funcionamiento de generate dark tema. */
 import {readFileSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 const directory=new URL('../app/assets/css/',import.meta.url)
 const files=['main.css','dashboard.css','order.css','order-flow.css','tables.css','inventory.css','management.css']
+/* Prepara los datos de color que usa esta operación. */
 function color(token,property){
  let hex=token.slice(1);if(hex.length===3||hex.length===4)hex=[...hex].map(c=>c+c).join('')
  const rgb=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)),alpha=hex.length===8?hex.slice(6):''
@@ -22,6 +24,7 @@ function color(token,property){
  }
  return '#'+target.map(c=>c.toString(16).padStart(2,'0')).join('')+alpha
 }
+/* Prepara los datos de valor que usa esta operación. */
 function value(value,property,selector=''){
  const keepControl=/button|icon|\.red\b|\.amber\b|\.green\b|\.blue\b|tag|badge|status|chip|active|selected|count|chart|ranking|bar|brand-mark/i.test(selector)
  const recolor=result=>property.startsWith('background')&&!keepControl?result.replace(/#([\da-f]{6})([\da-f]{2})?/gi,(match,hex,alpha='')=>{
@@ -32,6 +35,7 @@ function value(value,property,selector=''){
  }):result
  return recolorValue(value,property,recolor)
 }
+/* Prepara los datos de valor que usa esta operación. */
 function recolorValue(value,property,recolor){return recolor(value.replace(/#[\da-f]{3,8}\b|\bwhite\b|\bblack\b/gi,t=>color(t.toLowerCase()==='white'?'#ffffff':t.toLowerCase()==='black'?'#000000':t,property)))}
 function convert(css){
  let result='',offset=0

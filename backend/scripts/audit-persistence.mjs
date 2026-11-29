@@ -1,4 +1,5 @@
 // Diagnóstico de solo lectura: no exporta credenciales ni datos de acceso.
+/* Este archivo reúne la comprobación de los datos que permanecen guardados en PostgreSQL. */
 import assert from 'node:assert/strict';
 process.loadEnvFile(new URL('../.env',import.meta.url));
 assert.ok(['fastrestaurant_v2_test','fastrestaurant_v2_dev'].includes(process.env.DB_NAME));

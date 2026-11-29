@@ -1,3 +1,4 @@
+/* Este archivo reúne el funcionamiento de use color tema. */
 export function useColorTheme(){
  const theme=useState('color-theme',()=> 'light')
  function apply(value){theme.value=value;document.documentElement.dataset.theme=value;document.documentElement.style.colorScheme=value}

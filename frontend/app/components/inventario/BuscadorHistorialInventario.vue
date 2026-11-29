@@ -1,7 +1,9 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de buscador historial inventario. */
 const model = defineModel({ type: String, required: true })
 </script>
 
+<!-- Esta plantilla muestra el funcionamiento de buscador historial inventario. -->
 <template>
  <label class="inventory-history-search">
   <span class="sr-only">Buscar en todas las columnas del historial</span>

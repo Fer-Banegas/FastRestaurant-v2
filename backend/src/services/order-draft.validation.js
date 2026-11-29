@@ -1,8 +1,12 @@
+/* Este archivo reúne los borradores de pedido, sus reglas y su recuperación. */
 import {ReceiptError} from './inventory-receipt.validation.js';
+/* Prepara los datos de borrador, identificador único que usa esta operación. */
 export const draftUuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const fail=()=>{throw new ReceiptError(400,'Revisa los datos del borrador de pedido.');};
+/* Prepara los datos de texto que usa esta operación. */
 const text=(v,max=3000)=>{if(typeof v!=='string'||v.length>max)fail();return v;};
 const integer=(v,min,max)=>{if(!Number.isSafeInteger(v)||v<min||v>max)fail();return v;};
+/* Valida los datos que corresponden a pedido, borrador. */
 export function validateOrderDraft(body){
  if(!body||!(body.revision===null||draftUuid(body.revision))||body.operation!=null&&!draftUuid(body.operation))fail();
  const command={revision:body.revision,operation:body.operation??null};
@@ -17,7 +21,16 @@ export function validateOrderDraft(body){
   for(const [key,defaultValue] of Object.entries(shape)){
    const value=input[key];
    if(key==='tableId'){if(value!==null)integer(value,1,100000);details[channel][key]=value;}
-   else if(typeof defaultValue==='number')details[channel][key]=integer(value,1,99);
+   else if(key==='people'){
+    if(!Number.isSafeInteger(value)||value<1||value>20)throw new ReceiptError(400,'Indica entre 1 y 20 personas en Datos del pedido.');
+    details[channel][key]=value;
+   }
+   else if(channel==='local'&&key==='customer'){
+    // Una cuenta vinculada conserva el nombre histórico, que se comprueba al enviar.
+    const limit=d.accountId?100:70;
+    if(typeof value!=='string'||value.length>limit)throw new ReceiptError(400,`El nombre del cliente admite hasta ${limit} caracteres.`);
+    details[channel][key]=value;
+   }
    else if(typeof defaultValue==='boolean'){if(typeof value!=='boolean')fail();details[channel][key]=value;}
    else details[channel][key]=text(value);
   }

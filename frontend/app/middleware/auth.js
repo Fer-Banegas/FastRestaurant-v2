@@ -1,3 +1,4 @@
+/* Este archivo reúne el funcionamiento de autenticación. */
 export default defineNuxtRouteMiddleware(async () => {
   if(import.meta.server)return
   const {refresh}=useAuth()

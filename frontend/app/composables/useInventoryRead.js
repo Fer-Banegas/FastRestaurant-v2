@@ -1,4 +1,5 @@
 // Datos privados de lectura, limitados al ciclo de vida de la pantalla y sesión actuales.
+/* Este archivo reúne el funcionamiento de use inventario read. */
 export function useInventoryRead(path){
  const {session}=useAuth()
  const data=ref(null),pending=ref(false),error=ref('')

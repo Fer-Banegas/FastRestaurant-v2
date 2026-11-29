@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de autenticación dashboard. */
 import { test,after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +19,7 @@ after(async()=>{
  for(const cookie of cookies)await fetch(base+'/api/auth/logout',{method:'POST',headers:{...headers,cookie},body:'{}'});
  await new Promise(resolve=>server.close(resolve));await pool.end();
 });
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('API privada rechaza ausencia y falsificación de sesión',async()=>{
  for(const cookie of ['',`fr_session=${'0'.repeat(64)}`]){const r=await fetch(base+'/api/dashboard',{headers:{cookie}});assert.equal(r.status,401);}
 });
@@ -45,6 +47,7 @@ for(const account of [
  const out=await fetch(base+'/api/auth/logout',{method:'POST',headers:{...headers,cookie},body:'{}'});assert.equal(out.status,204);
  assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie}})).status,401);
 });
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Repositorio aísla empresa, sucursal y pedidos propios; búsqueda y paginación',async()=>{
  const client=await pool.connect();
  try{

@@ -1,9 +1,11 @@
+/* Este archivo reúne la recepción de insumos, su validación y la actualización de existencias. */
 import { compatibleConservation, conservationEnforced, conservationError } from '../services/inventory-conservation.js';
 import { nextInventoryFolio } from './inventory-folio.repository.js';
 import { assertAvailableSupplyName } from './inventory-supply-name.repository.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {pool} from '../config/database.js';
 import {ReceiptError,validateReceiptDateWindow,validateReceiptStorageMode} from '../services/inventory-receipt.validation.js';
+/* Guarda la recepción, crea los movimientos de entrada y actualiza existencias antes de confirmar. */
 export async function receiveInventory(session,input,connection){
  if(input.rows.some(row=>row.minimo!==undefined&&row.minimo!==''))throw new ReceiptError(400,'El stock mínimo se administra exclusivamente desde Insumos.');
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El registro de inventario está habilitado únicamente en test.');

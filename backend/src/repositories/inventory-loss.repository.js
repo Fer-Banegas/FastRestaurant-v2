@@ -1,3 +1,4 @@
+/* Este archivo reúne el registro y la consulta de pérdidas de inventario. */
 import {createHash} from 'node:crypto'
 import {pool} from '../config/database.js'
 import {isUuid, outgoingFail as fail, quantityString, quantityUnits} from '../services/inventory-outgoing.validation.js'
@@ -11,6 +12,7 @@ const lotJoins = `JOIN insumos i ON (i.empresa_id,i.id)=(e.empresa_id,e.insumo_i
  JOIN unidades_medida u ON (u.empresa_id,u.id)=(i.empresa_id,i.unidad_base_id)
  JOIN lotes_insumos l ON (l.empresa_id,l.insumo_id,l.id)=(e.empresa_id,e.insumo_id,e.lote_id)`
 
+/* Abre una transacción para agrupar los cambios y revertirlos juntos si falla uno de los pasos. */
 async function transaction(session, write, run, connection) {
  const client = connection ?? await pool.connect()
  const scope = [session.empresa_id, session.sucursal_id]
@@ -52,6 +54,7 @@ export function validateLoss(body) {
  }).sort((a,b)=>a.id.localeCompare(b.id))}
 }
 
+/* Lee los datos que corresponden a ubicación. */
 async function readLocation(client,scope,id,lock=false) {
  if (!isUuid(id)) fail(400,'Selecciona una ubicación válida.')
  const {rows:[location]} = await client.query(`SELECT id,nombre FROM ubicaciones_inventario
@@ -95,6 +98,7 @@ async function lockLots(client,scope,ids) {
  return new Map(rows.map(row=>[row.id,row]))
 }
 
+/* Comprueba los datos que corresponden a lote. */
 function checkLot(lot,row,location) {
  if (!lot || lot.ubicacion_id!==location || lot.version!==row.version || quantityUnits(row.quantity)>quantityUnits(lot.disponible)) {
   fail(409,'Cambió el saldo o la ubicación de un lote. Revisa las existencias antes de continuar.')

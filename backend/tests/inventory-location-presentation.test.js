@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario ubicación presentation. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {inventoryLocationPresentation} from '../../frontend/app/utils/inventoryLocationPresentation.js';

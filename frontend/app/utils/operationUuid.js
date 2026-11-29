@@ -1,5 +1,6 @@
 // Claves de operación UUID v4. getRandomValues funciona también en LAN por HTTP.
 // No usar Math.random: estas claves evitan duplicar una operación al reintentar.
+/* Este archivo reúne el funcionamiento de operation identificador único. */
 export function operationUuid(cryptoApi=globalThis.crypto){
  if(typeof cryptoApi?.randomUUID==='function')return cryptoApi.randomUUID()
  if(typeof cryptoApi?.getRandomValues!=='function')throw new Error('Este navegador no permite generar identificadores seguros. Actualiza el navegador o utiliza HTTPS.')

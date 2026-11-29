@@ -1,8 +1,10 @@
+/* Este archivo reúne las pruebas de inventario borrador sync cliente. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 const source=(await readFile(new URL('../../frontend/app/composables/useReceiptDraftSync.js',import.meta.url),'utf8')).replace('export function','function');
+/* Prepara los datos de cliente que usa esta operación. */
 function client(api,initial=null,onEnded=()=>{}){
  let data=initial;const unmount=[];
  const context=vm.createContext({ref:value=>({value}),computed:fn=>({get value(){return fn()}}),onMounted:()=>{},window:{removeEventListener(){}},document:{removeEventListener(){}},toValue:v=>typeof v==='function'?v():v,onBeforeUnmount:fn=>unmount.push(fn),setTimeout,clearTimeout,$fetch:api,encodeURIComponent});
@@ -17,6 +19,7 @@ function server(){
   return {revision,operation:'operation',draft:data?{data,updatedAt:1,expiresAt:Date.now()+2*60*60*1000}:null};
  }};
 }
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Dos dispositivos recuperan la misma carga y no sobrescriben versiones nuevas',async()=>{
  const service=server(),a=client(service.api),b=client(service.api);
  try{
@@ -46,6 +49,7 @@ test('Una falla de conexión no informa guardado y permite reintentar la misma v
  }finally{a.stop()}
 });
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('La recuperación conserva identificadores y firmas de filas ya preparadas',async()=>{
  const component=await readFile(new URL('../../frontend/app/components/inventario/IngresoInventarioTabla.vue',import.meta.url),'utf8');
  const start=component.indexOf('function applySharedDraft(stored){');
@@ -91,6 +95,7 @@ test('Una carga terminada se detecta antes de revisar y bloquea nuevos guardados
   await assert.rejects(a.sync.flush());assert.equal(service.requests,1);
  }finally{a.stop()}
 });
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('La restauración del proveedor deja habilitada la validación de revisión en tablet',async()=>{
  const component=await readFile(new URL('../../frontend/app/components/inventario/IngresoInventarioTabla.vue',import.meta.url),'utf8');
  const start=component.indexOf('function applySharedDraft(stored){'),end=component.indexOf('\nconst remoteDraft=',start);

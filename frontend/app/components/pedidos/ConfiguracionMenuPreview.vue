@@ -1,15 +1,16 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de configuracion menú vista previa. */
 import { previewCategories, formatPreviewMenuCode, formatPreviewMoney as money } from '~/data/menuPreview'
-import { summarizePreviewRecipe } from '~/data/menuRecipePreview'
+import { calculateRecipeCost, recipeIngredientUnitCost, summarizePreviewRecipe } from '~/data/menuRecipePreview'
 
-const menu = defineModel({ type: Array, required: true })
-const recipePreviewLimit = 4
 defineEmits(['back'])
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const editor = ref(null)
 const heading = ref(null)
 const createButton = ref(null)
-const {data, pending, error, refresh}=useInventoryRead('/api/inventario/insumos/recetas')
+const {data, pending, error}=useInventoryRead('/api/inventario/insumos/recetas')
 const {hasPermission}=usePermissions()
+/* Mantiene al día los datos de error cuando cambia la información de la que dependen. */
 const catalogError=computed(()=>hasPermission('inventario.ver')?error.value:'Tu cuenta requiere permiso de lectura de inventario para consultar insumos.')
 const supplies=computed(()=>(data.value?.supplies??[]).map(supply=>({
   ...supply,
@@ -20,27 +21,36 @@ const suppliesById=computed(()=>new Map(supplies.value.map(supply=>[supply.id,su
 const columns = [
   { key: 'number', label: '#' },
   { key: 'code', label: 'Código', value: row => row.code },
-  { key: 'name', label: 'Nombre', value: row => row.item.name },
-  { key: 'recipe', label: 'Receta por unidad', value: row => row.item.ingredients?.length ?? 0 },
-  { key: 'cost', label: 'Costo operativo', value: row => row.cost },
-  { key: 'price', label: 'Precio de venta', value: row => row.item.price },
+  { key: 'name', label: 'Nombre del platillo', value: row => row.item.name },
+  { key: 'cost', label: 'Costo operativo', lines: ['Costo', 'operativo'], value: row => row.cost },
+  { key: 'price', label: 'Precio de venta', lines: ['Precio de', 'venta'], value: row => row.item.price },
+  { key: 'margin', label: 'Margen bruto', value: row => row.margin },
   { key: 'capacity', label: 'Unidades preparables', value: row => row.capacity },
   { key: 'status', label: 'Estado', value: row => row.item.active === false ? 'Inactivo' : 'Activo' },
   { key: 'actions', label: 'Acciones' },
 ]
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const sortBySection = reactive({})
 const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' })
-const rows = computed(() => menu.value.map((item, index) => ({
-  item,
-  code: item.code ?? formatPreviewMenuCode(index),
-  ...summarizePreviewRecipe(item.ingredients, suppliesById.value),
-})))
+const marginFormat = new Intl.NumberFormat('es-HN', { style: 'percent', maximumFractionDigits: 2 })
+/* El margen bruto mide la parte del precio que queda después del costo de la receta. */
+const rows = computed(() => menu.value.map((item, index) => {
+  const { cost, capacity } = summarizePreviewRecipe(item.ingredients, suppliesById.value)
+  return {
+    item,
+    code: item.code ?? formatPreviewMenuCode(index),
+    cost,
+    capacity,
+    margin: Number.isFinite(cost) && item.price > 0 ? (item.price - cost) / item.price : null,
+  }
+}))
 
 function toggleSort(section, key) {
   const sort = sortBySection[section]
   sortBySection[section] = { key, direction: sort?.key === key && sort.direction === 1 ? -1 : 1 }
 }
 
+/* Compara los datos que corresponden a filas. */
 function compareRows(a, b, sort) {
   const statusOrder = Number(a.item.active === false) - Number(b.item.active === false)
   if (statusOrder || !sort) return statusOrder
@@ -52,10 +62,12 @@ function compareRows(a, b, sort) {
 }
 
 const sections = previewCategories
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const selectedIndex = ref(0)
 const panel = ref(null)
 const feedback = ref('')
-const {persistProduct,loadMenu,catalogError:menuError}=useMenuCatalog()
+const {menu,persistProduct,loadMenu,catalogError:menuError}=useMenuCatalog()
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(loadMenu)
 const section = computed(() => {
   const category = sections[selectedIndex.value]
@@ -71,42 +83,44 @@ const section = computed(() => {
 
 useTabPanelMotion(selectedIndex, panel)
 
-function positionRecipe(event) {
-  const button = event.currentTarget
-  const popover = button.nextElementSibling
-  const { left, top, width } = button.getBoundingClientRect()
-  const viewportWidth = document.documentElement.clientWidth
-  const summary = button.closest('.recipe-summary').querySelector('.recipe-inline')
-  const inline = getComputedStyle(summary).display !== 'none'
-  popover.classList.toggle('covers-recipe-summary', inline)
-  if (inline) {
-    const bounds = summary.getBoundingClientRect()
-    const panelTop = Math.max(8, Math.min(bounds.top, window.innerHeight - 120))
-    const availableWidth = Math.max(0, left - 12)
-    popover.style.width = 'max-content'
-    popover.style.maxWidth = `${availableWidth}px`
-    popover.style.minWidth = `${Math.min(Math.max(252, bounds.width), availableWidth)}px`
-    popover.style.left = 'auto'
-    popover.style.right = `${window.innerWidth - left + 4}px`
-    popover.style.top = `${panelTop}px`
-    popover.style.bottom = 'auto'
-    popover.style.setProperty('--recipe-max-height', `${window.innerHeight - panelTop - 10}px`)
-    return
+/* Abre la receta completa y reutiliza el editor al solicitar cambios. */
+const recipeDialog = ref(null)
+const recipeId = ref('')
+const selectedRecipe = computed(() => rows.value.find(row => row.item.id === recipeId.value))
+const recipeIngredients = computed(() => (selectedRecipe.value?.item.ingredients ?? []).map(ingredient => {
+  const supply = suppliesById.value.get(ingredient.supplyId)
+  return {
+    ...ingredient,
+    name: supply?.nombre ?? ingredient.name ?? 'Insumo',
+    unitCost: recipeIngredientUnitCost(supply),
+    subtotal: calculateRecipeCost([ingredient], suppliesById.value).cost,
   }
-  const anchor = left + width / 2
-  const panelLeft = Math.max(8, anchor - 14)
-  const popoverWidth = Math.min(252, viewportWidth - panelLeft - 8)
-  popover.style.width = `${popoverWidth}px`
-  popover.style.minWidth = ''
-  popover.style.maxWidth = ''
-  popover.style.left = `${panelLeft}px`
-  popover.style.right = 'auto'
-  popover.style.top = 'auto'
-  popover.style.bottom = `${window.innerHeight - top + 8}px`
-  popover.style.setProperty('--recipe-arrow-left', `${anchor - panelLeft}px`)
-  popover.style.setProperty('--recipe-max-height', `${Math.max(0, top - 18)}px`)
+}))
+const recipeDetailCost = computed(() => calculateRecipeCost(selectedRecipe.value?.item.ingredients, suppliesById.value).cost)
+const formatCost = cost => cost === null ? '—' : money(cost)
+
+async function showRecipe(event, id) {
+  const trigger = event.currentTarget
+  if (trigger instanceof HTMLButtonElement) trigger.focus({ preventScroll: true })
+  else trigger.querySelector('.recipe-name')?.focus({ preventScroll: true })
+  await openRecipeDetail(id)
 }
 
+/* Al guardar, el catálogo ya contiene la versión confirmada por el servidor. */
+async function openRecipeDetail(id) {
+  recipeId.value = id
+  await nextTick()
+  if (selectedRecipe.value && recipeDialog.value && !recipeDialog.value.open) recipeDialog.value.showModal()
+}
+
+function editSelectedRecipe() {
+  const item = selectedRecipe.value?.item
+  if (!item) return
+  recipeDialog.value.close()
+  editor.value.open(item.id, item.category)
+}
+
+/* Prepara los datos de pestañas que usa esta operación. */
 function navigateTabs(event) {
   const last = sections.length - 1
   const nextIndex = {
@@ -144,6 +158,7 @@ async function toggleAvailability(event, item) {
   }
 }
 
+/* Abre los datos que corresponden a producto. */
 async function openNewProduct(category) {
   const index = sections.findIndex(section => section.id === category)
   if (index === -1) return
@@ -159,9 +174,10 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
 <template>
   <main class="new-order-main menu-configuration">
     <p v-if="menuError" role="alert">{{ menuError }} <button type="button" @click="loadMenu">Reintentar</button></p>
+    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
     <header class="configuration-heading">
       <div>
-        <h1 ref="heading" tabindex="-1">Configuración del menú</h1>
+        <h1 ref="heading" tabindex="-1">Ver / Editar recetas</h1>
         <p>Las recetas consultan el inventario de la sucursal. El menú y sus recetas se guardan en la base de datos.</p>
       </div>
       <button type="button" class="secondary-button configuration-back" @click="$emit('back')">
@@ -173,6 +189,7 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
       <div class="configuration-tabs-scroll">
         <div class="configuration-tabs" role="tablist" aria-label="Categorías del menú"
           :style="{ '--selected-tab': selectedIndex }" @keydown="navigateTabs">
+          <!-- Botón de esta sección. Prepara los datos de selección que usa esta operación. -->
           <button v-for="(category, index) in sections" :id="'menu-tab-' + category.id" :key="category.id"
             type="button" role="tab" aria-controls="menu-category-panel" :aria-selected="selectedIndex === index"
             :tabindex="selectedIndex === index ? 0 : -1" @click="selectedIndex = index">
@@ -184,17 +201,18 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
     </div>
     <p class="sr-only" role="status">{{ feedback }}</p>
     <p v-if="pending && !data" role="status">Consultando insumos porcionados…</p>
-    <p v-else-if="catalogError" role="alert">{{ catalogError }} <button v-if="error" type="button" class="secondary-button" @click="refresh()">Reintentar</button></p>
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section id="menu-category-panel" ref="panel" role="tabpanel" tabindex="0"
       class="inventory-list-panel inventory-detail-list" :aria-labelledby="'menu-tab-' + section.id">
       <h2 :id="'menu-config-' + section.id" class="inventory-list-title">{{ section.name }}</h2>
       <div v-if="section.rows.length" :key="section.id" class="configuration-table" tabindex="0" role="region" :aria-label="section.name">
+        <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
         <table class="inventory-list-table inventory-list-red-header" role="table">
           <colgroup>
             <col class="row-number">
             <col class="menu-code">
             <col>
-            <col class="recipe-column">
+            <col class="menu-amount">
             <col class="menu-amount">
             <col class="menu-amount">
             <col class="menu-capacity">
@@ -204,11 +222,14 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
           <thead role="rowgroup">
             <tr role="row">
               <th v-for="column in columns" :key="column.key" scope="col"
-                :class="['column-' + column.key, { 'menu-centered': ['price', 'capacity', 'status', 'actions'].includes(column.key) }]"
+                :class="['column-' + column.key, { 'menu-centered': ['price', 'margin', 'capacity', 'status', 'actions'].includes(column.key) }]"
                 :aria-sort="section.sort?.key === column.key ? (section.sort.direction === 1 ? 'ascending' : 'descending') : undefined">
                 <button v-if="column.value" type="button" class="inventory-sort-button"
                   :aria-label="`Ordenar por ${column.label}`" @click="toggleSort(section.id, column.key)">
-                  <span class="full-column-label">{{ column.label }}</span><span v-if="column.key === 'recipe' || column.key === 'price'" class="compact-column-label">{{ column.key === 'recipe' ? 'Receta' : 'Precio' }}</span>
+                  <span class="full-column-label">
+                    <template v-if="column.lines">{{ column.lines[0] }}<br>{{ column.lines[1] }}</template>
+                    <template v-else>{{ column.label }}</template>
+                  </span>
                   <span aria-hidden="true">{{ section.sort?.key === column.key ? (section.sort.direction === 1 ? '↑' : '↓') : '↕' }}</span>
                 </button>
                 <span v-else>{{ column.label }}</span>
@@ -216,54 +237,29 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
             </tr>
           </thead>
           <tbody role="rowgroup">
-            <tr role="row" v-for="({ item, code, cost, capacity }, index) in section.rows" :key="item.id">
+            <!-- Repite esta fila una vez por cada registro disponible. -->
+            <tr role="row" v-for="({ item, code, cost, margin, capacity }, index) in section.rows" :key="item.id" class="recipe-row" @click="showRecipe($event, item.id)">
               <td class="column-number">{{ index + 1 }}</td>
               <td class="column-code">{{ code }}</td>
-              <th scope="row">{{ item.name }}</th>
-              <td class="recipe-cell">
-                <div class="recipe-summary" :class="{ 'has-recipe-details': item.ingredients?.length > recipePreviewLimit || item.recipe }">
-                  <div class="recipe-inline">
-                    <ul v-if="item.ingredients?.length" class="recipe-list" :class="{ 'recipe-list-dense': item.ingredients.length === recipePreviewLimit }">
-                      <li v-for="ingredient in item.ingredients.slice(0, item.ingredients.length > recipePreviewLimit ? recipePreviewLimit - 1 : recipePreviewLimit)"
-                        :key="ingredient.supplyId" :title="suppliesById.get(ingredient.supplyId)?.nombre ?? ingredient.name ?? 'Insumo'">
-                        {{ ingredient.portions }} × {{ suppliesById.get(ingredient.supplyId)?.nombre ?? ingredient.name ?? 'Insumo' }}
-                      </li>
-                    </ul>
-                    <span v-else>Sin receta</span>
-                  </div>
-                  <div class="recipe-preview">
-                    <button type="button" class="icon-button" :aria-label="'Ver receta de ' + item.name"
-                      :popovertarget="'recipe-preview-' + item.id" @click="positionRecipe">
-                      <IconoAplicacion name="eye" />
-                    </button>
-                    <div :id="'recipe-preview-' + item.id" class="recipe-popover" popover role="region" :aria-label="'Receta de ' + item.name">
-                      <div class="recipe-popover-content">
-                        <strong class="recipe-popover-title">Receta</strong>
-                        <ul v-if="item.ingredients?.length" class="recipe-list">
-                          <li v-for="ingredient in item.ingredients" :key="ingredient.supplyId">
-                            {{ ingredient.portions }} × {{ suppliesById.get(ingredient.supplyId)?.nombre ?? ingredient.name ?? 'Insumo' }}
-                          </li>
-                        </ul>
-                        <span v-else>Sin insumos en la receta</span>
-                        <small v-if="item.recipe" class="recipe-note">{{ item.recipe }}</small>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </td>
+              <th scope="row"><button type="button" class="recipe-name" @click.stop="showRecipe($event, item.id)">{{ item.name }}</button></th>
               <td class="column-cost">{{ cost === null ? '—' : money(cost) }}</td>
               <td class="menu-centered"><strong>{{ money(item.price) }}</strong></td>
+              <td class="menu-centered">{{ margin === null ? '—' : marginFormat.format(margin) }}</td>
               <td class="menu-centered column-capacity"><strong>{{ capacity ?? '—' }}</strong></td>
               <td class="menu-centered">{{ item.active === false ? 'Inactivo' : 'Activo' }}</td>
               <td>
                 <div class="menu-row-actions">
+                  <button type="button" class="icon-button" :aria-label="'Ver receta de ' + item.name" title="Ver receta" @click.stop="showRecipe($event, item.id)">
+                    <IconoAplicacion name="eye" />
+                  </button>
+                  <!-- Botón «Editar». Permite usar esta acción con el ratón o el teclado. -->
                   <button type="button" class="icon-button" :aria-label="'Editar ' + item.name" title="Editar"
-                    @click="openEditor($event, item.id)">
+                    @click.stop="openEditor($event, item.id)">
                     <IconoAplicacion name="edit" />
                   </button>
                   <button type="button" class="icon-button menu-power" :class="{ 'is-active': item.active !== false }"
                     :aria-label="(item.active === false ? 'Activar ' : 'Inactivar ') + item.name"
-                    :title="item.active === false ? 'Activar' : 'Inactivar'" @click="toggleAvailability($event, item)">
+                    :title="item.active === false ? 'Activar' : 'Inactivar'" @click.stop="toggleAvailability($event, item)">
                     <IconoAplicacion name="power" />
                   </button>
                 </div>
@@ -274,14 +270,45 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
       </div>
       <p v-else>Esta sección aún no tiene productos.</p>
     </section>
-    <GestionMenuPreview ref="editor" v-model="menu" :supplies="supplies" :pending="pending" :catalog-error="catalogError" />
+    <dialog ref="recipeDialog" class="cart-confirm-dialog recipe-detail" aria-labelledby="recipe-detail-title">
+      <template v-if="selectedRecipe">
+        <header>
+          <h2 id="recipe-detail-title">{{ selectedRecipe.item.name }}</h2>
+          <button type="button" class="icon-button" aria-label="Cerrar receta" autofocus @click="recipeDialog.close()"><IconoAplicacion name="close" /></button>
+        </header>
+        <div v-if="recipeIngredients.length" class="recipe-detail-table" role="region" aria-label="Costos por ingrediente" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Ingrediente</th><th scope="col">Cantidad por porción</th><th scope="col">Costo unitario</th><th scope="col">Subtotal</th></tr></thead>
+          <tbody>
+            <tr v-for="ingredient in recipeIngredients" :key="ingredient.supplyId">
+              <th scope="row">{{ ingredient.name }}</th>
+              <td>{{ ingredient.portions }}</td>
+              <td>{{ formatCost(ingredient.unitCost) }}</td>
+              <td>{{ formatCost(ingredient.subtotal) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p v-else>Este platillo aún no tiene ingredientes registrados.</p>
+        <p v-if="selectedRecipe.item.recipe" class="recipe-detail-note">{{ selectedRecipe.item.recipe }}</p>
+        <div class="recipe-detail-total">
+          <strong>Costo total por porción</strong>
+          <strong>{{ recipeDetailCost === null ? 'Sin costo calculado' : money(recipeDetailCost) }}</strong>
+        </div>
+        <footer><button type="button" class="primary-button" @click="editSelectedRecipe">Editar receta</button></footer>
+      </template>
+    </dialog>
+    <!-- Usa el componente GestionMenuPreview para el funcionamiento de configuracion menú vista previa. -->
+    <GestionMenuPreview ref="editor" v-model="menu" :supplies="supplies" :pending="pending" :catalog-error="catalogError" @saved="openRecipeDetail" />
   </main>
 </template>
 
 <style scoped>
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «menú». */
 .menu-configuration { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; container-type: inline-size; }
 .configuration-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .configuration-heading { justify-content: space-between; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con configuration-navigation. */
 .configuration-navigation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .menu-configuration :is(.configuration-create, .configuration-back) {
   display: inline-flex;
@@ -301,17 +328,22 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
   color: #fff;
 }
 .configuration-heading .configuration-back:hover { background: #21549d; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con configuration-back-icon. */
 .configuration-back-icon { width: 18px; height: 18px; flex: none; transform: scaleX(-1); }
 .configuration-heading h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); }
 .configuration-heading p { margin: 8px 0 0; line-height: 1.5; }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · lista · panel». */
 .inventory-list-panel { min-width: 0; background: var(--inventory-detail-surface, #fff); border-color: var(--inventory-detail-outline, #d9e3f1); color: var(--text-primary, inherit); }
 .menu-configuration .inventory-list-title { margin: 0 0 2px; font-size: clamp(22px, 4.8cqi, 28px); line-height: 1.2; }
 .configuration-table { overflow-x: auto; }
 .configuration-table:focus-visible { outline: 1px dashed currentColor; outline-offset: 2px; }
-.inventory-list-table { min-width: 810px; }
+/* Ajusta el tamaño y el espacio de «inventario · lista · mesa». */
+.inventory-list-table { min-width: 870px; }
 .inventory-list-table :is(th, td) { padding: 9px clamp(6px, .7cqi, 12px); }
+.configuration-table .inventory-list-table thead th { font-size: clamp(12.65px, 1.265cqi, 16.1px); }
 .inventory-list-table tbody :is(th, td) { font-size: clamp(12px, 1.2cqi, 16px); }
 .inventory-list-table .menu-centered { text-align: center; }
+/* Ajusta el tamaño y el espacio de «mesa». */
 .configuration-table .inventory-sort-button { min-width: 0; white-space: normal; }
 .configuration-table .inventory-sort-button .full-column-label {
   min-width: 0;
@@ -330,27 +362,49 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
   position: absolute;
   inset-inline-end: 0;
 }
-.inventory-list-table td.column-cost { font-size: clamp(11px, .95cqi, 14px); }
+/* Ajusta el tamaño y el espacio de «inventario · lista · mesa». */
 .inventory-list-table td.column-code { white-space: nowrap; }
 .row-number { width: 4%; }
+/* Ajusta el tamaño y el espacio de «menú · código». */
 .menu-code { width: 10%; }
-.recipe-column { width: 19%; }
 .menu-amount { width: 10%; }
+/* Ajusta el tamaño y el espacio de «menú». */
 .menu-capacity { width: max(116px, 12%); }
 .menu-status { width: 8%; }
-.menu-actions { width: 106px; }
-.recipe-list { display: grid; gap: 3px; padding: 0; margin: 0; list-style: none; }
-.recipe-summary { display: flex; align-items: center; gap: 4px; }
-.recipe-inline { display: grid; align-content: center; flex: 1; min-width: 0; height: 64px; }
-.recipe-inline .recipe-list { line-height: 18px; }
-.recipe-inline .recipe-list-dense { font-size: 12px; line-height: 14px; gap: 2px; }
-.recipe-inline li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.has-recipe-details .recipe-preview { display: block; }
-.recipe-preview .icon-button { display: grid; place-items: center; }
-.recipe-note { display: block; margin-top: 4px; white-space: pre-wrap; }
+.menu-actions { width: 160px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «receta · lista». */
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «menú · fila». */
 .menu-row-actions { display: flex; align-items: center; justify-content: center; gap: 4px; }
-.menu-row-actions .icon-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
-:is(.recipe-preview, .menu-row-actions) .icon-button svg { width: 18px; height: 18px; }
+/* Reduce el fondo visible del botón un 20 % y conserva el área táctil. */
+.menu-configuration .menu-row-actions .icon-button {
+  position: relative;
+  isolation: isolate;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.menu-row-actions .icon-button::before {
+  content: '';
+  position: absolute;
+  inset: 4.4px;
+  z-index: -1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--menu-action-surface, #fff);
+}
+:global(html[data-theme="dark"] .menu-configuration) { --menu-action-surface: #192333; }
+.menu-configuration .menu-row-actions .icon-button:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.menu-row-actions .icon-button:focus-visible::before {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.menu-row-actions .icon-button svg { width: 14.4px; height: 14.4px; }
+/* Ajusta el aspecto de «menú · fila». */
 .menu-row-actions .menu-power {
   --power-icon: #65728a;
   --power-active: #08734d;
@@ -368,14 +422,18 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
   color: var(--power-active);
   filter: drop-shadow(0 0 4px var(--power-glow));
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (prefers-reduced-motion: reduce) {
+  /* Ajusta el aspecto de «menú · fila». */
   .menu-row-actions .menu-power svg { transition: none; }
 }
 </style>
 
 <style scoped>
 
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:780px),(pointer:coarse){
+ /* Ajusta la posición y la distribución, el tamaño y el espacio de «menú». */
  .menu-configuration .configuration-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
  .configuration-heading>div:first-child{display:contents}
  .configuration-heading h1{grid-area:1/1;font-size:clamp(22px,4vw,30px);line-height:1.2;min-width:0}
@@ -384,7 +442,9 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
 
 
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(min-width:600px) and (min-height:500px) and (pointer:coarse){
+ /* Ajusta el tamaño y el espacio de «menú». */
  .menu-configuration{gap:14px;align-content:start;min-width:0;min-height:0}
  .menu-configuration .configuration-heading h1{font-size:30px}
  .menu-configuration .configuration-heading p{font-size:16px}
@@ -393,6 +453,7 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
  .menu-configuration .configuration-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;min-width:0}
  .menu-configuration .configuration-tabs button{min-width:0;width:100%;padding:10px 6px;font-size:16px;line-height:1.3;white-space:normal;min-height:44px}
  .menu-configuration .configuration-tabs::after{width:20%}
+ /* Ajusta el tamaño y el espacio de «menú». */
  .menu-configuration .inventory-list-panel{padding:14px;min-width:0}
  .menu-configuration .inventory-list-panel>p{font-size:16px;margin:8px 0;line-height:1.4}
 }
@@ -400,89 +461,38 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
 
 
 <style scoped>
-.recipe-preview, .compact-column-label { display: none; }
-.recipe-popover {
-  --recipe-popover-surface: #fff;
-  --recipe-popover-border: #cbd5e1;
-  position: fixed;
-  inset: auto;
-  margin: 0;
+/* Ajusta la posición y la distribución de «receta · vista previa». */
+.recipe-row { cursor: pointer; }
+.recipe-name {
   padding: 0;
-  overflow: visible;
-  border: 1px solid var(--recipe-popover-border);
-  border-radius: 10px;
-  background: var(--recipe-popover-surface);
-  color: var(--recipe-popover-text, #172238);
-  box-shadow: 0 6px 18px #0004;
-  font-size: 14px;
-  line-height: 1.4;
-  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   overflow-wrap: anywhere;
 }
-:global(html[data-theme="dark"] .menu-configuration .recipe-popover) {
-  --recipe-popover-surface: #22222d;
-  --recipe-popover-border: #56637a;
-  --recipe-popover-text: #e7edf8;
+.recipe-name:hover { text-decoration: underline; }
+.recipe-detail { box-sizing: border-box; width: min(42rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); }
+.recipe-detail header, .recipe-detail-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
 }
-.recipe-popover::after {
-  content: '';
-  position: absolute;
-  left: var(--recipe-arrow-left);
-  bottom: -1px;
-  width: 10px;
-  height: 10px;
-  transform: translate(-50%, 50%) rotate(45deg);
-  background: var(--recipe-popover-surface);
-  border-right: 1px solid var(--recipe-popover-border);
-  border-bottom: 1px solid var(--recipe-popover-border);
-}
-.recipe-popover.covers-recipe-summary::after { display: none; }
-.covers-recipe-summary .recipe-note { max-inline-size: 36ch; }
-.recipe-summary:has(.covers-recipe-summary:popover-open) .recipe-inline { visibility: hidden; }
-.recipe-popover-content { max-height: var(--recipe-max-height); overflow: auto; padding: 10px 12px; }
-.recipe-popover-title { display: block; margin-bottom: 6px; }
+.recipe-detail header h2 { margin: 0; overflow-wrap: anywhere; }
+.recipe-detail .icon-button { width: 44px; height: 44px; flex-shrink: 0; }
+.recipe-detail-table { overflow-x: auto; margin-block: .75rem; }
+.recipe-detail table { width: 100%; min-width: 23rem; border-collapse: collapse; }
+.recipe-detail :is(th, td) { padding: .6rem .25rem; border-bottom: 1px solid var(--border); text-align: start; overflow-wrap: anywhere; }
+.recipe-detail :is(th, td):not(:first-child) { text-align: end; }
+.recipe-detail td { white-space: nowrap; }
+.recipe-detail-note { white-space: pre-wrap; }
+.recipe-detail-total { flex-wrap: wrap; margin-block: 1rem; }
+.recipe-detail footer button { min-height: 44px; }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 900px), (pointer: coarse) {
+  /* Ajusta el tamaño y el espacio de «menú». */
   .menu-configuration .inventory-list-panel { padding-inline: clamp(4px, 1.5vw, 14px); }
-  .configuration-table { overflow: visible; }
-  .configuration-table .inventory-list-table { width: 100%; min-width: 0; table-layout: fixed; }
-  .inventory-list-table :is(colgroup, .column-number, .column-code, .column-cost, .column-capacity) { display: none; }
-  .configuration-table .inventory-list-table,
-  .configuration-table .inventory-list-table :is(thead, tbody) { display: block; }
-  .configuration-table .inventory-list-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(48px, 13%, 115px) clamp(52px, 19%, 170px) clamp(45px, 15%, 125px) clamp(92px, 23%, 108px);
-    align-items: stretch;
-  }
-  .configuration-table .inventory-list-table :is(th, td) {
-    padding: 6px 2px;
-    font-size: clamp(12px, 1.7vw, 16px);
-    overflow-wrap: anywhere;
-    min-width: 0;
-    align-content: center;
-  }
-  .inventory-list-table .inventory-sort-button { gap: 2px; font-size: inherit; }
-  .configuration-table .inventory-list-table thead th { padding-block-start: 2px; }
-  .configuration-table .column-recipe .inventory-sort-button { justify-content: center; text-align: center; }
-  .configuration-table .menu-centered .inventory-sort-button { padding-inline: 0; }
-  .inventory-sort-button > span[aria-hidden] { display: none; }
-  .column-recipe .full-column-label, .column-price .full-column-label, .recipe-inline { display: none; }
-  .compact-column-label, .recipe-preview { display: block; }
-  .recipe-summary { justify-content: center; }
-  .recipe-preview .icon-button { width: 44px; height: 44px; margin-inline: auto; padding: 0; }
-  .menu-row-actions { gap: 0; }
-  .menu-row-actions .icon-button { flex: 0 0 44px; }
-}
-@media (max-width: 600px) {
-  :is(.recipe-preview, .menu-row-actions) .icon-button { position: relative; isolation: isolate; border: 0; background: transparent; }
-  :is(.recipe-preview, .menu-row-actions) .icon-button::before {
-    content: '';
-    position: absolute;
-    inset: 4px;
-    z-index: -1;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--menu-action-surface, #fff);
-  }
-  :global(html[data-theme="dark"] .menu-configuration) { --menu-action-surface: #192333; }
 }
 </style>

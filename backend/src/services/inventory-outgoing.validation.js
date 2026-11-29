@@ -1,10 +1,15 @@
+/* Este archivo reúne las salidas de inventario y el registro de sus movimientos. */
 export class OutgoingError extends Error {constructor(status,message){super(message);this.status=status}}
+/* Prepara los datos de salida que usa esta operación. */
 export const outgoingFail=(status,message)=>{throw new OutgoingError(status,message)};
+/* Comprueba los datos que corresponden a identificador único. */
 export const isUuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+/* Prepara los datos de cantidad, unidades que usa esta operación. */
 export function quantityUnits(value){
  if(typeof value!=='string'||!/^\d{1,9}(?:\.\d{1,6})?$/.test(value))outgoingFail(400,'Usa cantidades positivas con hasta seis decimales.');
  const [whole,fraction='']=value.split('.');return BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,'0'));
 }
+/* Prepara los datos de cantidad que usa esta operación. */
 export function quantityString(value){return `${value/1000000n}.${String(value%1000000n).padStart(6,'0')}`}
 export const outgoingReasons = Object.freeze([
  { code: 'porciones', label: 'Para conversión a porciones' },
@@ -13,6 +18,7 @@ export const outgoingReasons = Object.freeze([
  { code: 'otros', label: 'Otros (especifique)', requiresComments: true },
 ].map(reason => Object.freeze({ ...reason, maxComments: 500 - reason.label.length - ' · '.length })));
 
+/* Valida los datos que corresponden a salida. */
 export function validateOutgoing(body){
  if(!body||!isUuid(body.operation)||!isUuid(body.source)||!isUuid(body.destination)||body.source===body.destination||typeof body.snapshot!=='string'||!/^[0-9a-f]{64}$/.test(body.snapshot))outgoingFail(400,'Selecciona origen, destino y actualiza el inventario.');
  const option = outgoingReasons.find(reason => reason.code === body.reasonCode);
@@ -31,6 +37,7 @@ export function validateOutgoing(body){
  return {operation:body.operation,source:body.source,destination:body.destination,snapshot:body.snapshot,reason,confirm:true,rows};
 }
 // Lots arrive in FEFO order. Never convert units, spend reservations or assume an unknown cost.
+/* Prepara los datos de salida que usa esta operación. */
 export function allocateOutgoing(rows,lots){
  const allocations=[];
  for(const row of rows){let remaining=quantityUnits(row.quantity);

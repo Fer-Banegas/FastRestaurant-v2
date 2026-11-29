@@ -1,3 +1,4 @@
+# Este archivo reúne el funcionamiento de imprimir cocina wispos.
 param(
     [Parameter(Mandatory = $true)][uri]$Origen,
     [string]$ConfiguracionLan,

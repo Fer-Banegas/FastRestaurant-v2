@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de catalog persistence. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -8,6 +9,7 @@ const {saveCategory,importCatalogRows}=await import('../src/repositories/invento
 const {createSupply,editSupply}=await import('../src/repositories/inventory-supply.repository.js');
 const {inventorySupplyCatalog,inventoryLocation,inventorySummary}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Catálogo persiste por modalidad sin ubicaciones y no registra existencias',async()=>{
  const c=await pool.connect();
  try{

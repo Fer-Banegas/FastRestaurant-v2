@@ -1,6 +1,9 @@
 <script setup>
+/* Este archivo reúne el punto de entrada de Nuxt y la pantalla correspondiente a cada ruta. */
 const {apply}=useColorTheme()
+/* Define el título que muestra el navegador. */
 useHead({script:[{key:'initial-color-theme',innerHTML:"try{var t=localStorage.getItem('fastrestaurant.theme');document.documentElement.dataset.theme=(t==='dark'||t==='light')?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.style.colorScheme=document.documentElement.dataset.theme}catch(e){document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}"}]})
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{
  const media=matchMedia('(prefers-color-scheme: dark)')
  const sync=()=>{let saved;try{saved=localStorage.getItem('fastrestaurant.theme')}catch{}apply(saved==='light'||saved==='dark'?saved:media.matches?'dark':'light')}
@@ -10,6 +13,8 @@ onMounted(()=>{
 })
 </script>
 <template>
+  <!-- Usa el componente NuxtRouteAnnouncer para el punto de entrada de Nuxt y la pantalla correspondiente a cada ruta. -->
   <NuxtRouteAnnouncer />
+  <!-- Usa el componente NuxtPage para el punto de entrada de Nuxt y la pantalla correspondiente a cada ruta. -->
   <NuxtPage />
 </template>

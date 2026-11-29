@@ -1,3 +1,4 @@
+/* Este archivo reúne el funcionamiento de inventario conservation. */
 export const conservationOptions = [
   ['ambiente', 'Temperatura ambiente'],
   ['refrigerado', 'Refrigerado'],

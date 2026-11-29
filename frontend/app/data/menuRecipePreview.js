@@ -1,4 +1,5 @@
 // Porciones, costos en centavos y saldos ficticios para la configuración local.
+/* Este archivo reúne el funcionamiento de menú receta vista previa. */
 export const previewSupplies = [
   { id: 'res', nombre: 'Carne de res', codigo: 'DEMO-01', cost: 4200, stock: 38 },
   { id: 'pan', nombre: 'Pan de hamburguesa', codigo: 'DEMO-02', cost: 800, stock: 30 },
@@ -14,6 +15,7 @@ export const previewSupplies = [
 
 export const previewSuppliesById = new Map(previewSupplies.map(item => [item.id, item]))
 
+/* Define las opciones de vista previa que se usan en esta sección. */
 export const previewRecipes = {
   hamburguesa: ['res', 'pan', 'vegetales', 'cheddar'],
   jugo: ['naranja'],
@@ -21,6 +23,7 @@ export const previewRecipes = {
   'extra-papas-fritas': ['papas'],
 }
 
+/* Prepara los datos de vista previa, receta que usa esta operación. */
 export function summarizePreviewRecipe(ingredients, suppliesById = previewSuppliesById) {
   if (!ingredients?.length) return { cost: null, capacity: null }
   let cost = 0
@@ -36,15 +39,22 @@ export function summarizePreviewRecipe(ingredients, suppliesById = previewSuppli
   return { cost, capacity }
 }
 
+/* Lee el costo de una porción del insumo, en centavos. */
+export function recipeIngredientUnitCost(supply) {
+  return Number.isSafeInteger(supply?.cost) && supply.cost >= 0 ? supply.cost : null
+}
+
 // Importes en centavos; un insumo sin costo nunca se trata como gratuito.
+/* Calcula los datos que corresponden a receta, costo. */
 export function calculateRecipeCost(ingredients, suppliesById = previewSuppliesById) {
   let knownCost=0,pricedRows=0,incompleteRows=0
   const missingCosts=[]
   for(const row of ingredients??[]){
     if(!row.supplyId||!Number.isSafeInteger(row.portions)||row.portions<1){incompleteRows++;continue}
     const supply=suppliesById.get(row.supplyId)
-    if(!supply||!Number.isSafeInteger(supply.cost)||supply.cost<0){missingCosts.push({supplyId:row.supplyId,name:supply?.nombre||row.name||'Insumo'});continue}
-    const subtotal=supply.cost*row.portions
+    const unitCost=recipeIngredientUnitCost(supply)
+    if(unitCost===null){missingCosts.push({supplyId:row.supplyId,name:supply?.nombre||row.name||'Insumo'});continue}
+    const subtotal=unitCost*row.portions
     if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(knownCost+subtotal)){incompleteRows++;continue}
     knownCost+=subtotal;pricedRows++
   }

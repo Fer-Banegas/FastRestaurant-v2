@@ -1,6 +1,8 @@
+/* Este archivo reúne las comprobaciones de inventario insumo unidades. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {inventorySupplyUnits} from '../app/utils/inventorySupplyUnits.js';
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Unidades por modalidad y unión híbrida sin duplicados',()=>{
  const codes=mode=>inventorySupplyUnits(mode).map(([unit])=>unit);
  assert.deepEqual(codes('bruto'),['lb','kg','L','caja','carton','unidad']);
@@ -23,6 +25,7 @@ test('Refrescos ofrece solo volumen ML con las presentaciones marcadas',async()=
  for(const mode of ['bruto','porcionado','mixto'])assert.deepEqual(inventorySupplyUnits(mode,'refrescos'),[['ml','Mililitros']]);
 });
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Bebidas alcohólicas separan volumen de la unidad de almacenamiento',async()=>{
  const {isBottledDrinkCategory,drinkVolumeOptions}=await import('../app/utils/softDrinkVolumes.js');
  assert.equal(isBottledDrinkCategory('alcoholicas'),true);assert.equal(isBottledDrinkCategory('carnes'),false);

@@ -1,11 +1,16 @@
+/* Este archivo reúne el funcionamiento de inventario estado export cliente. */
 import {receiptColumns,receiptSignatureLabels} from './inventoryReceiptReport.js'
 import {inventoryMoney} from './inventoryDecimal.js'
 import {pdfFromImages,pdfPageSize} from './inventoryPdf.client'
 import {zipWorkbook} from './inventoryXlsx'
 import {statusColumns,reportCells,logoSvg,statusReportHtml} from './inventoryStatusReport'
+/* Descarga los datos que corresponden a estado. */
 export function downloadStatus(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+/* Prepara para imprimir los datos que corresponden a estado. */
 export function printStatus(report){printInventoryHtml(statusReportHtml(report))}
+/* Prepara para imprimir los datos que corresponden a inventario. */
 export function printInventoryHtml(html){const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;left:0;border:0';frame.title='Impresión de inventario';frame.srcdoc=html;frame.onload=()=>{frame.contentWindow.focus();frame.contentWindow.print()};document.body.append(frame);setTimeout(()=>frame.remove(),120000)}
+/* Prepara los datos de estado, PDF que usa esta operación. */
 export function statusPdf(report){
  return inventoryTablePdf({
   title:report.title,
@@ -17,6 +22,7 @@ export function statusPdf(report){
   footer:'Referencia de reposición; no es orden de compra. Sin cambios de inventario.'
  });
 }
+/* Prepara los datos de recepción, PDF que usa esta operación. */
 export function receiptPdf({title,metadata,records,signer,total}){
  return inventoryTablePdf({
   title,details:metadata.map(([label,value])=>label+': '+value),
@@ -25,10 +31,13 @@ export function receiptPdf({title,metadata,records,signer,total}){
   signatures:[[receiptSignatureLabels.entered,signer],[receiptSignatureLabels.validated,'Nombre: ______________________________']]
  });
 }
+/* Prepara los datos de recepción, PDF, nombre que usa esta operación. */
 export const receiptPdfName=code=>`FastRestaurant-${code.replace(/[^a-z0-9_-]/gi,'-')}.pdf`
+/* Descarga los datos que corresponden a recepción, PDF. */
 export async function downloadReceiptPdf(report,code){
  downloadStatus(await receiptPdf(report),receiptPdfName(code));
 }
+/* Prepara los datos de inventario, mesa, PDF que usa esta operación. */
 export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures,sections=[],compactReceipt=false,wrapAllCells=false,summary,detailFontSize=18}){
  const W=pdfPageSize.width*2,H=pdfPageSize.height*2,left=48,tableWidth=W-left*2,pageBottom=H-100;
  const rasterScale=compactReceipt?2:1;
@@ -92,6 +101,7 @@ export async function inventoryTablePdf({title,details,columns,records,widths,fo
  for(let i=0;i<pages.length;i++){const c=pages[i],cx=c.getContext('2d');cx.font='16px Arial';cx.fillStyle='#526078';cx.fillText(`${footer} · Página ${i+1} de ${pages.length}`,48,H-42);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',compactReceipt?.98:.95));if(!blob)throw Error('No se pudo generar el PDF');images.push({width:c.width,height:c.height,bytes:new Uint8Array(await blob.arrayBuffer())});c.width=1;c.height=1}return pdfFromImages(images)
  }finally{URL.revokeObjectURL(logoUrl)}
 }
+/* Prepara los datos de inventario, PDF que usa esta operación. */
 export function inventoryPdf(report){
  if(report.rows.length>250)throw Error('La exportación de prueba admite hasta 250 filas. Divide la selección.');
  return inventoryTablePdf({
@@ -110,10 +120,12 @@ export function inventoryPdf(report){
  });
 }
 const xml=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
+/* Prepara los datos de estado, Excel que usa esta operación. */
 export function statusXlsx(r){
  const metadata=[['FastRestaurant — '+r.title],[r.description],['Empresa',r.company,'Sucursal',r.branch],['Generado por',r.author,'Fecha',r.generated],['Consulta',r.consulted,'Filtro',r.filter],['Registros',r.rows.length]];
  return inventoryTableXlsx(metadata,statusColumns,r.rows.map(reportCells));
 }
+/* Prepara los datos de inventario, mesa, Excel que usa esta operación. */
 export function inventoryTableXlsx(metadata,columns,records){
  const rows=[...metadata,columns,...records],heading=metadata.length+1,lastColumn=String.fromCharCode(64+columns.length);
  const sheet=rows.map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>`<c r="${String.fromCharCode(65+j)}${i+1}" s="${i===heading-1?1:0}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`).join('')}</row>`).join('');const ns='http://schemas.openxmlformats.org';return zipWorkbook({'[Content_Types].xml':`<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,'_rels/.rels':`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,'xl/workbook.xml':`<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/></sheets></workbook>`,'xl/_rels/workbook.xml.rels':`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,'xl/styles.xml':`<styleSheet xmlns="${ns}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFED142C"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment wrapText="1" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0"><alignment wrapText="1"/></xf></cellXfs></styleSheet>`,'xl/worksheets/sheet1.xml':`<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${heading}" topLeftCell="A${heading+1}" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="${columns.length}" width="30" customWidth="1"/></cols><sheetData>${sheet}</sheetData><autoFilter ref="A${heading}:${lastColumn}${rows.length}"/><pageSetup orientation="landscape" fitToWidth="1"/></worksheet>`})}

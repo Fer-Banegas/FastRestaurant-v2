@@ -1,9 +1,11 @@
+/* Este archivo reúne las pruebas de las reglas de conservación usadas para clasificar insumos. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 process.loadEnvFile(new URL('../.env',import.meta.url));
 assert.equal(process.env.DB_NAME,'fastrestaurant_v2_test');
 const {pool}=await import('../src/config/database.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('PostgreSQL permite tres tipos y rechaza selecciones vacías, repetidas o desconocidas',async()=>{
  const c=await pool.connect();
  try{

@@ -1,4 +1,5 @@
 // Respaldo manual de negocio; no incluye cuentas, contraseñas ni sesiones.
+/* Este archivo reúne la copia de seguridad de inventario y sus comprobaciones. */
 import {mkdir,writeFile,open} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';

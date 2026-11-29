@@ -1,4 +1,6 @@
+/* Este archivo reúne la sesión compartida y las acciones de entrada y salida. */
 import {clearInventoryDrafts} from '~/utils/inventoryDraftStore'
+/* Prepara los datos de autenticación que usa esta operación. */
 export function useAuth() {
   const session=useState('auth-session',()=>null)
   const previewCart=useState('order-preview')

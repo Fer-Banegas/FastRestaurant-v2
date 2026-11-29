@@ -1,10 +1,13 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de subtotal lote. */
 defineProps({ amount: { type: String, required: true } })
 
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const field = ref(null)
 const measure = ref(null)
 let observer
 
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(() => {
  const fit = () => {
   const available = field.value.getBoundingClientRect().width
@@ -19,9 +22,11 @@ onMounted(() => {
  fit()
 })
 
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(() => observer?.disconnect())
 </script>
 
+<!-- Esta plantilla muestra el funcionamiento de subtotal lote. -->
 <template>
  <span ref="field" class="lot-subtotal">
   <span ref="measure" class="lot-subtotal-measure" aria-hidden="true">{{ amount }}</span>
@@ -30,6 +35,7 @@ onBeforeUnmount(() => observer?.disconnect())
 </template>
 
 <style scoped>
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «lote». */
 .lot-subtotal {
  position:relative;
  display:block;

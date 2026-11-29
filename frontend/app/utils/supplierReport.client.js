@@ -1,7 +1,10 @@
+/* Este archivo reúne el funcionamiento de proveedor reporte cliente. */
 import {inventoryTablePdf,downloadStatus,printInventoryHtml} from './inventoryStatusExport.client'
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+/* Define las opciones de columnas que se usan en esta sección. */
 const columns=['Código','Proveedor','RTN / ID fiscal','Contacto','Teléfono','Correo','Estado']
 const cells=row=>[row.code,row.name,row.taxId||'—',row.contact||'—',row.phone||'—',row.email||'—',row.active?'Activo':'Inactivo']
+/* Prepara los datos de proveedor, reporte que usa esta operación. */
 export async function supplierReport(rows,metadata,pdf=false){
  const title='Listado de proveedores',details=[metadata,`Generado: ${new Date().toLocaleString('es-HN')}`,`${rows.length} proveedores · Resultados filtrados completos`]
  if(pdf){const blob=await inventoryTablePdf({title,details,columns,records:rows.map(cells),widths:[100,190,140,150,130,190,90],footer:'Catálogo de proveedores · FastRestaurant'});downloadStatus(blob,'FastRestaurant-Proveedores.pdf');return}

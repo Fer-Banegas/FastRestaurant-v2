@@ -1,3 +1,4 @@
+/* Este archivo reúne las consultas y acciones del módulo de inventario. */
 import { conservationEnforced } from '../services/inventory-conservation.js';
 import {pool} from '../config/database.js';
 import {supplyStockStateSql} from './inventory-supply-stock.repository.js';
@@ -49,6 +50,7 @@ async function read(session,fn,connection){
   return result;
  }catch(error){if(!connection)await client.query('ROLLBACK');throw error}finally{if(!connection)client.release()}
 }
+/* Prepara los datos de inventario que usa esta operación. */
 export async function inventorySummary(session,connection){
  return read(session,async(client,scope)=>{
   const locations=(await client.query(`${stockSql} SELECT u.*,${counts},coalesce(array_agg(s.nombre||' '||s.codigo||' '||s.categoria) FILTER(WHERE s.id IS NOT NULL),'{}') AS busqueda FROM ubicaciones u LEFT JOIN saldos s ON s.ubicacion_id=u.id GROUP BY u.id,u.codigo,u.nombre,u.tipo,u.activa,u.clase_almacenaje,u.modalidad_stock,u.unidad_pesaje_preferida,u.unidad_porcionado_preferida,u.tipo_conservacion ORDER BY u.nombre`,scope)).rows;
@@ -56,6 +58,7 @@ export async function inventorySummary(session,connection){
   return {locations,summary,consultadoEn:new Date().toISOString()};
  },connection);
 }
+/* Prepara los datos de inventario, ubicación que usa esta operación. */
 export async function inventoryLocation(session,id,connection){
  return read(session,async(client,scope)=>{
   const location=(await client.query(`${stockSql} SELECT u.*,${counts} FROM ubicaciones u LEFT JOIN saldos s ON s.ubicacion_id=u.id WHERE u.id=$3 GROUP BY u.id,u.codigo,u.nombre,u.tipo,u.activa,u.clase_almacenaje,u.modalidad_stock,u.unidad_pesaje_preferida,u.unidad_porcionado_preferida,u.tipo_conservacion`,[...scope,id])).rows[0];
@@ -65,6 +68,7 @@ export async function inventoryLocation(session,id,connection){
  },connection);
 }
 
+/* Prepara los datos de productos que usa esta operación. */
 async function catalogProducts(c,companyId,includeDetails=false,branchId){
  const details=includeDetails?`,i.descripcion,i.indicaciones_conservacion,i.actualizado_en::text AS version,stock.stock_minimo,stock.stock_version,stock.ubicaciones,(SELECT p.nombre FROM insumos_proveedores ip
   JOIN proveedores p ON (p.empresa_id,p.id)=(ip.empresa_id,ip.proveedor_id) AND p.activo
@@ -74,8 +78,10 @@ async function catalogProducts(c,companyId,includeDetails=false,branchId){
    LEFT JOIN unidades_medida uc ON uc.id=i.unidad_contenido_id AND uc.empresa_id=i.empresa_id ${includeDetails?`CROSS JOIN LATERAL (${supplyStockStateSql('i.id')}) stock`:''} WHERE i.empresa_id=$1 AND i.activo ORDER BY i.nombre,i.codigo`,includeDetails?[companyId,branchId]:[companyId])).rows;
 }
 
+/* Prepara los datos de inventario, insumo que usa esta operación. */
 export const inventorySupplyCatalog=(session,connection)=>read(session,async(c,scope)=>({categories:(await c.query('select cfg.*,cat.nombre from configuracion_categorias_insumos cfg join categorias_insumos cat on (cat.empresa_id,cat.id)=(cfg.empresa_id,cfg.categoria_id) where cfg.empresa_id=$1 order by cfg.codigo',[scope[0]])).rows,products:await catalogProducts(c,scope[0],true,scope[1]),suppliers:(await c.query("SELECT id,nombre,'PRV-'||lpad(numero::text,greatest(6,length(numero::text)),'0') AS codigo FROM proveedores WHERE empresa_id=$1 AND activo ORDER BY nombre,id",[scope[0]])).rows}),connection);
 
+/* Prepara los datos de inventario, receta que usa esta operación. */
 export const inventoryRecipeCatalog=(session,connection)=>read(session,async(client,scope)=>{
  const {rows}=await client.query(`${stockSql}
   SELECT i.id,i.nombre,i.codigo,sum(x.cantidad-x.cantidad_reservada)::text AS stock,
@@ -100,6 +106,7 @@ export const inventoryRecipeCatalog=(session,connection)=>read(session,async(cli
 },connection);
 
 // Catálogo mínimo para reabastecer; saldos separados por ubicación, nunca por empresa del cliente.
+/* Prepara los datos de inventario, recepción que usa esta operación. */
 export async function inventoryReceiptCatalog(session,connection){
  return read(session,async(c,scope)=>{
   const products=await catalogProducts(c,scope[0]);
@@ -110,6 +117,7 @@ export async function inventoryReceiptCatalog(session,connection){
  },connection);
 }
 
+/* Prepara los datos de inventario, recepción, historial que usa esta operación. */
 export async function inventoryReceiptHistory(session,connection){
  return read(session,async(c,scope)=>({receipts:(await c.query(`SELECT r.id,r.codigo,r.recibido_en,r.fecha_recepcion,r.hora_recepcion,r.estado,r.documento_proveedor,u.nombre_completo AS responsable,
  count(d.id)::int AS filas,count(DISTINCT e.insumo_id)::int AS productos,
@@ -122,6 +130,7 @@ export async function inventoryReceiptHistory(session,connection){
  WHERE r.empresa_id=$1 AND r.sucursal_id=$2 GROUP BY r.id,u.nombre_completo ORDER BY r.recibido_en DESC,r.id DESC`,scope)).rows}),connection);
 }
 
+/* Prepara los datos de inventario, recepción, detalle que usa esta operación. */
 export async function inventoryReceiptDetail(session,id,connection){
  return read(session,async(c,scope)=>{
   const params=[...scope,id];
@@ -164,6 +173,7 @@ export async function inventoryReceiptDetail(session,id,connection){
  },connection);
 }
 
+/* Prepara los datos de inventario, recepción, adjunto que usa esta operación. */
 export function inventoryReceiptAttachment(session, id) {
  return read(session, async (client, scope) => {
   const {rows: [row]} = await client.query(`
@@ -175,6 +185,7 @@ export function inventoryReceiptAttachment(session, id) {
  });
 }
 
+/* Prepara los datos de inventario, insumos que usa esta operación. */
 export function inventoryExpiringSupplies(session) {
  return read(session, async (client, scope) => {
   const {rows} = await client.query(`
@@ -208,6 +219,7 @@ export function inventoryExpiringSupplies(session) {
 }
 
 // Las alertas comparten exactamente el saldo disponible y mínimo del detalle.
+/* Prepara los datos de inventario, notificaciones que usa esta operación. */
 export async function inventoryNotifications(session,connection){
  return read(session,async(client,scope)=>({
   notifications:(await client.query(`${stockSql}

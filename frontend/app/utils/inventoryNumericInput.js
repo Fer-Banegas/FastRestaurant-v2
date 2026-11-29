@@ -1,6 +1,8 @@
 // Keep invalid edits out of the input before Vue updates the form model.
+/* Este archivo reúne el funcionamiento de inventario numeric input. */
 const listeners = new WeakMap()
 
+/* Define las opciones de inventario que se usan en esta sección. */
 export const vInventoryNumber = {
   mounted(input) {
     const controller = new AbortController()

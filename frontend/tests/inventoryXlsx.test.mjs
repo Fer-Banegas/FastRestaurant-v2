@@ -1,3 +1,4 @@
+/* Este archivo reúne las comprobaciones de inventario Excel. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {inventoryXlsx} from '../app/utils/inventoryXlsx.js'
@@ -12,7 +13,9 @@ async function worksheet(report){
  }
  throw Error('Falta la hoja de cálculo')
 }
+/* Define las opciones de reporte que se usan en esta sección. */
 const report={title:'Comprobante',notice:'VISTA PREVIA — SIN REGISTRO REAL',user:'Usuario',roles:'Administrador',date:'2026-10-24',branch:'Sucursal',generated:'24/10/26',locations:1,total:12345n,rows:[{index:1,category:'Verduras',name:'=HYPERLINK("test")',quantity:'123456789.123456',unit:'lb',cost:'0.000001',cents:12345n,previous:'0',estimated:'123456789.123456',location:'Almacén',supplier:'Proveedor & Compañía',notes:'Observación <local>',expiry:''}]}
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Exporta XLSX con importes numéricos y textos literales, sin fórmulas',async()=>{
  const xml=await worksheet(report)
  assert.ok(xml.includes('SIN REGISTRO REAL'))

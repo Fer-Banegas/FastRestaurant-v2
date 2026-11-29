@@ -1,5 +1,7 @@
+/* Este archivo reúne el funcionamiento de use inventario vista previa. */
 import {inventoryProducts,inventoryCategories,inventorySuppliers,sampleInventoryRows} from '~/data/inventoryPreview'
 import {estimatedLineCents} from '~/utils/inventoryDecimal'
+/* Prepara los datos de inventario, vista previa que usa esta operación. */
 export function useInventoryPreview(){
  const {session}=useAuth()
  const fresh=owner=>({owner,products:inventoryProducts.map(p=>({...p})),categories:inventoryCategories.map(name=>({name,description:''})),suppliers:inventorySuppliers.map(name=>({name,phone:'',email:'',address:''})),rows:[],nextId:1,result:null,recordDate:''})

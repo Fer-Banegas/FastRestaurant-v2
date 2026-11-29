@@ -1,3 +1,4 @@
+/* Este archivo reúne la información del panel principal según los permisos del usuario. */
 import { pool } from '../config/database.js';
 
 export async function dashboard(session,filters,transactionClient){

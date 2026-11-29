@@ -1,8 +1,10 @@
 // PDF portable con páginas rasterizadas por Canvas: sin fuentes remotas ni dependencias.
+/* Este archivo reúne el funcionamiento de inventario PDF cliente. */
 export const pdfPageSize={width:595,height:842}
 const encoder=new TextEncoder()
 const ascii=text=>encoder.encode(text)
 const join=parts=>{const length=parts.reduce((n,p)=>n+p.length,0);const output=new Uint8Array(length);let offset=0;for(const part of parts){output.set(part,offset);offset+=part.length}return output}
+/* Prepara los datos de PDF que usa esta operación. */
 export function pdfFromImages(images){
  const objects=[]
  objects.push(ascii('<< /Type /Catalog /Pages 2 0 R >>'))

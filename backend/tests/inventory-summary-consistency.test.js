@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario summary consistency. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -6,6 +7,7 @@ assert.equal(process.env.DB_NAME,'fastrestaurant_v2_test');
 const {pool}=await import('../src/config/database.js');
 const {inventorySummary,inventoryLocation}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Resumen de todas las ubicaciones coincide con sus detalles en una lectura consistente',async()=>{
  const c=await pool.connect();
  try{

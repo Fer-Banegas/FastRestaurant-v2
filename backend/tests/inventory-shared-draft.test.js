@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario shared borrador. */
 import {businessFingerprint} from './helpers/businessFingerprint.js';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ const {createSupply}=await import('../src/repositories/inventory-supply.reposito
 const {receiveInventory}=await import('../src/repositories/inventory-receipt.repository.js');
 const {validateReceipt}=await import('../src/services/inventory-receipt.validation.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Borrador compartido: recuperación, privacidad, concurrencia, caducidad aislada y confirmación única',async()=>{
  const c=await pool.connect();
  try{

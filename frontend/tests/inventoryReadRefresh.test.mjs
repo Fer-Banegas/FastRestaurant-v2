@@ -1,7 +1,9 @@
+/* Este archivo reúne las comprobaciones de inventario read refresh. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Lectura se actualiza al regresar, conserva datos durante carga e ignora respuestas tras desmontar',async()=>{
  const names=['ref','toValue','useAuth','watch','onMounted','onBeforeUnmount','window','document','$fetch'];
  const previous=new Map(names.map(name=>[name,globalThis[name]]));

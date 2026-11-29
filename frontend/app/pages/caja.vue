@@ -1,0 +1,1438 @@
+<script setup>
+/* Este archivo reúne las cuentas pendientes, las cobradas y los turnos de caja. */
+import TurnosCaja from '~/components/caja/TurnosCaja.vue'
+import { prebillBreakdown, prebillLines } from '../../../shared/prebill.mjs'
+import { ticketDocument } from '~/utils/kitchenTicketPdf.js'
+import { operationUuid } from '~/utils/operationUuid'
+
+/* Configura la página y las comprobaciones que se hacen al entrar. */
+definePageMeta({ middleware: ['auth', 'cashier'] })
+/* Define el título que muestra el navegador. */
+useHead({ title: 'Caja | FastRestaurant' })
+const { session } = useAuth()
+const cashierCountKey = 'cashier-pending-count'
+/* Consulta /api/pedidos/caja/pendientes para obtener los datos que muestra esta vista. */
+const { data, status, error, refresh } = await useFetch('/api/pedidos/caja/pendientes', { server: false, cache: 'no-store' })
+/* Consulta /api/pedidos/caja/cobradas para obtener los datos que muestra esta vista. */
+const { data: paidData, status: paidStatus, error: paidError, refresh: refreshPaid } = await useFetch('/api/pedidos/caja/cobradas', { server: false, cache: 'no-store' })
+/* Comparte el estado del turno con la pestaña de apertura y cierre. */
+const { data: shiftData, refresh: refreshShifts } = await useFetch('/api/pedidos/caja/turnos', { server: false, cache: 'no-store' })
+const shiftPanel = ref(null)
+const openShift = computed(() => shiftData.value?.open?.find(shift => shift.estado === 'abierto'))
+// Las cajas de prueba llevan el usuario al final del nombre. En la franja se muestra en su propia línea.
+const shiftBoxName = computed(() => {
+  const name = openShift.value?.caja ?? ''
+  const username = session.value?.usuario?.identificador
+  const suffix = username ? ` · ${username}` : ''
+  return suffix && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name
+})
+/* Toma la lista de cuentas pendientes que devolvió el servidor. Usa una lista vacía mientras se carga. */
+const pendingAccounts = computed(() => data.value?.accounts ?? [])
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const search = ref('')
+const waiter = ref('')
+const period = ref('')
+/* Guarda el método elegido para filtrar Cobradas. Vacío significa que se muestran todos. */
+const paidMethod = ref('')
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const attachmentDialog = ref(null)
+const tab = ref('pending')
+/* Distingue las pestañas de turnos de las pestañas que muestran precuentas. */
+const viewingShifts = computed(() => tab.value === 'shifts' || tab.value === 'shiftHistory')
+/* Conserva la ventana que se abre con el ojo de Últimos cobros. */
+const recentPaymentDialog = shallowRef(null)
+/* Guarda la referencia al detalle solo cuando se muestra como una ventana emergente. */
+const setAccountDetail = element => { recentPaymentDialog.value = element?.tagName === 'DIALOG' ? element : null }
+/* Selecciona las cuentas de la pestaña activa para alimentar la tabla. */
+const accounts = computed(() => tab.value === 'paid' ? paidData.value?.accounts ?? [] : pendingAccounts.value)
+/* Mantiene al día los datos de lista, error cuando cambia la información de la que dependen. */
+const listError = computed(() => tab.value === 'paid' ? paidError.value : error.value)
+/* Decide cuándo mostrar «Consultando precuentas» mientras llega la primera respuesta. */
+const loadingList = computed(() => tab.value === 'paid' ? paidStatus.value === 'pending' && !paidData.value : status.value === 'pending' && !data.value)
+const descending = ref(false)
+const accountDate = account => account.pagado_en ?? account.terminado_en ?? account.confirmado_en
+watch(tab, value => { descending.value = value === 'paid' })
+
+async function openShiftPanel() {
+  tab.value = 'shifts'
+  if (openShift.value) return
+  await nextTick()
+  await shiftPanel.value?.openCash()
+}
+
+async function goToPending() {
+  tab.value = 'pending'
+  await Promise.all([refresh(), refreshShifts()])
+}
+const page = ref(1)
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const pendingPageSize = ref(10)
+/* Controla cuántas cuentas cobradas se ven en una página. Pendientes tiene su propio tamaño. */
+const paidPageSize = ref(5)
+const pageSize = computed({
+  get: () => tab.value === 'paid' ? paidPageSize.value : pendingPageSize.value,
+  set: value => { if (tab.value === 'paid') paidPageSize.value = value; else pendingPageSize.value = value },
+})
+const selectedId = ref('')
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const selected = ref(null)
+const taxBreakdown = computed(() => prebillBreakdown(selected.value?.items ?? [], true))
+/* Guarda el aviso que se muestra si falla la consulta del detalle. */
+const detailError = ref('')
+const printing = ref(false)
+const printMessage = ref('')
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const pdfDialog = ref(null)
+/* Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. */
+const paymentDialog = ref(null)
+const paymentAccount = ref(null)
+const paymentTaxSummary = computed(() => prebillBreakdown(paymentAccount.value?.items ?? [], true).summary)
+const paymentMethod = ref('cash')
+const paymentMethods = [
+  { id: 'cash', label: 'Efectivo', icon: 'banknote', title: 'Datos del pago en efectivo', note: 'Ej. Pago con billete de L 1,200.00…' },
+  { id: 'card', label: 'Tarjeta', icon: 'payment-card', title: 'Pago con Tarjeta', note: 'Ej. Pago con tarjeta Visa…' },
+  { id: 'transfer', label: 'Transferencia', icon: 'transfer', title: 'Datos del Pago por Transferencia', note: 'Ej. Transferencia desde BAC…' },
+]
+/* Elige los campos y el texto de ayuda del método de pago activo. */
+const paymentDetails = computed(() => paymentMethods.find(method => method.id === paymentMethod.value))
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const paymentNotes = ref('')
+const banks = ['BAC', 'Banco Atlántida', 'Banco Ficohsa', 'Banco de Occidente', 'Otro']
+const cardBanks = ['Banco Atlántida', ...banks.filter(bank => bank !== 'Banco Atlántida')]
+/* Guarda el importe que teclea el cajero para calcular el cambio. */
+const cashReceived = ref('')
+const tipRate = ref(null)
+const customTip = ref('0')
+const paymentSubtotal = computed(() => Math.round(Number(paymentAccount.value?.total ?? 0) * 100))
+const tipInput = ref(null)
+const tipCents = computed(() => customTip.value === '' ? 0 : paymentAmountCents(customTip.value))
+
+function chooseTipRate(rate) {
+  tipRate.value = rate
+  if (rate === null) {
+    customTip.value = '0'
+    tipInput.value?.focus()
+    void nextTick(() => tipInput.value?.select())
+    return
+  }
+  customTip.value = (Math.round(paymentSubtotal.value * rate / 100) / 100).toFixed(2)
+}
+const paymentTotal = computed(() => paymentSubtotal.value + (tipCents.value ?? 0))
+
+function paymentAmountCents(value) {
+  return /^\d{1,7}(?:[.,]\d{1,2})?$/.test(value)
+    ? Math.round(Number(value.replace(',', '.')) * 100)
+    : null
+}
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const paymentError = ref('')
+const savingPayment = ref(false)
+const transferDate = ref('')
+/* Conserva el campo de hora para abrir su selector con el botón del reloj. */
+const transferTime = ref(null)
+let paymentKey
+
+/* Obtiene la fecha de hoy según la zona horaria de la sucursal, aunque el dispositivo esté en otra zona. */
+function todayInBranch() {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date())
+}
+
+/* Conserva siete dígitos de lempiras y dos decimales. Acepta coma o punto como separador. */
+function filterPaymentAmount(event) {
+  const input = event.target
+  const [whole, ...fraction] = input.value.replace(/[^0-9.,]/g, '').split(/[.,]/)
+  return input.value = whole.slice(0, 7) + (fraction.length ? '.' + fraction.join('').slice(0, 2) : '')
+}
+
+/* Quita letras y símbolos de los campos que solo aceptan dígitos. */
+function digitsOnly(event) {
+  event.target.value = event.target.value.replace(/[^0-9]/g, '')
+}
+
+/* Da foco al campo de hora e intenta abrir el reloj que ofrece el navegador. */
+function openTimePicker() {
+  transferTime.value.focus()
+  try { transferTime.value.showPicker?.() } catch { /* El campo admite entrada mediante el teclado. */ }
+}
+
+/* Revisa que el archivo cumpla el formato y el límite de 5 MB antes de enviarlo. */
+function validateAttachment(input) {
+  const file = input.files[0]
+  const invalid = file && (file.size < 1 || file.size > 5 * 1024 * 1024 || !/\.(png|jpe?g|pdf)$/i.test(file.name))
+  input.setCustomValidity(invalid ? 'Selecciona un comprobante PNG, JPG o PDF de hasta 5 MB.' : '')
+  return input.reportValidity()
+}
+
+/* Convierte el archivo elegido en texto para poder enviarlo junto con el formulario. */
+function encodeAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve({ name: file.name, data: reader.result.split(',')[1] })
+    reader.onerror = () => reject(new Error('No se pudo leer el comprobante. Selecciónalo de nuevo.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+/* Reúne los datos de pago y los envía al servidor. Si el mismo intento se repite, reutiliza su identificador. */
+async function savePayment(event) {
+  if (savingPayment.value || !paymentAccount.value || tipCents.value === null || paymentTotal.value > 999999999) return
+  const form = new FormData(event.currentTarget)
+  const account = paymentAccount.value
+  if (paymentMethod.value === 'transfer') {
+    transferDate.value = todayInBranch()
+    if (form.get('date') !== transferDate.value) {
+      paymentError.value = 'La fecha de transferencia debe ser la de hoy.'
+      return
+    }
+  }
+  /* El archivo se prepara por separado para que el envío incluya su contenido y su nombre. */
+  const file = form.get('attachment')
+  form.delete('attachment')
+  const values = Object.fromEntries(form)
+  const body = { ...values, received: cashReceived.value, tip: ((tipCents.value ?? 0) / 100).toFixed(2), method: paymentMethod.value, revision: account.revision, notes: paymentNotes.value }
+  savingPayment.value = true
+  paymentError.value = ''
+  try {
+    if (file?.name) body.attachment = await encodeAttachment(file)
+    /* Compara lo que se va a enviar con el intento anterior. Una corrección del formulario empieza un intento distinto. */
+    const fingerprint = JSON.stringify(body)
+    if (paymentKey?.fingerprint !== fingerprint) paymentKey = { fingerprint, key: operationUuid() }
+    await $fetch(`/api/pedidos/caja/${encodeURIComponent(account.id)}/cobro`, {
+      method: 'POST',
+      headers: { 'X-FastRestaurant-Request': '1' },
+      body: { ...body, key: paymentKey.key },
+    })
+    /* Después de confirmar el cobro, pasa a Cobradas y vuelve a consultar las dos listas. */
+    paymentDialog.value?.close()
+    tab.value = 'paid'
+    search.value = ''
+    waiter.value = ''
+    period.value = ''
+    paidMethod.value = ''
+    await Promise.all([refresh(), refreshPaid(), refreshNuxtData(cashierCountKey)])
+  } catch (error) {
+    paymentError.value = error.data?.message || (error instanceof Error && !('statusCode' in error) ? error.message : '') || 'No se pudo confirmar el cobro. Reintenta con los mismos datos.'
+  } finally {
+    savingPayment.value = false
+  }
+}
+/* Convierte el efectivo escrito en centavos después de comprobar su formato. */
+const receivedCents = computed(() => paymentAmountCents(cashReceived.value))
+/* Resta el importe de la cuenta al efectivo recibido. Si falta dinero, el resultado es negativo. */
+const changeCents = computed(() => receivedCents.value === null || !paymentAccount.value
+  ? null
+  : receivedCents.value - paymentTotal.value)
+
+/* Prepara el formulario de cobro con la cuenta seleccionada y los valores iniciales. */
+async function openPayment() {
+  if (!selected.value || !openShift.value) return
+  paymentAccount.value = selected.value
+  paymentMethod.value = 'cash'
+  paymentNotes.value = ''
+  cashReceived.value = ''
+  tipRate.value = null
+  customTip.value = '0'
+  paymentError.value = ''
+  paymentKey = null
+  transferDate.value = todayInBranch()
+  await nextTick()
+  paymentDialog.value?.showModal()
+}
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const pdfPages = ref([])
+const pdfDownload = ref('')
+const downloadingPrebill = ref(false)
+const pdfLoading = ref(false)
+const pdfTitle = ref('Precuenta')
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
+const receiptPreview = ref(false)
+const pdfError = ref('')
+let printKey
+let pdfRequest = 0
+const money = new Intl.NumberFormat('es-HN', { style: 'currency', currency: 'HNL' })
+const quantity = new Intl.NumberFormat('es-HN', { maximumFractionDigits: 6 })
+/* Da formato a la hora según la sucursal para que coincida con los demás cobros. */
+const localTime = computed(() => new Intl.DateTimeFormat('es-HN', {
+  timeStyle: 'short', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
+}))
+/* Da formato a la fecha sin cambiar la zona horaria de la sucursal. */
+const localDate = computed(() => new Intl.DateTimeFormat('es-HN', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
+}))
+/* Obtiene el año local de una fecha para agrupar los periodos del filtro. */
+const localYear = computed(() => new Intl.DateTimeFormat('en', {
+  year: 'numeric', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
+}))
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
+const periods = computed(() => [...new Set(accounts.value.map(account => localYear.value.format(new Date(accountDate(account)))))].sort().reverse())
+const methodLabels = Object.fromEntries(paymentMethods.map(method => [method.id, method]))
+/* Une las comandas archivadas con sus importes para enseñar cada una en el detalle. */
+const commandRows = computed(() => (selected.value?.respaldo?.comandas ?? selected.value?.comandas_historicas ?? selected.value?.comandas_pendientes ?? []).map(command => ({
+  ...command,
+  total: selected.value.comandas.find(item => item.id === command.id)?.total,
+})))
+/* Usa el nombre voucher para tarjeta y comprobante para los demás pagos con adjunto. */
+const proofLabel = computed(() => selected.value?.comprobante?.metodo === 'card' ? 'voucher' : 'comprobante')
+/* Forma la dirección del voucher o comprobante cuando el cobro tiene un archivo guardado. */
+const proofUrl = computed(() => selected.value?.comprobante
+  ? `/api/pedidos/caja/cobradas/${encodeURIComponent(selected.value.id)}/comprobante` : '')
+/* Prepara los datos de código que usa esta operación. */
+const code = account => account.folio || account.codigo
+/* Prepara los datos de cliente, nombre que usa esta operación. */
+const clientName = name => name?.trim() || 'Consumidor final'
+const normalize = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es')
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
+const waiters = computed(() => [...new Set(accounts.value.map(account => account.mesero).filter(Boolean))]
+  .sort((a, b) => a.localeCompare(b, 'es')))
+/* Aplica la búsqueda y los filtros elegidos, y ordena las cuentas por fecha. */
+const filtered = computed(() => {
+  const query = normalize(search.value.trim())
+  return accounts.value.filter(account => (!waiter.value || account.mesero === waiter.value) &&
+    (!period.value || localYear.value.format(new Date(accountDate(account))) === period.value) &&
+    (tab.value !== 'paid' || !paidMethod.value || account.metodo === paidMethod.value) &&
+    normalize([code(account), account.codigo, ...(account.codigos_comandas ?? []), 'Mesa ' + account.mesa, clientName(account.cliente)].join(' ')).includes(query))
+    .sort((a, b) => (descending.value ? -1 : 1) * (Date.parse(accountDate(a)) - Date.parse(accountDate(b))))
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
+/* Muestra la primera, la última y las páginas vecinas a la actual. Usa puntos suspensivos si hay un salto. */
+const pageNumbers = computed(() => {
+  const values = [...new Set([1, page.value - 1, page.value, page.value + 1, pageCount.value])]
+    .filter(number => number >= 1 && number <= pageCount.value).sort((a, b) => a - b)
+  return values.flatMap((number, index) => index && number - values[index - 1] > 1 ? ['…', number] : [number])
+})
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
+const offset = computed(() => (page.value - 1) * pageSize.value)
+/* Recorta la lista filtrada al tramo que corresponde a la página actual. */
+const rows = computed(() => filtered.value.slice(offset.value, offset.value + pageSize.value))
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
+watch([search, waiter, period, paidMethod, tab, pageSize, descending], () => { page.value = 1 })
+watch(pageCount, count => { page.value = Math.min(page.value, count) })
+watch(tab, () => {
+  selectedId.value = ''
+  period.value = ''
+}, { flush: 'sync' })
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
+watch(rows, items => {
+  if (!viewingShifts.value && !items.some(item => item.id === selectedId.value)) selectedId.value = ''
+}, { immediate: true })
+
+/* Abre el detalle de la fila pulsada. Si esa cuenta ya está abierta, vuelve a mostrar solo la tabla. */
+async function selectAccount(id) {
+  if (tab.value !== 'pending') {
+    selectedId.value = selectedId.value === id ? '' : id
+    return
+  }
+  selectedId.value = id
+  await nextTick()
+  if (tab.value === 'pending' && selectedId.value === id && !recentPaymentDialog.value?.open) {
+    recentPaymentDialog.value?.showModal()
+  }
+}
+
+/* Abre el detalle de un cobro reciente en una ventana encima de la pantalla. El panel de sesión queda debajo. */
+async function openRecentPayment(id) {
+  if (!id) return
+  selectedId.value = id
+  await nextTick()
+  if (viewingShifts.value && selectedId.value === id && !recentPaymentDialog.value?.open) recentPaymentDialog.value?.showModal()
+}
+
+/* Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. */
+async function closeAccountDetail() {
+  if (recentPaymentDialog.value?.open) recentPaymentDialog.value.close()
+  const id = selectedId.value
+  selectedId.value = ''
+  await nextTick()
+  document.getElementById(`cashier-account-${id}`)?.focus({ preventScroll: true })
+}
+
+/* Forma la dirección donde se consulta una cuenta por su identificador. */
+function accountEndpoint(id) {
+  return `/api/pedidos/cuentas/${encodeURIComponent(id)}`
+}
+
+/* Pide al servidor la precuenta pendiente o el detalle de Cobradas, según la pestaña actual. */
+async function loadDetail(id, signal, paid) {
+  const endpoint = `/api/pedidos/caja/${paid ? 'cobradas' : 'pendientes'}/${encodeURIComponent(id)}`
+  const account = await $fetch(endpoint, { signal })
+  if (!account.servicio_terminado) throw Error('La cuenta todavía no está disponible para cobro.')
+  return account
+}
+
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
+watch([selectedId, tab], async ([id, currentTab], _, onCleanup) => {
+  selected.value = null
+  detailError.value = ''
+  printMessage.value = ''
+  printKey = undefined
+  if (!id) return
+  /* Si la persona cambia de fila, cancela la consulta anterior para que no aparezca el detalle equivocado. */
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const account = await loadDetail(id, controller.signal, currentTab !== 'pending')
+    if (!controller.signal.aborted) selected.value = account
+  } catch (error) {
+    if (!controller.signal.aborted) detailError.value = error.data?.message || error.message
+  }
+}, { immediate: true })
+
+/* Libera las imágenes y el PDF temporal cuando la vista previa se cierra. */
+function clearPdf() {
+  pdfRequest++
+  pdfPages.value.forEach(url => URL.revokeObjectURL(url))
+  pdfPages.value = []
+  if (pdfDownload.value) URL.revokeObjectURL(pdfDownload.value)
+  pdfDownload.value = ''
+  pdfLoading.value = false
+}
+
+function cashierPrebillLines(account) {
+  return account.precuenta_caja ?? account.respaldo?.precuenta ?? prebillLines(account, { includeEstimates: true })
+}
+
+function viewPdf() {
+  if (selected.value) return viewDocument('Precuenta', cashierPrebillLines(selected.value))
+}
+
+async function downloadPaidPrebill() {
+  const account = selected.value
+  if (!account?.pagada || downloadingPrebill.value) return
+  downloadingPrebill.value = true
+  printMessage.value = ''
+  try {
+    const { pdf } = await ticketDocument(cashierPrebillLines(account), 215.43)
+    if (selected.value !== account) return
+    const url = URL.createObjectURL(pdf)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `Precuenta-${code(account)}.pdf`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    if (selected.value === account) printMessage.value = 'No se pudo descargar la precuenta. Reintenta.'
+  } finally {
+    downloadingPrebill.value = false
+  }
+}
+
+/* Genera la vista previa y el PDF del mismo documento. Si se cierra la ventana durante la generación, ignora el resultado. */
+async function viewDocument(title, lines, { receipt = false } = {}) {
+  clearPdf()
+  /* Recuerda qué vista previa está activa para no usar el PDF de una ventana que ya se cerró. */
+  const request = pdfRequest
+  pdfTitle.value = title
+  receiptPreview.value = receipt
+  pdfError.value = ''
+  pdfLoading.value = true
+  if (!pdfDialog.value.open) pdfDialog.value.showModal()
+  try {
+    const result = await ticketDocument(lines, 215.43, { a4: receipt })
+    if (request === pdfRequest) {
+      pdfPages.value = result.previews.map(blob => URL.createObjectURL(blob))
+      pdfDownload.value = URL.createObjectURL(result.pdf)
+    }
+  } catch {
+    if (request === pdfRequest) pdfError.value = 'No se pudo visualizar el documento.'
+  } finally {
+    if (request === pdfRequest) pdfLoading.value = false
+  }
+}
+
+/* Arma el recibo con el importe, el cajero, la fecha y el método de pago antes de mostrarlo en A4. */
+function viewPaidReceipt() {
+  const account = selected.value
+  const paidAt = new Date(account.cobro.pagado_en)
+  return viewDocument('Recibo de pago ' + code(account), [
+    account.restaurante, '', 'RECIBO DE PAGO', '', 'Precuenta ' + code(account),
+    'Mesa ' + account.mesa, 'Cliente: ' + clientName(account.cliente_nombre),
+    'Fecha: ' + localDate.value.format(paidAt) + ' · ' + localTime.value.format(paidAt),
+    'Cajero: ' + account.cobro.cajero, 'Método: ' + (methodLabels[account.cobro.metodo]?.label ?? '—'),
+    ...(Number(account.cobro.propina) > 0 ? ['Propina: ' + money.format(account.cobro.propina)] : []),
+    '', 'Total pagado: ' + money.format(account.cobro.total), '', 'Este recibo no sustituye una factura.',
+  ], { receipt: true })
+}
+
+/* Carga las páginas del recibo antes de pedir al navegador que las imprima. */
+async function printDocumentPreview() {
+  if (!pdfPages.value.length) return
+  const receipt = window.open('', '_blank', 'popup')
+  if (!receipt) {
+    pdfError.value = 'Permite las ventanas emergentes para imprimir el documento.'
+    return
+  }
+  receipt.opener = null
+  receipt.document.title = pdfTitle.value
+  const style = receipt.document.createElement('style')
+  style.textContent = `@page { size: A4 portrait; margin: 0; } body { margin: 0; } img { display: block; width: 100%; max-width: 100%; max-height: 297mm; margin-inline: auto; break-inside: avoid; } img + img { break-before: page; }`
+  receipt.document.head.append(style)
+  /* Usa las mismas páginas que se ven en la vista previa para imprimir el documento. */
+  const images = pdfPages.value.map(url => {
+    const image = receipt.document.createElement('img')
+    image.src = url
+    receipt.document.body.append(image)
+    return image
+  })
+  try {
+    await Promise.all(images.map(image => image.decode()))
+    if (!receipt.closed) {
+      receipt.focus()
+      receipt.print()
+    }
+  } catch {
+    if (!receipt.closed) receipt.close()
+    pdfError.value = 'No se pudo preparar el documento para imprimir. Intenta de nuevo.'
+  }
+}
+
+function openAndPrintPrebill() {
+  if (!selected.value || printing.value) return
+  void viewPdf()
+  void printPrebill()
+}
+
+/* Envía la precuenta a la estación configurada. */
+async function printPrebill() {
+  const account = selected.value
+  if (!account || printing.value) return
+  const key = printKey ??= operationUuid()
+  printing.value = true
+  printMessage.value = ''
+  try {
+    await $fetch(`${accountEndpoint(account.id)}/precuenta`, {
+      method: 'POST',
+      headers: { 'X-FastRestaurant-Request': '1' },
+      body: { key, revision: account.revision, isvVistaPrevia: !account.pagada, pagada: Boolean(account.pagada) },
+    })
+    if (selected.value === account) {
+      printKey = undefined
+      printMessage.value = 'Precuenta enviada a la cola de impresión.'
+    }
+  } catch (error) {
+    if (selected.value === account) printMessage.value = error.data?.message || 'No se pudo confirmar la impresión. Reintenta.'
+  } finally {
+    printing.value = false
+  }
+}
+
+/* Actualiza el listado que corresponde a la pestaña visible para evitar consultas en segundo plano. */
+function refreshPendingAccounts() {
+  if (document.visibilityState !== 'visible') return
+  void refresh({ dedupe: 'defer' })
+  if (tab.value === 'paid') void refreshPaid({ dedupe: 'defer' })
+  if (!viewingShifts.value) void refreshShifts({ dedupe: 'defer' })
+}
+
+let pendingAccountsTimer
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
+onMounted(() => {
+  document.addEventListener('visibilitychange', refreshPendingAccounts)
+  pendingAccountsTimer = window.setInterval(refreshPendingAccounts, 5000)
+})
+/* Limpia los recursos de la pantalla antes de salir de ella. */
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshPendingAccounts)
+  window.clearInterval(pendingAccountsTimer)
+  clearPdf()
+})
+</script>
+
+<template>
+  <!-- Usa el componente EstructuraSistema para las cuentas pendientes, las cobradas y los turnos de caja. -->
+  <EstructuraSistema v-if="session" :show-search="false">
+    <main class="dashboard-main cashier-page" :class="{ 'cashier-paid': tab === 'paid' || viewingShifts }">
+      <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+      <header class="cashier-heading">
+        <h1><IconoAplicacion name="register" />Caja</h1>
+        <p>Gestión de cobros y cuentas pendientes</p>
+      </header>
+      <section v-if="shiftData" class="cashier-shift-strip" aria-label="Estado del turno">
+        <div v-if="openShift" class="cashier-shift-details">
+          <h2>Turno Abierto</h2>
+          <p>{{ shiftBoxName }}</p>
+          <p>{{ session.usuario.identificador || openShift.cajero }}</p>
+          <p>Desde {{ localDate.format(new Date(openShift.abierto_en)) }}, {{ localTime.format(new Date(openShift.abierto_en)) }}</p>
+        </div>
+        <div v-else><strong>Sin turno abierto</strong> · Abre caja para registrar cobros.</div>
+        <button type="button" class="secondary-button" @click="openShiftPanel">{{ openShift ? 'Ver turno' : 'Abrir caja' }}</button>
+      </section>
+      <div class="cashier-tabs" role="group" aria-label="Secciones de caja">
+        <!-- Botón «Pendientes de cobro». Prepara los datos de pestaña que usa esta operación. -->
+        <button type="button" :aria-pressed="tab === 'pending'" @click="tab = 'pending'">Pendientes de cobro <span v-if="pendingAccounts.length">{{ pendingAccounts.length }}</span></button>
+        <!-- Botón «Cobradas». Prepara los datos de pestaña que usa esta operación. -->
+        <button type="button" :aria-pressed="tab === 'paid'" @click="tab = 'paid'">Cobradas</button>
+        <!-- Botón «Apertura / Cierre de caja». Prepara los datos de pestaña que usa esta operación. -->
+        <button type="button" :aria-pressed="tab === 'shifts'" @click="tab = 'shifts'">Apertura / Cierre de caja</button>
+        <!-- Botón «Historial de cierres». Prepara los datos de pestaña que usa esta operación. -->
+        <button type="button" :aria-pressed="tab === 'shiftHistory'" @click="tab = 'shiftHistory'">Historial de cierres</button>
+      </div>
+
+      <div class="cashier-layout" :class="{ 'cashier-list-only': tab !== 'paid' || !selectedId }">
+        <div v-if="viewingShifts"><TurnosCaja ref="shiftPanel" :history-view="tab === 'shiftHistory'" @view-payment="openRecentPayment" @opened="goToPending" :pending-accounts="pendingAccounts" /></div>
+        <section v-else class="cashier-card cashier-list" aria-label="Listado de precuentas">
+          <div class="cashier-filters paid-filters">
+            <div class="paid-filter-top">
+              <label><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" placeholder="Buscar por cliente, precuenta o comanda…" aria-label="Buscar por cliente, precuenta o comanda"></label>
+              <label><IconoAplicacion name="calendar" /><select v-model="period" aria-label="Periodo de la cuenta">
+                <option value="">Todos los periodos</option>
+                <option v-for="year in periods" :key="year" :value="year">Ene {{ year }} – Dic {{ year }}</option>
+              </select></label>
+            </div>
+            <div class="paid-filter-bottom">
+              <!-- Selector «Filtrar por mesero». La opción elegida se usa en la lista o el formulario. -->
+              <select v-model="waiter" aria-label="Filtrar por mesero"><option value="">Todos los meseros</option><option v-for="name in waiters" :key="name">{{ name }}</option></select>
+              <!-- Selector «Método de pago». La opción elegida se usa en la lista o el formulario. -->
+              <select v-if="tab === 'paid'" v-model="paidMethod" aria-label="Método de pago"><option value="">Todos los métodos de pago</option><option v-for="method in paymentMethods" :key="method.id" :value="method.id">{{ method.label }}</option></select>
+            </div>
+          </div>
+          <p v-if="listError" class="cashier-empty" role="alert">No se pudieron consultar las precuentas. <button class="secondary-button" type="button" @click="tab === 'paid' ? refreshPaid() : refresh()">Reintentar</button></p>
+          <p v-else-if="loadingList" class="cashier-empty" role="status">Consultando precuentas…</p>
+          <p v-else-if="!rows.length" class="cashier-empty" role="status">{{ tab === 'paid' ? 'No hay precuentas cobradas que coincidan.' : 'No hay precuentas pendientes que coincidan.' }}</p>
+          <div v-else class="cashier-table-region" tabindex="0" role="region" aria-label="Tabla de precuentas">
+            <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
+            <table class="cashier-table cashier-account-table">
+              <thead><tr>
+                <th scope="col">Precuenta</th>
+                <th scope="col" :aria-sort="descending ? 'descending' : 'ascending'">
+                  <!-- Botón «Fecha y hora». Permite usar esta acción con el ratón o el teclado. -->
+                  <button class="cashier-sort" type="button" @click="descending = !descending">{{ tab === 'paid' ? 'Fecha y hora' : 'Enviada a caja' }}</button>
+                </th>
+                <th scope="col">Mesa</th><th scope="col">Cliente</th><th v-if="tab === 'pending'" scope="col">Mesero</th><th scope="col">Total</th>
+                <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+                <template v-if="tab === 'paid'"><th scope="col">Método</th><th scope="col">Cajero</th></template>
+                <th scope="col" class="cashier-row-action">Acciones</th>
+              </tr></thead>
+              <tbody>
+                <!-- Repite esta fila una vez por cada registro disponible. -->
+                <tr v-for="account in rows" :key="account.id" :class="{ 'is-selected': selectedId === account.id }" @click="selectAccount(account.id)">
+                  <th scope="row"><button class="cashier-select" :id="`cashier-account-${account.id}`" type="button" :aria-pressed="selectedId === account.id" @click.stop="selectAccount(account.id)"><span><IconoAplicacion name="receipt" /></span>{{ code(account) }}</button></th>
+                  <td class="paid-datetime">{{ localDate.format(new Date(accountDate(account))) }}<small>{{ localTime.format(new Date(accountDate(account))) }}</small></td>
+                  <td><strong>{{ account.mesa }}</strong></td><td>{{ clientName(account.cliente) }}</td><td v-if="tab === 'pending'">{{ account.mesero }}</td>
+                  <td class="paid-money"><strong>{{ money.format(account.total) }}</strong></td>
+                  <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+                  <template v-if="tab === 'paid'">
+                    <td><span class="cashier-method" :data-method="account.metodo"><IconoAplicacion v-if="methodLabels[account.metodo]" :name="methodLabels[account.metodo].icon" />{{ methodLabels[account.metodo]?.label ?? '—' }}</span></td>
+                    <td>{{ account.cajero }}</td>
+                  </template>
+                  <td class="cashier-row-action">
+                    <!-- Botón del ojo en Caja, al final de cada fila de Pendientes y Cobradas. Abre o cierra el detalle de la misma precuenta. -->
+                    <button type="button" class="icon-button cashier-view-detail" :aria-expanded="selectedId === account.id"
+                      :aria-controls="selectedId === account.id ? 'cashier-account-detail' : undefined"
+                      :aria-label="`${selectedId === account.id ? 'Cerrar' : 'Ver'} detalle de precuenta ${code(account)}`"
+                      title="Detalle de la precuenta" @click.stop="selectAccount(account.id)">
+                      <IconoAplicacion name="eye" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+          <footer v-if="rows.length" class="cashier-pagination">
+            <span>Mostrando {{ offset + 1 }} a {{ offset + rows.length }} de {{ filtered.length }} {{ tab === 'paid' ? 'cobros' : 'precuentas' }}</span>
+            <!-- Navegación que permite cambiar de sección o de página de resultados. -->
+            <nav aria-label="Páginas de precuentas">
+              <!-- Botón «Página anterior». Prepara los datos de página que usa esta operación. -->
+              <button class="icon-button previous" type="button" :disabled="page === 1" aria-label="Página anterior" @click="page--"><IconoAplicacion name="chevron" /></button>
+              <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+              <template v-if="tab === 'paid'">
+                <template v-for="(number, index) in pageNumbers" :key="index">
+                  <small v-if="number === '…'">…</small>
+                  <button v-else class="icon-button" type="button" :aria-current="number === page ? 'page' : undefined" @click="page = number">{{ number }}</button>
+                </template>
+              </template>
+              <span v-else aria-live="polite">{{ page }}</span>
+              <!-- Botón «Página siguiente». Prepara los datos de página que usa esta operación. -->
+              <button class="icon-button next" type="button" :disabled="page === pageCount" aria-label="Página siguiente" @click="page++"><IconoAplicacion name="chevron" /></button>
+            </nav>
+            <label>{{ tab === 'paid' ? 'Registros por página' : 'Pedidos por página' }} <select v-model.number="pageSize"><option v-if="tab === 'paid'" :value="5">5</option><option :value="10">10</option><option :value="20">20</option><option :value="50">50</option></select></label>
+          </footer>
+        </section>
+
+        <component v-if="selectedId" :is="tab === 'paid' ? 'section' : 'dialog'" :ref="setAccountDetail"
+          id="cashier-account-detail" class="cashier-card cashier-detail" :class="{ 'cart-confirm-dialog cashier-recent-dialog': viewingShifts, 'cashier-ticket': tab === 'pending' }"
+          aria-label="Detalle de precuenta" @close="selectedId = ''">
+          <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+          <header v-if="tab !== 'paid' && !selected" class="cashier-detail-heading">
+            <h2>{{ viewingShifts ? 'Detalle del cobro' : 'Detalle de precuenta' }}</h2>
+            <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
+            <button class="icon-button cashier-detail-close" type="button" autofocus aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
+          </header>
+          <p v-if="detailError" class="cashier-empty" role="alert">{{ detailError }}</p>
+          <p v-else-if="!selected" class="cashier-empty" role="status">{{ selectedId ? 'Consultando la precuenta…' : 'Selecciona una precuenta.' }}</p>
+          <template v-else>
+            <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+            <header class="cashier-detail-heading">
+              <div class="cashier-detail-title">
+                <h2><IconoAplicacion v-if="selected.pagada" name="receipt" />Precuenta {{ code(selected) }}</h2>
+                <span v-if="selected.pagada" class="cashier-paid-badge"><IconoAplicacion name="check" />Pagada</span>
+                <span v-else class="cashier-pending">Pendiente de cobro</span>
+              </div>
+              <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
+              <button type="button" class="icon-button cashier-detail-close" aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
+            </header>
+            <dl class="cashier-facts paid-header-facts">
+              <div class="cashier-table-fact"><IconoAplicacion v-if="selected.pagada" name="table" /><dt>Mesa</dt><dd>{{ selected.mesa }}</dd></div>
+              <div><IconoAplicacion v-if="selected.pagada" name="user" /><dt>Cliente</dt><dd :class="{ 'cashier-final-consumer': clientName(selected.cliente_nombre) === 'Consumidor final' }">{{ clientName(selected.cliente_nombre) }}</dd></div>
+              <div class="cashier-waiter-fact"><IconoAplicacion v-if="selected.pagada" name="user" /><dt>Mesero</dt><dd>{{ selected.mesero || '—' }}</dd></div>
+              <div class="cashier-date-fact"><IconoAplicacion v-if="selected.pagada" name="calendar" /><dt>Fecha y hora</dt>
+                <dd><span class="cashier-date-line">{{ localDate.format(new Date(selected.confirmado_en)) }}</span>{{ localTime.format(new Date(selected.confirmado_en)) }}</dd></div>
+            </dl>
+            <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+            <template v-if="!selected.pagada">
+            <h3>Detalle del consumo</h3>
+            <div class="cashier-items cashier-table-region" tabindex="0" role="region" aria-label="Detalle del consumo">
+              <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
+              <table class="cashier-table">
+                <thead><tr><th scope="col">Producto</th><th scope="col">Cant.</th><th scope="col">Precio unitario</th><th scope="col">Total</th></tr></thead>
+                <tbody>
+                  <!-- Repite esta fila una vez por cada registro disponible. -->
+                  <tr v-for="(item, index) in taxBreakdown.lines" :key="item.detalle_id ?? index">
+                    <th scope="row">
+                      {{ item.producto }}
+                      <small v-if="item.tasa_isv" class="cashier-line-tax">
+                        <span>Subtotal sin ISV {{ money.format(item.subtotal_sin_isv) }}</span>
+                        <span>ISV {{ item.tasa_isv }} % {{ money.format(item.importe_isv) }}</span>
+                      </small>
+                      <small v-else class="cashier-line-tax">ISV sin desglose registrado</small>
+                    </th><td>{{ quantity.format(item.cantidad) }}</td><td>{{ money.format(item.precio_unitario) }}</td><td><strong>{{ money.format(item.importe) }}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            </template>
+            <component :is="selected.pagada ? 'section' : 'details'" class="cashier-command-list" :key="selected.id">
+              <h3 v-if="selected.pagada" class="paid-command-heading">Comandas de la cuenta ({{ commandRows.length }})</h3>
+              <summary v-else class="cashier-command-toggle">Ver comandas ({{ commandRows.length }})</summary>
+              <ul v-if="commandRows.length" class="paid-commands" :class="{ 'cashier-command-scroll': commandRows.length > 5 }">
+                <li v-for="(command, index) in commandRows" :key="command.id">
+                  <details name="cashier-command">
+                    <summary class="paid-command-row">
+                      <IconoAplicacion name="chevron" />
+                      <span class="cashier-command-caption">
+                        <strong>Comanda {{ command.folio || command.codigo }}</strong>
+                        <time v-if="command.enviado_en" :datetime="command.enviado_en">{{ localTime.format(new Date(command.enviado_en)) }}</time>
+                      </span>
+                      <strong v-if="command.total != null">{{ money.format(command.total) }}</strong>
+                    </summary>
+                    <div class="paid-command-detail">
+                      <dl class="cashier-command-facts">
+                        <div v-if="command.estacion"><dt>Estación</dt><dd>{{ command.estacion }}</dd></div>
+                        <div class="cashier-command-number"><dt>Número de comanda</dt><dd>{{ index + 1 }}</dd></div>
+                        <div v-if="command.enviado_en"><dt>Fecha de envío</dt><dd>{{ localDate.format(new Date(command.enviado_en)) }}</dd></div>
+                      </dl>
+                      <!-- Botón «Ver comanda». Genera la vista previa y el PDF del mismo documento. Si se cierra la ventana durante la generación, ignora el resultado. -->
+                      <button type="button" class="secondary-button paid-command-button" @click="viewDocument('Comanda ' + (command.folio || command.codigo), command.lineas)"><IconoAplicacion name="eye" />Ver comanda</button>
+                    </div>
+                  </details>
+                </li>
+              </ul>
+              <p v-else class="cashier-empty">Esta cuenta no tiene comandas registradas.</p>
+            </component>
+            <template v-if="!selected.pagada">
+            <dl v-if="taxBreakdown.summary" class="cashier-tax-summary">
+              <div><dt>Subtotal sin ISV</dt><dd>{{ money.format(taxBreakdown.summary.subtotal) }}</dd></div>
+              <div><dt>ISV 15 %</dt><dd>{{ money.format(taxBreakdown.summary.isv15) }}</dd></div>
+              <div><dt>ISV 18 %</dt><dd>{{ money.format(taxBreakdown.summary.isv18) }}</dd></div>
+            </dl>
+            <div class="cashier-total"><strong>Total de la cuenta</strong><strong>{{ money.format(selected.total) }}</strong></div>
+            <p v-if="printMessage" class="cashier-empty" role="status">{{ printMessage }}</p>
+            <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+            <footer class="cashier-actions">
+              <!-- Botón «Visualizar PDF». Abre la precuenta. Usa la copia guardada cuando el cobro ya cuenta con respaldo. -->
+              <button type="button" class="secondary-button cashier-preview-action" @click="viewPdf"><IconoAplicacion name="eye" />Visualizar PDF</button>
+              <!-- Botón «Imprimir precuenta». Solicita que se imprima la precuenta de la cuenta pendiente que está abierta. -->
+              <button type="button" class="secondary-button cashier-print-action" :disabled="printing" @click="openAndPrintPrebill"><IconoAplicacion name="print" />Imprimir precuenta</button>
+              <!-- Botón «Registrar cobro». Prepara el formulario de cobro con la cuenta seleccionada y los valores iniciales. -->
+              <button type="button" class="primary-button" :disabled="!openShift" @click="openPayment"><IconoAplicacion name="check" />Registrar cobro</button>
+            </footer>
+            </template>
+            <template v-else-if="selected.cobro">
+              <div class="cashier-total"><strong>Total pagado</strong><strong>{{ money.format(selected.cobro.total) }}</strong></div>
+              <h3 class="paid-info-heading">Información del cobro</h3>
+              <dl class="cashier-facts paid-info">
+                <div><IconoAplicacion :name="methodLabels[selected.cobro.metodo]?.icon ?? 'receipt'" /><dt>Método de pago</dt><dd>{{ methodLabels[selected.cobro.metodo]?.label ?? '—' }}</dd></div>
+                <div><IconoAplicacion name="user" /><dt>Cajero</dt><dd>{{ selected.cobro.cajero }}</dd></div>
+                <div><IconoAplicacion name="calendar" /><dt>Fecha de cobro</dt><dd>{{ localDate.format(new Date(selected.cobro.pagado_en)) }}<br>{{ localTime.format(new Date(selected.cobro.pagado_en)) }}</dd></div>
+              </dl>
+              <p v-if="printMessage" class="cashier-empty" role="status">{{ printMessage }}</p>
+              <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+              <footer class="cashier-actions paid-actions">
+                <!-- Botón «Ver precuenta». Abre la precuenta. Usa la copia guardada cuando el cobro ya cuenta con respaldo. -->
+                <button type="button" class="secondary-button paid-prebill-button" @click="viewPdf"><IconoAplicacion name="receipt" />Ver precuenta</button>
+                <button type="button" class="secondary-button" :disabled="printing" @click="openAndPrintPrebill"><IconoAplicacion name="print" />Imprimir precuenta</button>
+                <button type="button" class="primary-button" :disabled="downloadingPrebill" @click="downloadPaidPrebill">
+                  <IconoAplicacion name="download" />{{ downloadingPrebill ? 'Preparando PDF…' : 'Descargar PDF' }}
+                </button>
+              </footer>
+            </template>
+          </template>
+        </component>
+      </div>
+      <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
+      <dialog ref="pdfDialog" class="cart-confirm-dialog cashier-pdf-dialog" aria-labelledby="cashier-pdf-title" @close="clearPdf">
+        <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+        <header><h2 id="cashier-pdf-title">{{ pdfTitle }}</h2><button class="icon-button" type="button" aria-label="Cerrar documento" autofocus @click="pdfDialog.close()"><IconoAplicacion name="close" /></button></header>
+        <p v-if="pdfLoading" role="status">Generando el documento…</p>
+        <p v-if="pdfError" role="alert">{{ pdfError }}</p>
+        <p v-if="selected && pdfTitle === 'Precuenta' && printMessage" role="status">{{ printMessage }}</p>
+        <div v-if="pdfPages.length" class="cashier-pdf-pages" tabindex="0" role="region" :aria-label="`Vista previa de ${pdfTitle}`">
+          <img v-for="(image, index) in pdfPages" :key="image" :src="image" :alt="`${pdfTitle}, página ${index + 1}`">
+        </div>
+        <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+        <footer v-if="pdfDownload" class="paid-document-actions cashier-preview-actions">
+          <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+          <template v-if="selected?.pagada && pdfTitle === 'Precuenta'">
+            <!-- Botón «Ver recibo de pago». Arma el recibo con el importe, el cajero, la fecha y el método de pago antes de mostrarlo en A4. -->
+            <button type="button" class="secondary-button" @click="viewPaidReceipt"><IconoAplicacion name="receipt" />Ver recibo de pago</button>
+            <!-- Botón «Abrir». Prepara los datos de adjunto, ventana que usa esta operación. -->
+            <button v-if="proofUrl" type="button" class="secondary-button" @click="attachmentDialog.showModal()"><IconoAplicacion name="eye" />Abrir {{ proofLabel }}</button>
+          </template>
+          <!-- Botón «Imprimir». Carga las páginas del recibo antes de pedir al navegador que las imprima. -->
+          <button v-if="receiptPreview" type="button" class="secondary-button" @click="printDocumentPreview">
+            <IconoAplicacion name="print" />Imprimir recibo
+          </button>
+          <button v-if="selected && pdfTitle === 'Precuenta'" type="button"
+            class="primary-button" :disabled="printing" @click="printPrebill">
+            <IconoAplicacion name="print" />{{ printing ? 'Enviando…' : 'Imprimir precuenta' }}
+          </button>
+          <a class="primary-button" :href="pdfDownload" :download="pdfTitle + '.pdf'"><IconoAplicacion name="download" />Descargar PDF</a>
+        </footer>
+      </dialog>
+      <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
+      <dialog ref="attachmentDialog" class="cart-confirm-dialog cashier-pdf-dialog" aria-labelledby="cashier-proof-title">
+        <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+        <header><h2 id="cashier-proof-title">{{ proofLabel === 'voucher' ? 'Voucher' : 'Comprobante' }}</h2><button class="icon-button" type="button" aria-label="Cerrar comprobante" autofocus @click="attachmentDialog.close()"><IconoAplicacion name="close" /></button></header>
+        <p>{{ selected?.comprobante?.nombre }}</p>
+        <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+        <footer v-if="proofUrl" class="paid-document-actions">
+          <a class="secondary-button" :href="proofUrl" target="_blank" rel="noopener noreferrer"><IconoAplicacion name="eye" />Abrir archivo</a>
+          <a class="primary-button" :href="proofUrl + '?descargar=1'"><IconoAplicacion name="download" />Descargar</a>
+        </footer>
+      </dialog>
+      <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
+      <dialog ref="paymentDialog" class="cart-confirm-dialog cashier-payment" aria-labelledby="cashier-payment-title" @cancel="savingPayment && $event.preventDefault()" @close="paymentAccount = null; paymentKey = null">
+        <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+        <header class="payment-heading">
+          <h2 id="cashier-payment-title"><IconoAplicacion name="receipt" />Registrar cobro</h2>
+          <!-- Botón «Cerrar». Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. -->
+          <button type="button" class="payment-close" aria-label="Cerrar" autofocus :disabled="savingPayment" @click="paymentDialog.close()"><IconoAplicacion name="close" /></button>
+        </header>
+        <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
+        <form v-if="paymentAccount" @input="paymentError = ''" @submit.prevent="savePayment">
+          <dl class="payment-summary">
+            <div><IconoAplicacion name="receipt" /><dt>Precuenta:</dt><dd>{{ code(paymentAccount) }}</dd></div>
+            <div v-if="paymentMethod === 'transfer'"><dt>Total a cobrar:</dt><dd>{{ money.format(paymentTotal / 100) }}</dd></div>
+          </dl>
+          <label class="payment-field">
+            <span>Usuario (Cajero) <b>*</b></span>
+            <span class="payment-with-icon"><IconoAplicacion name="user" /><input :value="session.usuario.nombre" readonly></span>
+          </label>
+          <fieldset class="payment-methods">
+            <legend>Método de pago <b>*</b></legend>
+            <div class="payment-options">
+              <label v-for="method in paymentMethods" :key="method.id">
+                <input v-model="paymentMethod" type="radio" name="payment-method" :value="method.id">
+                <IconoAplicacion :name="method.icon" />
+                {{ method.label }}
+                <IconoAplicacion v-if="paymentMethod === method.id" class="payment-check" name="check" />
+              </label>
+            </div>
+          </fieldset>
+          <section v-if="paymentMethod === 'transfer'" class="payment-fields" aria-labelledby="payment-details-title">
+            <h3 id="payment-details-title"><IconoAplicacion :name="paymentDetails.icon" />{{ paymentDetails.title }}</h3>
+            <label class="payment-field"><span>Banco / Entidad <b>*</b></span><select name="bank" required><option value="">Seleccionar banco</option><option v-for="bank in banks" :key="bank">{{ bank }}</option></select></label>
+            <label class="payment-field"><span>Número de referencia <b>*</b></span><input name="reference" required maxlength="60" placeholder="Ej. 9876543210" autocomplete="off"></label>
+            <label class="payment-field payment-wide"><span>Nombre del titular / remitente <b>*</b></span><span class="payment-with-icon"><IconoAplicacion name="user" /><input name="sender" required maxlength="120" @input="$event.target.value = $event.target.value.replace(/[^\p{L}\p{M} .'’\x2d]/gu, '')" placeholder="Ej. Juan Carlos Pérez"></span></label>
+            <label class="payment-field"><span>Fecha de transferencia <b>*</b></span><input name="date" type="date" :min="transferDate" :max="transferDate" required></label>
+            <label class="payment-field"><span>Hora <b>*</b></span><span class="payment-with-icon"><input ref="transferTime" name="time" type="time" required><button type="button" class="payment-close" aria-label="Abrir selector de hora" @click="openTimePicker"><IconoAplicacion name="clock" /></button></span></label>
+            <label class="payment-field payment-wide">
+              <span>Comprobante (opcional)</span>
+              <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.pdf" aria-describedby="payment-file-hint" @change="validateAttachment($event.target)">
+              <small id="payment-file-hint">PNG, JPG o PDF (máx. 5 MB)</small>
+            </label>
+            <label class="payment-field"><span>Estado de la transferencia <b>*</b></span><select name="transferStatus" required><option value="">Seleccionar estado</option><option>Confirmada</option><option>En validación</option><option>Pendiente</option></select></label>
+          </section>
+          <section class="payment-tip" :class="{ 'payment-tip-transfer': paymentMethod === 'transfer' }" aria-labelledby="payment-tip-title">
+            <h3 id="payment-tip-title"><IconoAplicacion name="coins" />Propina</h3>
+            <label class="payment-field">
+              <span>Monto de propina (opcional)</span>
+              <span class="payment-with-icon"><span>L</span><input ref="tipInput"
+                :value="customTip" inputmode="decimal" maxlength="10" placeholder="0.00"
+                @focus="customTip === '0' && $event.target.select()"
+                @input="tipRate = null; customTip = filterPaymentAmount($event)"></span>
+            </label>
+            <div class="payment-tip-options">
+              <button v-for="rate in [5, 10, 15, null]" :key="rate ?? 'other'" type="button"
+                :aria-pressed="tipRate === rate" @click="chooseTipRate(rate)">{{ rate === null ? 'Otro' : rate + '%' }}</button>
+            </div>
+          </section>
+          <dl class="payment-summary payment-totals">
+            <div>
+              <dt>{{ paymentTaxSummary ? 'Subtotal sin ISV' : 'Subtotal' }}</dt>
+              <dd>{{ money.format(paymentTaxSummary?.subtotal ?? paymentSubtotal / 100) }}</dd>
+            </div>
+            <div><dt>ISV 15 %</dt><dd>{{ paymentTaxSummary ? money.format(paymentTaxSummary.isv15) : '—' }}</dd></div>
+            <div><dt>ISV 18 %</dt><dd>{{ paymentTaxSummary ? money.format(paymentTaxSummary.isv18) : '—' }}</dd></div>
+            <div><dt>Propina{{ tipRate === null ? '' : ' (' + tipRate + '%)' }}</dt><dd>{{ tipCents === null ? '—' : money.format(tipCents / 100) }}</dd></div>
+            <div><dt>Total a cobrar</dt><dd>{{ money.format(paymentTotal / 100) }}</dd></div>
+          </dl>
+          <section v-if="paymentMethod !== 'transfer'" class="payment-fields" :class="{ 'payment-card-fields': paymentMethod === 'card' }" aria-labelledby="payment-details-title">
+            <h3 id="payment-details-title"><IconoAplicacion :name="paymentDetails.icon" />{{ paymentDetails.title }}</h3>
+            <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+            <template v-if="paymentMethod === 'cash'">
+              <label class="payment-field"><span>Monto recibido <b>*</b></span><span class="payment-with-icon"><span>L</span><input :value="cashReceived" @input="cashReceived = filterPaymentAmount($event)" inputmode="decimal" maxlength="10" required></span></label>
+              <label class="payment-field"><span>{{ changeCents < 0 ? 'Monto faltante' : 'Cambio' }}</span><output>{{ changeCents === null ? '—' : money.format(Math.abs(changeCents) / 100) }}</output></label>
+            </template>
+            <template v-else-if="paymentMethod === 'card'">
+              <label class="payment-field"><span>Marca de la tarjeta</span><select name="brand"><option value="">Seleccionar tipo</option><option>Visa</option><option>Mastercard</option><option>American Express</option><option>Otra</option></select></label>
+              <label class="payment-field"><span>Banco / Emisor</span><select name="bank"><option value="">Seleccionar banco</option><option v-for="bank in cardBanks" :key="bank">{{ bank }}</option></select></label>
+              <label class="payment-field"><span>Últimos 4 dígitos</span><input name="lastFour" inputmode="numeric" @input="digitsOnly" pattern="[0-9]{4}" maxlength="4" placeholder="Ej. 1234" autocomplete="off"></label>
+              <label class="payment-field"><span class="payment-authorization-label">Número de autorización</span><input name="authorization" inputmode="numeric" @input="digitsOnly" pattern="[0-9]{1,10}" maxlength="10" placeholder="Ej. 654321" autocomplete="off"></label>
+              <label class="payment-field payment-wide">
+                <span>Adjuntar voucher (opcional)</span>
+                <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.pdf" aria-describedby="payment-voucher-hint" @change="validateAttachment($event.target)">
+                <small id="payment-voucher-hint">PNG, JPG o PDF (máx. 5 MB)</small>
+              </label>
+            </template>
+          </section>
+          <label class="payment-field payment-notes">
+            <span><IconoAplicacion name="list" />Notas (opcional)</span>
+            <textarea v-model="paymentNotes" maxlength="200" :placeholder="paymentDetails.note" :rows="paymentMethod === 'transfer' ? 1 : 2"></textarea>
+            <small>{{ paymentNotes.length }} / 200</small>
+          </label>
+          <p v-if="paymentError" role="alert">{{ paymentError }}</p>
+          <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+          <footer>
+            <!-- Botón «Cancelar». Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. -->
+            <button type="button" class="secondary-button" :disabled="savingPayment" @click="paymentDialog.close()">Cancelar</button>
+            <button type="submit" class="primary-button" :disabled="savingPayment || tipCents === null || paymentTotal > 999999999 || paymentMethod === 'cash' && (changeCents === null || changeCents < 0)"><IconoAplicacion name="check" />{{ savingPayment ? 'Registrando…' : 'Registrar cobro' }}</button>
+          </footer>
+        </form>
+      </dialog>
+    </main>
+  </EstructuraSistema>
+</template>
+
+<style scoped>
+/* Ajusta los colores y bordes de «cajero · página». */
+.cashier-page {
+  --cash-surface: #fff;
+  --cash-ink: #18243b;
+  --cash-muted: #5d6d86;
+  --cash-soft: #f3f5f9;
+  --cash-border: #e2e7f0;
+  --cash-accent: #c91930;
+  --cash-tint: #fcebed;
+  color: var(--cash-ink);
+}
+:global(html[data-theme="dark"] .cashier-page) {
+  --cash-surface: #222632;
+  --cash-ink: #eff3fb;
+  --cash-muted: #b0bdd2;
+  --cash-soft: #2c3241;
+  --cash-border: #3a4255;
+  --cash-tint: #432831;
+}
+.cashier-heading { margin: 0 0 14px; }
+.cashier-heading h1, .cashier-detail-heading h2 {
+  display: flex; align-items: center; gap: 10px; margin: 0; overflow-wrap: anywhere;
+}
+.cashier-heading h1 { font-size: clamp(1.65rem, 3vw, 2.15rem); }
+.cashier-heading svg, .cashier-detail-heading svg { color: #e31028; flex: none; }
+.cashier-heading svg { width: 1.1em; height: 1.1em; }
+.cashier-heading p { margin: 3px 0 0; color: var(--cash-muted); }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero · pestañas». */
+.cashier-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--cash-border); margin-bottom: 14px; }
+.cashier-tabs button {
+  min-height: 44px; padding: 6px clamp(10px, 2vw, 24px); border: 0;
+  border-bottom: 2px solid transparent; background: transparent; color: var(--cash-muted); font-weight: 700;
+}
+.cashier-tabs [aria-pressed="true"] { color: #e31028; border-bottom-color: currentColor; }
+.cashier-tabs span, .cashier-pagination nav span, .cashier-select span {
+  display: inline-grid; place-items: center; background: var(--cash-tint); color: #d71329;
+}
+.cashier-tabs span { border-radius: 50%; min-width: 25px; min-height: 25px; margin-inline-start: 4px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero». */
+.cashier-layout { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 12px; }
+.cashier-card {
+  min-width: 0; padding: clamp(10px, 1vw, 15px); border: 1px solid var(--cash-border);
+  border-radius: 12px; background: var(--cash-surface);
+}
+.cashier-filters { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
+.cashier-filters label { display: flex; align-items: center; padding-inline: 9px; min-width: 0; color: var(--cash-muted); }
+.cashier-filters label, .cashier-filters select, .cashier-pagination label {
+  border: 1px solid var(--cash-border); border-radius: 8px; min-height: 44px;
+}
+.cashier-filters input, .cashier-filters select, .cashier-pagination select { background: transparent; color: var(--cash-ink); }
+.cashier-filters input { width: 100%; min-width: 0; padding: 8px; border: 0; font: inherit; font-size: .875rem; }
+.cashier-filters select { width: 100%; padding-inline: 8px; font-size: .875rem; }
+/* Ajusta el aspecto de «cajero · mesa». */
+.cashier-table-region { overflow-x: auto; }
+.cashier-table { width: 100%; color: inherit; font-size: .875rem; }
+.cashier-table :is(th, td) { padding: 8px; text-align: start; }
+/* Ajusta el tamaño y el espacio de «cajero · cuenta · mesa». */
+.cashier-account-table { border-collapse: separate; border-spacing: 0 4px; min-width: 460px; }
+.cashier-account-table thead { background: var(--cash-soft); }
+.cashier-account-table thead th { height: 44px; }
+.cashier-account-table tbody tr { cursor: pointer; }
+.cashier-account-table tbody :is(th, td) { border-block: 1px solid var(--cash-border); height: 44px; }
+.cashier-account-table tbody tr:is(.is-selected, :hover) { background: var(--cash-tint); }
+.cashier-account-table .is-selected > * { border-color: #e98591; }
+.cashier-account-table tr > :first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+/* Ajusta el aspecto de «cajero · cuenta · mesa». */
+.cashier-account-table tr > :last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
+.cashier-account-table tbody tr > :first-child { border-inline-start: 1px solid var(--cash-border); }
+.cashier-account-table tbody tr > :last-child { border-inline-end: 1px solid var(--cash-border); }
+.cashier-account-table tbody tr.is-selected > :is(:first-child, :last-child) { border-inline-color: #e98591; }
+.cashier-account-table td:nth-last-child(-n + 2) { white-space: nowrap; }
+.cashier-account-table th:has(.cashier-select) { padding-block: 0; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero». */
+.cashier-select, .cashier-sort {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0;
+  border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; white-space: nowrap;
+}
+.cashier-select span { width: 27px; height: 27px; border-radius: 7px; }
+.cashier-sort svg { width: 13px; height: 13px; color: #1766bf; transform: rotate(90deg); }
+.cashier-sort .ascending { transform: rotate(-90deg); }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero · paginación». */
+.cashier-pagination, .cashier-pagination nav, .cashier-pagination label {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+.cashier-pagination { justify-content: space-between; margin-top: 14px; color: var(--cash-muted); font-size: .78rem; }
+.cashier-pagination nav span { min-width: 34px; min-height: 34px; border-radius: 7px; }
+.cashier-pagination label { padding-inline: 6px; }
+.cashier-pagination select { min-height: 40px; border: 0; }
+.cashier-pagination .previous svg { transform: rotate(90deg); }
+.cashier-pagination .next svg { transform: rotate(-90deg); }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero · detalle». */
+.cashier-detail-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.cashier-detail-heading h2 { font-size: 1.13rem; }
+.cashier-detail-title { display: flex; flex: 1; flex-wrap: wrap; align-items: center; min-width: 0; gap: 8px; }
+.cashier-detail-close { width: 44px; height: 44px; flex: none; }
+.cashier-detail-close svg { color: var(--cash-muted); }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «cajero · pendiente». */
+.cashier-pending { border-radius: 20px; padding: 6px 9px; background: var(--cash-tint); color: #c91930; font-size: .8rem; font-weight: 600; }
+.cashier-pending::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-inline-end: 6px; background: currentColor; vertical-align: middle; }
+:global(html[data-theme="dark"] .cashier-pending), :global(html[data-theme="dark"] .cashier-tabs [aria-pressed="true"]),
+:global(html[data-theme="dark"] .cashier-select span), :global(html[data-theme="dark"] .cashier-pagination nav span) { color: #ff9cab; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero». */
+.cashier-facts {
+  display: grid; grid-template-columns: auto 1fr 1fr auto; margin: 0 0 14px; padding-block: 8px;
+  border: 1px solid var(--cash-border); border-radius: 8px; background: var(--cash-soft);
+}
+.cashier-facts div { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 5px; padding-inline: 8px; min-width: 0; }
+.cashier-facts div + div { border-inline-start: 1px solid var(--cash-border); }
+.cashier-facts svg { grid-row: span 2; align-self: center; color: var(--cash-muted); }
+.cashier-facts dt { color: var(--cash-muted); font-size: .75rem; }
+.cashier-facts dd { margin: 2px 0 0; font-size: .79rem; font-weight: 700; overflow-wrap: anywhere; }
+/* Ajusta el tamaño y el espacio de «cajero · detalle». */
+.cashier-detail h3 { margin: 0 0 10px; font-size: 1rem; }
+.cashier-items { border: 1px solid var(--cash-border); border-radius: 8px; }
+.cashier-items table { border-collapse: collapse; min-width: 280px; }
+.cashier-items thead { background: var(--cash-accent); color: #fff; }
+.cashier-items tbody th { font-weight: 600; }
+.cashier-line-tax {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 4px;
+  color: var(--cash-muted);
+  font-weight: 400;
+}
+.cashier-tax-summary { margin: 10px 0 0; }
+.cashier-tax-summary div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+}
+.cashier-tax-summary dd { margin: 0; font-weight: 600; }
+.cashier-items tbody tr + tr { border-top: 1px solid var(--cash-border); }
+.cashier-items tr > :not(:first-child) { text-align: end; white-space: nowrap; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · total». */
+.cashier-total {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 12px;
+  padding: 10px; border-radius: 8px; background: var(--cash-tint); font-size: 1.1rem;
+}
+.cashier-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--cash-border); }
+.cashier-actions button { flex: 1 0 auto; min-height: 44px; padding-inline: 7px; font-size: .78rem; }
+.cashier-actions svg, .cashier-facts svg, .cashier-select svg, .cashier-filters svg { width: 17px; height: 17px; flex: none; }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «cajero». */
+.cashier-empty { margin: 10px 0; color: var(--cash-muted); }
+.cashier-pdf-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cashier-pdf-dialog header h2 { margin: 0; }
+.cashier-pdf-pages { margin-top: 12px; background: var(--cash-soft, #eef1f5); padding: 8px; }
+.cashier-pdf-pages img { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
+.cashier-pdf-pages img + img { margin-top: 8px; }
+/* Ajusta el aspecto de «cajero · página». */
+.cashier-page :focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
+.cashier-page :is(input, select, textarea):focus-visible { outline-offset: 0; }
+.cashier-filters label:focus-within { border-color: var(--cash-muted); }
+.cashier-filters label :is(input, select):focus-visible { outline: none; }
+/* Ajusta la posición y la distribución de «cajero». */
+.cashier-layout.cashier-list-only { grid-template-columns: minmax(0, 1fr); }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media (max-width: 1150px) {
+  /* Ajusta la posición y la distribución de «cajero». */
+  .cashier-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }
+  .cashier-facts div:nth-child(3) { border: 0; }
+}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media (max-width: 975px) {
+  /* Ajusta la posición y la distribución de «cajero». */
+  .cashier-layout { grid-template-columns: minmax(0, 1fr); }
+}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media (max-width: 400px) {
+  /* Ajusta la posición y la distribución de «cajero · filtros». */
+  .cashier-filters { grid-template-columns: minmax(0, 1fr); }
+}
+.cashier-payment {
+  width: min(650px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(14px, 2.4vw, 26px);
+  border-radius: 18px;
+  overflow: auto;
+}
+.cashier-payment form { display: grid; gap: 14px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
+.payment-heading, .payment-heading h2, .payment-summary div, .payment-fields h3 {
+  display: flex; align-items: center; gap: 10px;
+}
+.payment-heading { justify-content: space-between; margin-bottom: 16px; }
+.payment-heading h2 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.85rem); }
+.payment-heading h2 svg { width: 32px; height: 32px; color: var(--cash-accent); }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pago». */
+.payment-close { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent; color: var(--cash-muted); }
+.payment-summary {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin: 0;
+  padding: 12px; border-radius: 8px; background: var(--cash-soft); font-size: .875rem;
+}
+.payment-summary dd { margin: 0; font-weight: 750; font-size: 1.1rem; overflow-wrap: anywhere; }
+.payment-summary dt:first-of-type { white-space: nowrap; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · campo». */
+.payment-field { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.cashier-payment b { color: var(--cash-accent); }
+.payment-methods { border: 0; margin: 0; min-inline-size: 0; padding: 0; }
+.payment-methods legend { padding: 0; margin-bottom: 6px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · opciones». */
+.payment-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.payment-options label {
+  position: relative; display: grid; justify-items: center; gap: 5px; text-align: center; cursor: pointer;
+  padding: 10px 3px; border: 1px solid var(--cash-border); border-radius: 9px; font-weight: 650;
+  font-size: clamp(.74rem, 2vw, .94rem);
+}
+.payment-options input { position: absolute; opacity: 0; }
+.payment-options label:has(:focus-visible) { outline: 2px solid var(--cash-accent); outline-offset: 2px; }
+.payment-options label:has(:checked) { background: var(--cash-tint); border-color: var(--cash-accent); }
+.payment-options label:has(:checked) svg, .payment-fields h3 svg { color: var(--cash-accent); }
+.payment-options label > svg { width: 26px; height: 26px; }
+.payment-options label:has(:checked) > .payment-check {
+  position: absolute; inset: 5px 5px auto auto; width: 15px; height: 15px;
+  padding: 2px; border-radius: 50%; color: #fff; background: var(--cash-accent);
+}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pago · campos». */
+.payment-tip {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  background: var(--cash-soft);
+}
+.payment-tip h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1rem;
+}
+.payment-tip h3 svg { width: 24px; height: 24px; color: var(--cash-accent); }
+.payment-tip .payment-with-icon { gap: 14px; }
+.payment-tip-transfer .payment-with-icon {
+  width: clamp(min(100%, 160px), 40%, 100%);
+}
+.payment-tip-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.payment-tip-options button {
+  min-height: 36px;
+  padding-inline: 2px;
+  border: 1px solid var(--cash-border);
+  border-radius: 7px;
+  color: inherit;
+  background: var(--cash-surface);
+}
+.payment-tip-options button[aria-pressed="true"] {
+  border-color: var(--cash-accent);
+  background: var(--cash-tint);
+  color: var(--cash-accent);
+  font-weight: 700;
+}
+.payment-summary.payment-totals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.payment-totals > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 4px 8px;
+}
+.payment-totals dd { text-align: end; }
+.payment-totals > div:last-child { background: var(--cash-tint); border-radius: 6px; font-weight: 700; }
+.payment-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
+  align-content: start;
+  padding: 12px; border: 1px solid var(--cash-border); border-radius: 9px; background: var(--cash-soft);
+}
+.payment-fields h3 { margin: 0; font-size: 1rem; }
+.payment-card-fields { container-type: inline-size; }
+.payment-card-fields > .payment-field { align-self: end; }
+.payment-authorization-label { font-size: clamp(.68rem, 4.4cqi, .85rem); }
+.payment-fields h3, .payment-wide { grid-column: 1 / -1; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
+.cashier-payment :is(input:not([type="radio"]), select, textarea, output), .payment-with-icon {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
+  border: 1px solid var(--cash-border); border-radius: 8px;
+  background: var(--cash-surface); color: var(--cash-ink); font: inherit;
+}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
+.payment-with-icon { display: flex; gap: 8px; align-items: center; padding-block: 0; }
+.payment-with-icon svg { flex: none; color: var(--cash-muted); }
+.payment-with-icon input:not([type="radio"]) { border: 0; padding: 0; min-height: 42px; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · pago». */
+.cashier-payment output { display: flex; align-items: center; font-weight: 700; background: var(--cash-border); }
+.cashier-payment .payment-field select { height: 44px; min-height: 44px; }
+.cashier-payment .payment-notes textarea { resize: vertical; min-height: 104px; }
+.cashier-payment :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
+.cashier-payment .payment-with-icon:focus-within { border-color: var(--cash-muted); }
+.cashier-payment .payment-with-icon input:focus-visible { outline: none; }
+.cashier-payment .payment-with-icon input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
+/* Ajusta el aspecto de «pago · notas». */
+.payment-notes small { justify-self: end; }
+.payment-field small { color: var(--cash-muted); }
+.payment-field ::file-selector-button {
+  margin-inline-end: 8px; padding: 5px 8px; border: 1px solid currentColor; border-radius: 5px;
+  background: transparent; color: #2464b6; font: inherit; cursor: pointer;
+}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · notas». */
+.payment-notes > span { display: flex; gap: 6px; align-items: center; }
+.cashier-payment p { margin: 0; }
+.cashier-payment footer { flex-wrap: wrap; }
+.cashier-payment footer button { min-height: 44px; min-width: min(135px, 100%); }
+.cashier-payment footer .primary-button { min-width: min(220px, 100%); }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media (max-width: 480px) {
+  /* Ajusta la posición y la distribución de «pago · campos». */
+  .payment-fields { grid-template-columns: minmax(0, 1fr); }
+  .cashier-payment footer button { flex: 1 1 auto; }
+}
+/* Cobradas */
+.cashier-paid .cashier-card { padding: clamp(12px, 1.4vw, 20px); }
+.paid-filters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 14px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «pagado · filtro». */
+.paid-filter-top, .paid-filter-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.paid-filter-top label, .paid-filter-bottom select { box-sizing: border-box; height: 44px; }
+.paid-filter-top select { border: 0; min-width: 0; min-height: 42px; }
+/* Ajusta el aspecto de «cajero · detalle». */
+.cashier-detail { container-type: inline-size; }
+.cashier-recent-dialog { width: min(650px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: var(--cash-ink); }
+.cashier-ticket {
+  --ticket-edge: 8px;
+  width: min(38rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  border: 0;
+  border-radius: 0;
+  color: var(--cash-ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+  mask:
+    conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 16px var(--ticket-edge) repeat-x,
+    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--ticket-edge) + 2px) no-repeat,
+    conic-gradient(from 315deg at 50% 100%, #000 90deg, transparent 0) bottom / 16px var(--ticket-edge) repeat-x;
+  padding: calc(10px + var(--ticket-edge)) clamp(10px, 3vw, 20px);
+}
+.cashier-ticket:focus { outline: none; }
+.cashier-ticket::backdrop { background: #17243d55; }
+.cashier-ticket .cashier-detail-heading { padding-bottom: 8px; border-bottom: 1px dashed var(--cash-border); }
+.cashier-ticket .cashier-detail-heading h2 { font-size: clamp(1.25rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
+.cashier-ticket .cashier-pending::before { content: none; }
+.cashier-ticket .paid-header-facts > div { grid-template-columns: minmax(0, 1fr); }
+.cashier-ticket .paid-header-facts :is(dt, dd) { grid-column: 1; }
+.cashier-ticket .cashier-items { max-height: min(18rem, 40dvh); overflow: auto; }
+.cashier-ticket .cashier-actions { border-top-style: dashed; }
+.cashier-preview-action { --action-ink: #23479a; --action-bg: #e9efff; }
+.cashier-print-action { --action-ink: #85400c; --action-bg: #fff4e5; }
+.cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action) {
+  background: var(--action-bg);
+  color: var(--action-ink);
+  border: 1px solid var(--action-ink);
+}
+.cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action):hover:not(:disabled) {
+  filter: brightness(.94);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cashier-ticket[open] { animation: cashier-ticket-in 230ms ease-out; }
+  @keyframes cashier-ticket-in {
+    from { opacity: 0; transform: translateY(-12px); }
+  }
+}
+.cashier-facts.paid-header-facts { grid-template-columns: auto minmax(128px, 1.2fr) minmax(0, 1.1fr) minmax(0, 1fr); }
+/* Ajusta el aspecto de «pagado». */
+.paid-header-facts div { grid-template-rows: auto 1fr; row-gap: 3px; }
+.paid-header-facts dt, .paid-header-facts dd { grid-column: 2; margin: 0; }
+.paid-header-facts svg { grid-row: 2; align-self: start; }
+.paid-header-facts .cashier-waiter-fact dd { text-wrap: balance; overflow-wrap: break-word; }
+.paid-header-facts .cashier-table-fact :is(dt, dd) { text-align: center; }
+.paid-header-facts .cashier-final-consumer { white-space: nowrap; }
+/* Ajusta la posición y la distribución de «cajero · fecha · línea». */
+.cashier-date-line { display: block; white-space: nowrap; }
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container (max-width: 420px) {
+  /* Ajusta la posición y la distribución de «cajero». */
+  .cashier-facts.paid-header-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .paid-header-facts div:nth-child(3) { border-inline-start: 0; }
+}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container (max-width: 285px) {
+  /* Ajusta la posición y la distribución de «cajero». */
+  .cashier-facts.paid-header-facts { grid-template-columns: minmax(0, 1fr); }
+  .paid-header-facts div + div { border-inline-start: 0; }
+  .paid-header-facts .cashier-table-fact { grid-template-columns: auto max-content; }
+}
+.cashier-account-table { min-width: 510px; }
+.cashier-paid .cashier-account-table { min-width: 610px; }
+/* Ajusta el tamaño y el espacio de «cajero · mesa». */
+.cashier-table .cashier-row-action { width: 1%; text-align: center; white-space: nowrap; }
+.cashier-view-detail { display: inline-grid; place-items: center; width: 44px; height: 44px; }
+.cashier-view-detail[aria-expanded="true"] { background: var(--cash-tint); color: var(--cash-ink); }
+/* Ajusta el aspecto de «cajero · pagado». */
+.cashier-paid .cashier-account-table tbody td { white-space: normal; }
+.cashier-paid .cashier-account-table :is(.paid-datetime, .paid-money) { white-space: nowrap; }
+.paid-datetime small { display: block; color: var(--cash-muted); margin-top: 3px; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · método». */
+.cashier-method, .cashier-paid-badge {
+  display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; padding: 5px 8px;
+  white-space: nowrap; font-size: .78rem; font-weight: 650; background: var(--cash-soft);
+}
+.cashier-method svg, .cashier-paid-badge svg { width: 16px; height: 16px; flex: none; }
+.cashier-method[data-method="cash"], .cashier-paid-badge { color: #137347; background: #e5f6ec; }
+.cashier-method[data-method="card"] { color: #244ca3; background: #e9efff; }
+.cashier-method[data-method="transfer"] { color: #692bad; background: #f1e9fa; }
+/* Ajusta el tamaño y el espacio de «cajero · pagado». */
+.cashier-paid-badge { padding: 8px 12px; }
+.cashier-paid-badge svg { color: inherit; }
+.cashier-paid .cashier-list { display: flex; flex-direction: column; }
+.cashier-paid .cashier-pagination { margin-top: auto; padding-top: 22px; }
+/* Ajusta los colores y bordes de «cajero · paginación». */
+.cashier-pagination [aria-current="page"] { color: var(--cash-accent); background: var(--cash-tint); border-color: transparent; }
+.cashier-paid .cashier-pagination nav button { min-width: 33px; min-height: 36px; }
+.paid-command-heading, .paid-command-detail { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.paid-command-heading { margin-bottom: 8px; }
+.paid-command-heading h3 { margin: 0; }
+.paid-command-heading button, .paid-command-detail button { min-height: 40px; font-size: .8rem; }
+.paid-command-heading svg, .paid-command-detail svg { width: 16px; height: 16px; }
+/* Ajusta el tamaño y el espacio de «pagado». */
+.cashier-command-list { margin-block: 10px; }
+.cashier-command-toggle { padding: 8px 10px; color: var(--cash-ink); background: var(--cash-soft); border-radius: 8px; cursor: pointer; font-weight: 650; }
+.cashier-command-list[open] > .cashier-command-toggle { margin-bottom: 6px; }
+.cashier-ticket .paid-command-button { color: #0f694e; background: #e1f5ec; border: 1px solid #a9dbca; }
+.paid-commands.cashier-command-scroll { max-height: min(225px, 34dvh); overflow-y: auto; }
+.paid-commands { display: grid; gap: 5px; list-style: none; margin: 0; padding: 0; }
+.paid-commands li { border: 1px solid var(--cash-border); border-radius: 8px; }
+.paid-command-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  width: 100%; min-height: 44px; padding: 7px 10px; border: 0; border-radius: 7px; cursor: pointer; list-style: none;
+  background: var(--cash-soft); color: inherit; text-align: left; font: inherit; font-size: .85rem;
+}
+.cashier-command-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+.cashier-command-caption time { color: var(--cash-muted); }
+.paid-command-row strong:first-of-type { overflow-wrap: anywhere; }
+.paid-command-row::-webkit-details-marker { display: none; }
+.paid-command-row:hover { background: var(--cash-tint); }
+.paid-command-row svg { width: 15px; height: 15px; transform: rotate(-90deg); color: var(--cash-muted); }
+/* Ajusta el aspecto de «pagado». */
+.paid-commands details[open] > .paid-command-row svg { transform: none; }
+.paid-command-detail { padding: 8px 10px; border-top: 1px solid var(--cash-border); font-size: .8rem; color: var(--cash-muted); }
+.cashier-command-facts {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  flex: 1 1 16rem; min-width: 0; gap: 8px; margin: 0; overflow-wrap: anywhere;
+}
+.cashier-command-facts dd { margin: 2px 0 0; color: var(--cash-ink); font-weight: 700; }
+.cashier-command-number { text-align: center; }
+.paid-command-detail .paid-command-button { margin-inline-start: auto; min-height: 44px; }
+.paid-info-heading { margin-top: 16px !important; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero». */
+.cashier-facts.paid-info { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding-block: 11px; }
+.paid-info div:nth-child(3) { border-inline-start: 1px solid var(--cash-border); }
+.paid-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  border-top: 0;
+}
+.paid-actions button { justify-content: center; }
+/* Ajusta el aspecto de «cajero · pagado». */
+.cashier-paid .paid-prebill-button { --action-ink: #23479a; --action-bg: #e9efff; --action-border: #b6c9f4; }
+.cashier-paid .paid-command-button { --action-ink: #0f694e; --action-bg: #e1f5ec; --action-border: #a9dbca; }
+.cashier-paid :is(.paid-prebill-button, .paid-command-button) {
+  min-height: 44px; background: var(--action-bg); color: var(--action-ink); border-color: var(--action-border);
+}
+.cashier-paid :is(.paid-prebill-button, .paid-command-button):hover:not(:disabled) {
+  background: var(--action-border);
+}
+/* Ajusta el tamaño y el espacio de «pagado · documento». */
+.paid-document-actions { margin-top: 12px; flex-wrap: wrap; }
+.paid-document-actions :is(a, button) { min-height: 44px; text-decoration: none; }
+.paid-document-actions svg { width: 16px; height: 16px; }
+.cashier-pdf-dialog .cashier-preview-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+}
+.cashier-preview-actions > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-inline: 8px;
+  text-align: center;
+  white-space: normal;
+}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media (max-width: 480px) {
+  /* Ajusta la posición y la distribución de «pagado · filtro». */
+  .paid-filter-top, .paid-filter-bottom { grid-template-columns: minmax(0, 1fr); }
+  .cashier-facts.paid-info { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .paid-info div + div, .paid-info div:nth-child(3) { border: 0; }
+}
+.cashier-shift-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-block: 1rem;
+}
+.cashier-shift-details {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cashier-shift-details h2,
+.cashier-shift-details p {
+  margin: 0;
+}
+.cashier-shift-details h2 {
+  font-size: 1.5rem;
+}
+.cashier-shift-details p {
+  font-size: 1.125rem;
+}
+</style>

@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario read. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -12,6 +13,7 @@ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('l
 const url=`http://127.0.0.1:${server.address().port}`,cookies=[];
 const headers={'Content-Type':'application/json','X-FastRestaurant-Request':'1'};
 after(async()=>{for(const cookie of cookies)await fetch(url+'/api/auth/logout',{method:'POST',headers:{...headers,cookie},body:'{}'});await new Promise(resolve=>server.close(resolve));await pool.end()});
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Lectura requiere sesión y no acepta token fabricado',async()=>{
  for(const cookie of ['',`fr_session=${'0'.repeat(64)}`])assert.equal((await fetch(url+'/api/inventario',{headers:{cookie}})).status,401);
 });
@@ -25,6 +27,7 @@ for(const[identifier,key,expected]of [['admin.prueba','TEST_ADMIN_PASSWORD',200]
  const location=summary.locations[0];if(location){const detail=await(await fetch(url+'/api/inventario/ubicaciones/'+location.id,{headers:{cookie}})).json();assert.equal(detail.products.length,location.total);assert.ok(detail.products.every(p=>typeof p.disponible==='string'&&(p.costo_unitario===null||typeof p.costo_unitario==='string')));}
  assert.match(result.headers.get('cache-control'),/no-store/);
 });
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Repositorio aísla empresa/sucursal y calcula vencidos, bloqueados, reservas y mínimos',async()=>{
  const c=await pool.connect();
  const insert=async(table,row)=>{const keys=Object.keys(row);return(await c.query(`INSERT INTO ${table}(${keys.join(',')}) VALUES(${keys.map((_,i)=>'$'+(i+1)).join(',')}) RETURNING id`,Object.values(row))).rows[0].id};

@@ -1,13 +1,18 @@
+/* Este archivo reúne la sincronización y recuperación de borradores de inventario. */
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 const scope=s=>[s.empresa_id,s.sucursal_id,s.usuario_id];
+/* Prepara los datos de identificador único que usa esta operación. */
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+/* Prepara los datos de error que usa esta operación. */
 const completedError=()=>Object.assign(new ReceiptError(409,'Esta carga ya terminó en otro dispositivo. Se cerrará el formulario.'),{reason:'DRAFT_COMPLETED'});
+/* Prepara los datos de recepción que usa esta operación. */
 async function receiptCompleted(c,s,operation){
  if(!operation)return false;
  return Boolean((await c.query('SELECT 1 FROM recepciones WHERE empresa_id=$1 AND sucursal_id=$2 AND recibido_por=$3 AND clave_operacion=$4',[...scope(s),operation])).rowCount);
 }
 const rowKeys='id mode productId lookup expanded newRegistered preparedSignature conservacion codigo nombre categoria tipo presentacion contenido unidad cantidad costo minimo ubicacion proveedor lote perecedero fabricacion vencimiento sinVencimiento motivoVencimiento temperatura condicion observaciones'.split(' ');
+/* Valida los datos que corresponden a borrador. */
 export function validateDraft(body,location){
  if(!uuid(location)||!body||!(body.revision===null||uuid(body.revision)))throw new ReceiptError(400,'Borrador o versión no válidos.');
  if(body.operation!=null&&!uuid(body.operation))throw new ReceiptError(400,'Operación de borrador no válida.');
@@ -35,6 +40,7 @@ export function validateDraft(body,location){
  if(!supplier||typeof supplier.enabled!=='boolean'||typeof supplier.name!=='string'||supplier.name.length>120)throw new ReceiptError(400,'Proveedor de borrador no válido.');
  return {revision:body.revision,operation,data:{header,rows,sharedSupplier:{enabled:supplier.enabled,name:supplier.name}}};
 }
+/* Abre una transacción para agrupar los cambios y revertirlos juntos si falla uno de los pasos. */
 async function transaction(s,fn,connection){
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Borradores habilitados únicamente en test.');
  const c=connection??await pool.connect();
@@ -50,13 +56,16 @@ async function transaction(s,fn,connection){
  }catch(e){if(!connection)await c.query('ROLLBACK');throw e}finally{if(!connection)c.release()}
 }
 const view=row=>({revision:row?.revision??null,operation:row?.operacion??null,expired:Boolean(row&&!row.contenido&&new Date(row.vence_en).getTime()<=Date.now()),draft:row?.contenido?{data:row.contenido,updatedAt:new Date(row.actualizado_en).getTime(),expiresAt:row.vence_en?new Date(row.vence_en).getTime():null}:null});
+/* Obtiene los datos que corresponden a recepción, borrador. */
 export async function getReceiptDraft(s,location,connection,operation=null){
  if(!uuid(location)||(operation!==null&&!uuid(operation)))throw new ReceiptError(400,'Ubicación u operación no válida.');
  return transaction(s,async c=>{
   const row=(await c.query(`SELECT revision,operacion,CASE WHEN vence_en>clock_timestamp() THEN contenido END AS contenido,actualizado_en,vence_en FROM borradores_recepcion WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 AND ubicacion_id=$4`,[...scope(s),location])).rows[0];return {...view(row),completed:await receiptCompleted(c,s,operation||row?.operacion)};
  },connection);
 }
+/* Prepara los datos de lista, recepción que usa esta operación. */
 export async function listReceiptDrafts(s,connection){return transaction(s,async c=>({drafts:(await c.query(`SELECT d.ubicacion_id,d.vence_en FROM borradores_recepcion d JOIN ubicaciones_inventario u ON (u.empresa_id,u.sucursal_id,u.id)=(d.empresa_id,d.sucursal_id,d.ubicacion_id) WHERE d.empresa_id=$1 AND d.sucursal_id=$2 AND d.usuario_id=$3 AND d.contenido IS NOT NULL AND d.vence_en>clock_timestamp() AND u.activa`,scope(s))).rows}),connection)}
+/* Guarda los datos que corresponden a recepción, borrador. */
 export async function saveReceiptDraft(s,location,command,connection){return transaction(s,async c=>{
  const args=[...scope(s),location];
  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`borrador:${args.join(':')}`]);

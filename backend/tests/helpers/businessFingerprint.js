@@ -1,4 +1,5 @@
 // Estado persistente que un vencimiento de borrador nunca debe modificar.
+/* Este archivo reúne las pruebas de business fingerprint. */
 export async function businessFingerprint(c){
  const result={};
  for(const table of ['insumos','categorias_insumos','proveedores','ubicaciones_inventario','recepciones','recepciones_detalle','lotes_insumos','existencias','movimientos_inventario','productos_menu','productos_sucursales','recetas','recetas_ingredientes','pedidos','pedidos_detalle']){

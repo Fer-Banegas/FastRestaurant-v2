@@ -1,9 +1,11 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de comanda cocina. */
 defineProps({ order: { type: Object, required: true }, destination: { type: String, default: 'kitchen' } })
 </script>
 
 <template>
   <article class="kitchen-slip">
+    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
     <header class="kitchen-slip-header">
       <p v-if="!order.real" class="kitchen-slip-test">Envío de prueba</p>
       <p v-if="order.business" class="kitchen-slip-business">{{ order.business }}</p>
@@ -21,6 +23,7 @@ defineProps({ order: { type: Object, required: true }, destination: { type: Stri
       <div v-if="order.schedule"><dt>Horario</dt><dd>{{ order.schedule }}</dd></div>
     </dl>
 
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section class="kitchen-slip-items">
       <h4>Pedido</h4>
       <ul>
@@ -40,12 +43,14 @@ defineProps({ order: { type: Object, required: true }, destination: { type: Stri
       </ul>
     </section>
 
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section v-if="order.customerNotes || order.instructions" class="kitchen-slip-notes">
       <h4>Indicaciones para cocina</h4>
       <p v-if="order.customerNotes">{{ order.customerNotes }}</p>
       <p v-if="order.instructions">{{ order.instructions }}</p>
     </section>
 
+    <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
     <footer>
       <span>Fin de la orden</span>
       <span>{{ order.count }} {{ order.count === 1 ? 'unidad' : 'unidades' }}</span>
@@ -54,6 +59,7 @@ defineProps({ order: { type: Object, required: true }, destination: { type: Stri
 </template>
 
 <style scoped>
+/* Ajusta los colores y bordes de «cocina». */
 .kitchen-slip { color: inherit; overflow-wrap: anywhere; }
 .kitchen-slip :is(h3, h4, p, dl, dd, ul) { margin: 0; }
 .kitchen-slip-header { border-block: 2px solid currentColor; padding: .55em 0; text-align: center; }
@@ -62,6 +68,7 @@ defineProps({ order: { type: Object, required: true }, destination: { type: Stri
 .kitchen-slip-test { text-transform: uppercase; }
 .kitchen-slip .kitchen-slip-number { margin-top: .3em; font-size: .9em; }
 .kitchen-slip .kitchen-slip-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: .65em 0; }
+/* Ajusta el tamaño y el espacio de «cocina». */
 .kitchen-slip-details > div { padding: .3em .45em; border-bottom: 1px solid currentColor; }
 .kitchen-slip-details dt { font-size: .8em; }
 .kitchen-slip-details dd { font-weight: 700; }
@@ -70,10 +77,12 @@ defineProps({ order: { type: Object, required: true }, destination: { type: Stri
 .kitchen-slip ul { list-style: none; padding: 0; }
 .kitchen-slip li { padding: .4em .55em; }
 .kitchen-slip li + li { border-top: 1px solid currentColor; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cocina · producto». */
 .kitchen-slip-product { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .65em; }
 .kitchen-slip-unit { margin: .3em 0 0 1.35em; font-size: .9em; white-space: pre-wrap; }
 .kitchen-slip-notes { margin-top: .65em; }
 .kitchen-slip-notes p { white-space: pre-wrap; }
 .kitchen-slip footer { display: flex; justify-content: space-between; gap: .5em; border-top: 1px solid currentColor; margin-top: .65em; padding-top: .35em; font-weight: 700; }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «cocina · pedido · impresión». */
 :global(.kitchen-order-print) .kitchen-slip { color: #000; font: 10pt/1.3 Arial, sans-serif; }
 </style>

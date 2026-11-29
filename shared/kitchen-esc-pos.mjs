@@ -32,7 +32,9 @@ export function kitchenTicketLines(order, destination = 'kitchen') {
     ...wrap(`Fecha: ${order.date}`),
     ...wrap(`Cliente: ${order.customer}`),
     ...wrap(`Mesero: ${order.attendedBy}`),
-    ...wrap(`${order.destinationLabel}: ${order.destination}`),
+    ...(order.tableLocation
+      ? [...wrap(`Mesa: ${order.tableNumber}`), ...wrap(`Ubicación: ${order.tableLocation}`)]
+      : wrap(`${order.destinationLabel}: ${order.destination}`)),
     ...wrap(order.channel),
     ...(order.people ? wrap(`Personas: ${order.people}`) : []),
     ...(order.schedule ? wrap(`Horario: ${order.schedule}`) : []),

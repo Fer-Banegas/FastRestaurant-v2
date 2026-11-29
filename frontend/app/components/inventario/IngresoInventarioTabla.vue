@@ -1,4 +1,5 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de ingreso inventario tabla. */
 import SelectorArchivoAdjunto from '../comunes/SelectorArchivoAdjunto.vue'
 import {inventoryDropdownPlacement,dropdownViewport} from '~/utils/inventoryDropdownPlacement.js'
 import {inventoryReceiptReturn} from '~/utils/inventoryReceiptReturn.js'
@@ -15,10 +16,12 @@ import { compatibleConservation } from '~/utils/inventoryConservation'
 import {receiptProductCompatible,receiptProjection} from '~/utils/inventoryReceiptState.js'
 import {compatibleInventoryMode,sortReceiptProducts} from '~/utils/inventoryStorageMode'
 import {receiptLineCents} from '~/utils/inventoryReceiptCost'
+/* Recibe los datos que el componente padre le pasa a esta pieza. */
 const props=defineProps({embedded:{type:Boolean,default:false},locationId:{type:String,default:''}})
 const emit=defineEmits(['registered','busy','draft','completed'])
 const {session}=useAuth(),route=useRoute()
 const returnDestination=computed(()=>inventoryReceiptReturn(route.query,locations.value.find(l=>l.id===fixedLocation.value)?.modalidad_stock))
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const receiptSupply=useState('receipt-supply-return',()=>null)
 const resumedRowId=ref(null)
 const supplyNotice=ref('')
@@ -26,33 +29,44 @@ const pendingSupply=ref(null)
 const {data,pending,error,refresh:refreshLocations,initialRead:initialLocations}=useInventoryRead('/api/inventario')
 const {data:catalog,pending:catalogPending,error:catalogError,refresh:refreshCatalog,initialRead:initialCatalog}=useInventoryRead('/api/inventario/catalogo-recepcion')
 const fieldBefore=new WeakMap()
+/* Prepara los datos de campo que usa esta operación. */
 function rememberField(event){const el=event.target;if(['INPUT','TEXTAREA'].includes(el.tagName))fieldBefore.set(el,el.value)}
 function confirmClear(event){const el=event.target,previous=fieldBefore.get(el);if(!el.hasAttribute('data-clear-without-confirmation')&&previous&&!el.value&&!['checkbox','radio'].includes(el.type)&&!window.confirm('¿Estás seguro de borrar el contenido de este campo?')){el.value=previous;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}fieldBefore.set(el,el.value)}
 // Keep these proportions independent of typed values; menus do not participate in table sizing.
+/* Define las opciones de escritorio, entrada que se usan en esta sección. */
 const desktopEntryColumnWidths = [2, 15, 10, 7, 10, 9, 12, 18, 9, 8]
 const entryColumnWidths=computed(()=>[2,5,14,9,8,9,10,10,16,10,7])
 const scrollRegion=ref(null),visibleWidth=ref(0)
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{const observer=new ResizeObserver(entries=>{visibleWidth.value=entries[0].contentRect.width});if(scrollRegion.value)observer.observe(scrollRegion.value);onBeforeUnmount(()=>observer.disconnect())})
 const productOptions=computed(()=>sortReceiptProducts(catalog.value?.products||[]))
+/* Prepara los datos de productos, fila que usa esta operación. */
 const productsForRow = row => {
  const location = locations.value.find(item => item.id === row.ubicacion)
  return productOptions.value.filter(product => receiptProductCompatible(location,product))
 }
 const sharedSupplier=reactive({enabled:false,name:''})
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const sharedSupplierQuery=ref('')
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(()=>sharedSupplier.name,value=>{sharedSupplierQuery.value=value},{flush:'sync'})
 const observationsLabel=ref(null),observationsField=ref(null),previewTop=ref(0)
 let previewAlignmentObserver
+/* Prepara los datos de vista previa que usa esta operación. */
 function alignPreviewTop(){if(observationsLabel.value&&observationsField.value)previewTop.value=observationsField.value.getBoundingClientRect().top-observationsLabel.value.getBoundingClientRect().top}
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{previewAlignmentObserver=new ResizeObserver(alignPreviewTop);if(observationsLabel.value)previewAlignmentObserver.observe(observationsLabel.value);alignPreviewTop()})
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>previewAlignmentObserver?.disconnect())
 const supplierOptions=computed(()=>catalog.value?.suppliers||[])
 let nextId=1
 const fresh=()=>({id:nextId++,mode:'existing',productId:'',lookup:'',expanded:false,newRegistered:false,preparedSignature:'',conservacion:'',codigo:'',nombre:'',categoria:'',tipo:'materia_prima',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',minimo:'',ubicacion:String(props.locationId||route.query.ubicacion||''),proveedor:sharedSupplier.enabled?sharedSupplier.name:'',lote:'',perecedero:true,fabricacion:'',vencimiento:'',sinVencimiento:false,motivoVencimiento:'',temperatura:'',condicion:'integro',observaciones:''})
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const rows=ref([fresh()]),errors=ref({}),snapshot=ref(null),dialog=ref(null),saving=ref(false),saveError=ref(''),saved=ref(null),successDialog=ref(null)
 const productosEnCarga=computed(()=>rows.value.filter(row=>row.productId||row.nombre.trim()))
 const proveedorPrimerProducto=computed(()=>productosEnCarga.value[0]?.proveedor||'')
 const proveedoresEnCarga=computed(()=>new Set(productosEnCarga.value.map(row=>row.proveedor).filter(Boolean)))
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const motivoBloqueoProveedor=computed(()=>{
  if(proveedoresEnCarga.value.size>1)return 'No se puede seleccionar: la tabla tiene distintos proveedores.'
  if(productosEnCarga.value.length>1&&productosEnCarga.value.some(row=>!row.proveedor)){
@@ -99,11 +113,13 @@ function seleccionarProveedorComun(proveedor){
 }
 
 let requestBody=null
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(saving,value=>emit('busy',value))
 const canReceive=computed(()=>session.value?.permisos.includes('inventario.recibir'))
 const header=reactive({fecha:'',hora:'',documento:'',observaciones:'',adjunto:null})
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa'}).format(new Date())
 const horaLocal=()=>new Intl.DateTimeFormat('es-HN',{timeZone:'America/Tegucigalpa',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const maxReceiptDate=ref(today())
 function alphanumericInvoice(event){const value=event.target.value.replace(/[^a-zA-Z0-9]/g,'').slice(0,30);header.documento=value;event.target.value=value}
 function validateExpiryInput(row,event){
@@ -112,24 +128,33 @@ function validateExpiryInput(row,event){
  else row.vencimiento=event.target.value
 }
 const minReceiptDate=computed(()=>{const d=new Date(maxReceiptDate.value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-3);return d.toISOString().slice(0,10)})
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const attachmentPreviewError=ref(false)
 const attachmentAlert=ref(null),attachmentError=ref(''),attachmentUrl=ref(''),attachmentInput=ref(null),activeProduct=ref(null)
 let attachmentVersion=0
+/* Prepara los datos de adjunto que usa esta operación. */
 function attachmentFailure(message){attachmentError.value=message;if(!attachmentAlert.value.open)attachmentAlert.value.showModal()}
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const previewFrame=ref(null),previewMedia=ref(null),previewImageRatio=ref(0),portraitPreviewWidth=ref(0)
 let portraitPreviewObserver
+/* Prepara los datos de vista previa que usa esta operación. */
 function fitPortraitPreview(){
  const frame=previewFrame.value,media=previewMedia.value
  if(!frame||!media||previewImageRatio.value<=0||previewImageRatio.value>=1)return
  // Use the existing media height; changing image orientation never resizes the form.
  portraitPreviewWidth.value=Math.max(0,Math.min(frame.parentElement.clientWidth-parseFloat(getComputedStyle(frame).left||0),(media.clientHeight-4)*previewImageRatio.value+6))
 }
+/* Prepara los datos de vista previa, imagen que usa esta operación. */
 function previewImageLoaded(event){if(previewMedia.value)portraitPreviewObserver?.observe(previewMedia.value);previewImageRatio.value=event.target.naturalWidth/event.target.naturalHeight;fitPortraitPreview()}
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{portraitPreviewObserver=new ResizeObserver(fitPortraitPreview);if(previewFrame.value)portraitPreviewObserver.observe(previewFrame.value);if(previewMedia.value)portraitPreviewObserver.observe(previewMedia.value)})
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>portraitPreviewObserver?.disconnect())
 const attachmentPreviewLoading=ref(false)
 let previewVersion=0,previewObjectUrl=''
+/* Libera los datos que corresponden a vista previa. */
 function releasePreview(){if(previewObjectUrl)URL.revokeObjectURL(previewObjectUrl);previewObjectUrl=''}
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(()=>header.adjunto,async value=>{
  const version=++previewVersion
  releasePreview();previewImageRatio.value=0;portraitPreviewWidth.value=0;attachmentPreviewError.value=false;attachmentPreviewLoading.value=false
@@ -145,7 +170,9 @@ watch(()=>header.adjunto,async value=>{
   finally{if(version===previewVersion)attachmentPreviewLoading.value=false}
  }
 },{flush:'sync'})
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>{previewVersion++;releasePreview()})
+/* Quita los datos que corresponden a adjunto. */
 function removeAttachment(){attachmentVersion++;header.adjunto=null;attachmentError.value='';if(attachmentInput.value)attachmentInput.value.value=''}
 async function attachInvoice(event){
  const file=event.target.files?.[0];attachmentError.value='';if(!file)return
@@ -160,6 +187,7 @@ async function attachInvoice(event){
 }
 const productMenuStyle=ref({})
 let productSearchInput,productMenuElement
+/* Prepara los datos de producto, búsqueda que usa esta operación. */
 function positionProductSearch(event){
  if(activeProduct.value===null||event?.target.closest?.('.entry-product-menu'))return
  if(!productSearchInput?.isConnected){activeProduct.value=null;return}
@@ -187,20 +215,25 @@ function positionProductSearch(event){
   bottom:'auto'
  }
 }
+/* Muestra los datos que corresponden a producto, menú. */
 function showProductMenu(element){
  productMenuElement=element
  if(element&&desktopBrowser.value)nextTick(()=>{if(element.isConnected)positionProductSearch()})
  if(element&&!desktopBrowser.value)nextTick(()=>{if(element.isConnected&&!element.matches(':popover-open'))element.showPopover?.()})
 }
+/* Abre los datos que corresponden a producto, búsqueda. */
 function openProductSearch(row,event){
  productSearchInput=event.currentTarget
  activeProduct.value=row.id
  positionProductSearch()
 }
+/* Prepara los datos de producto, búsqueda que usa esta operación. */
 function leaveProductSearch(event){
  if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))activeProduct.value=null
 }
+/* Muestra los datos que corresponden a fecha. */
 function showDate(event){try{event.target.showPicker?.()}catch{}}
+/* Prepara los datos de búsqueda que usa esta operación. */
 async function newFromSearch(row){
  if(!canReceive.value||!fixedLocation.value||!locations.value.length||saving.value||receiptSupply.value?.opening)return
  activeProduct.value=null
@@ -233,12 +266,15 @@ async function newFromSearch(row){
   if(receiptSupply.value?.opening)receiptSupply.value.opening=false
  }
 }
+/* Busca los datos que corresponden a productos. */
 const searchProducts=row=>productsForRow(row).filter(p=>p.nombre.toLocaleLowerCase().includes(row.lookup.toLocaleLowerCase())).slice(0,12)
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const draftNotice=ref(''),draftEnabled=ref(false),endedDraftDialog=ref(null)
 const owner=computed(()=>inventoryDraftScope(session.value))
 const receiptCacheScope=computed(()=>owner.value+':receipt:'+String(props.locationId||route.query.ubicacion||''))
 let draftTimer,writingDraft=false,lastEdit=0,draftOwner=''
 const meaningful=()=>Boolean(header.adjunto||header.documento||header.observaciones||rows.value.length>1||rows.value.some(r=>r.productId||r.codigo||r.nombre||r.lookup||r.cantidad||r.costo||r.proveedor||r.lote))
+/* Aplica los datos que corresponden a borrador. */
 function applySharedDraft(stored){
  dialog.value?.close()
  writingDraft=true
@@ -265,6 +301,7 @@ function applySharedDraft(stored){
 const remoteDraft=useReceiptDraftSync({location:()=>String(props.locationId||route.query.ubicacion||''),owner,
  getData:()=>meaningful()?JSON.parse(JSON.stringify({header,sharedSupplier,rows:rows.value})):null,
  restore:applySharedDraft,hasLocal:meaningful,clearLocal:()=>applySharedDraft(null),onEnded:showEndedDraft})
+/* Muestra los datos que corresponden a borrador. */
 async function showEndedDraft(){
  draftEnabled.value=false;writingDraft=true
  clearStoredDraft();dialog.value?.close();leaveDialog.value?.close()
@@ -272,12 +309,15 @@ async function showEndedDraft(){
  await nextTick()
  if(endedDraftDialog.value&&!endedDraftDialog.value.open)endedDraftDialog.value.showModal()
 }
+/* Completa los datos que corresponden a borrador. */
 function finishEndedDraft(){
  endedDraftDialog.value?.close()
  if(props.embedded)emit('completed')
  else navigateTo(returnDestination.value)
 }
+/* Prepara los datos de borrador, almacenamiento que usa esta operación. */
 function draftStorage(){try{return window.localStorage}catch{return null}}
+/* Limpia los datos que corresponden a borrador. */
 function clearStoredDraft(){
  if(owner.value){
   removeInventoryDraft(draftStorage(),receiptCacheScope.value)
@@ -287,9 +327,13 @@ function clearStoredDraft(){
  clearTimeout(draftTimer)
 }
 function scheduleExpiry(){clearTimeout(draftTimer)}
+/* Prepara los datos de borrador que usa esta operación. */
 function persistDraft(){if(!draftEnabled.value||writingDraft||saved.value||!owner.value||owner.value!==draftOwner)return;if(!meaningful()){clearStoredDraft();return}const ok=writeInventoryDraft(draftStorage(),receiptCacheScope.value,{header:{...header},sharedSupplier:{...sharedSupplier},rows:rows.value,requestBody:requestBody?{...requestBody,header:{...requestBody.header,adjunto:undefined}}:null},lastEdit||Date.now());if(!ok){draftNotice.value='El navegador no pudo guardar el borrador. Conserva esta ventana abierta.';return}scheduleExpiry((lastEdit||Date.now())+INVENTORY_DRAFT_TTL)}
+/* Prepara los datos de borrador que usa esta operación. */
 function draftChanged(){if(!draftEnabled.value||writingDraft||saved.value)return;lastEdit=Date.now();persistDraft();remoteDraft.change()}
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch([rows,header,sharedSupplier],draftChanged,{deep:true,flush:'post'})
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(async()=>{
  draftOwner=owner.value;Object.assign(header,{fecha:today(),hora:horaLocal()});const stored=readInventoryDraft(draftStorage(),receiptCacheScope.value)||readInventoryDraft(draftStorage(),owner.value)
  if(stored?.data.sharedSupplier&&stored.data.rows.every(row=>row.ubicacion===String(props.locationId||route.query.ubicacion||''))){sharedSupplier.enabled=stored.data.sharedSupplier.enabled===true;sharedSupplier.name=typeof stored.data.sharedSupplier.name==='string'?stored.data.sharedSupplier.name:''}
@@ -336,6 +380,7 @@ onMounted(async()=>{
  }
 
 })
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch([pendingSupply,catalog,data],([selection,catalogData,locationData])=>{
  if(!selection||!catalogData||!locationData)return
  pendingSupply.value=null
@@ -363,9 +408,11 @@ async function confirmLeave(){
  emit('completed')
 }
 function beforeUnload(event){if(saved.value||!meaningful())return;persistDraft();event.preventDefault();event.returnValue=''}
+/* Oculta los datos que corresponden a producto, búsqueda. */
 function dismissProductSearch(event){
  if(!productSearchInput?.parentElement?.contains(event.target))activeProduct.value=null
 }
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{
  window.addEventListener('beforeunload',beforeUnload)
  document.addEventListener('pointerdown',dismissProductSearch,true)
@@ -374,6 +421,7 @@ onMounted(()=>{
  window.visualViewport?.addEventListener('resize',positionProductSearch)
  window.visualViewport?.addEventListener('scroll',positionProductSearch)
 })
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>{
  persistDraft()
  clearTimeout(draftTimer)
@@ -386,21 +434,27 @@ onBeforeUnmount(()=>{
  window.visualViewport?.removeEventListener('scroll',positionProductSearch)
 })
 defineExpose({requestClose})
+/* Prepara los datos de hora que usa esta operación. */
 const reviewTime=value=>new Intl.DateTimeFormat('es-HN',{dateStyle:'medium',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(value))
 
 const locations=computed(()=>data.value?.locations||[])
 const columns=['#','Código','Nombre del producto','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Total de ingreso (L)','Proveedor *','Vencimiento','Acciones']
+/* Mantiene al día los datos de columnas cuando cambia la información de la que dependen. */
 const captureColumns = computed(() => desktopBrowser.value ? columns.filter(column => column !== 'Código') : columns)
 const stackedCaptureHeaders = {'Inventario actual':['Inventario','actual'],'Inventario nuevo':['Inventario','nuevo'],'Costo unitario (L)':['Costo','unitario (L)'],'Total de ingreso (L)':['Total de','ingreso (L)']}
 
 const storageMode=computed(()=>({bruto:'En bruto',porcionado:'Porcionado',mixto:'Mixta'}[locations.value.find(l=>l.id===fixedLocation.value)?.modalidad_stock]||'Sin modalidad definida'))
 const fixedLocation=computed(()=>String(props.locationId||route.query.ubicacion||''))
+/* Prepara los datos de ubicación, nombre que usa esta operación. */
 const locationName=row=>locations.value.find(l=>l.id===row.ubicacion)?.nombre||'Selecciona una ubicación desde Inventario'
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(rows,()=>{
  for(const row of rows.value)if(!row.condicion)row.condicion='integro'
 },{deep:true})
+/* Define las opciones de unidades que se usan en esta sección. */
 const units=[['lb','Libras'],['oz','Onzas'],['kg','Kilogramos'],['g','Gramos'],['L','Litros'],['ml','Mililitros'],['unidad','Unidades']]
 const packaging=['porcion','unidad','caja','bote','saco','arroba']
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(rows,()=>{for(const row of rows.value){if(row.mode==='existing'&&row.productId&&row.lookup.startsWith(row.codigo+' — '))row.lookup=row.nombre;row.sinVencimiento=!row.perecedero&&!row.vencimiento;if(row.sinVencimiento)row.motivoVencimiento='Producto no perecedero: vencimiento no aplica o no declarado.';else if(row.motivoVencimiento==='Producto no perecedero: vencimiento no aplica o no declarado.')row.motivoVencimiento=''}},{deep:true})
 
 function add(){
@@ -414,15 +468,24 @@ function chooseExisting(r){
  Object.assign(r,{productId:p.id,codigo:p.codigo,nombre:p.nombre,categoria:p.categoria,tipo:p.tipo,perecedero:p.perecedero,presentacion:p.presentacion_tipo||(p.unidad_base==='PORCION'?'porcion':p.unidad_base==='UNIDAD'?'unidad':'granel'),contenido:p.contenido_presentacion||'1',unidad:p.unidad_contenido?({L:'L',ML:'ml'}[p.unidad_contenido]||p.unidad_contenido.toLowerCase()):({KG:'kg',G:'g',OZ:'oz',LB:'lb',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'unidad',UNIDAD:'unidad'}[p.unidad_base]||''),minimo:'',cantidad:'',costo:'',expanded:false})
 }
 const hasPresentation=r=>r.mode==='new'||Boolean(productOptions.value.find(p=>p.id===r.productId)?.presentacion_tipo)
+/* Prepara los datos de contenido que usa esta operación. */
 const portionContent=r=>{const value=decimal(r.contenido);return value===null?'—':display(value)}
+/* Prepara los datos de actual que usa esta operación. */
 const currentVisible=r=>{const q=decimal(current(r));return q===null?'—':display(q)}
+/* Prepara los datos de existencias, unidad que usa esta operación. */
 const stockUnit=r=>beveragePackage(r)?'UNIDAD':r.productId?(productOptions.value.find(p=>p.id===r.productId)?.unidad_base||''):r.presentacion==='granel'?r.unidad:r.presentacion
+/* Prepara los datos de actual que usa esta operación. */
 function current(r){return r.productId?(catalog.value?.balances||[]).find(b=>b.product_id===r.productId&&b.ubicacion_id===r.ubicacion)?.cantidad||'0':'0'}
 const beveragePackage=r=>{const p=productOptions.value.find(p=>p.id===r.productId);return p?p.unidad_base==='UNIDAD'&&p.presentacion_tipo==='caja'&&p.unidad_contenido==='UNIDAD':r.mode==='new'&&r.categoria.trim().toLowerCase()==='bebidas'&&r.presentacion==='caja'&&r.unidad==='unidad'}
+/* Prepara los datos de cantidad, unidad que usa esta operación. */
 const quantityUnit=r=>String(stockUnit(r)).toUpperCase()==='UNIDAD'?'unidades':unitLabel(r)
+/* Prepara los datos de unidad que usa esta operación. */
 const captureUnit=(row,label)=>row.presentacion==='porcion'?'porcs.':label
+/* Prepara los datos de recepción, cantidad que usa esta operación. */
 const wholeReceiptQuantity=r=>packaging.includes(r.presentacion)
+/* Prepara los datos de unidad que usa esta operación. */
 const incomingUnit=r=>beveragePackage(r)?'cajas/cartones':quantityUnit(r)
+/* Prepara los datos de cantidad que usa esta operación. */
 function incomingQuantity(r){const q=decimal(r.cantidad),content=decimal(r.contenido);return q===null?null:beveragePackage(r)?content===null?null:q*content/1000000n:q}
 function projected(r){
  if(!r.productId)return '—'
@@ -430,12 +493,19 @@ function projected(r){
  return receiptProjection(current(r),incoming)
 }
 function remove(id){if(rows.value.length<=1)return;rows.value=rows.value.filter(r=>r.id!==id);errors.value={};snapshot.value=null}
+/* Prepara los datos de total, contenido que usa esta operación. */
 function totalContent(r){const a=decimal(r.cantidad),b=decimal(r.contenido);return a===null||b===null?'—':display(a*b/1000000n)}
+/* Prepara los datos de unidad, etiqueta que usa esta operación. */
 const unitLabel=r=>({KG:'kg',G:'g',LB:'lb',OZ:'oz',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'porciones',UNIDAD:'unid.',CAJA:'cajas',SACO:'sacos',BOTE:'botes',ARROBA:'arrobas'}[String(stockUnit(r)).toUpperCase()]||stockUnit(r))
+/* Prepara los datos de precio que usa esta operación. */
 const priceByPound=r=>r.presentacion==='granel'&&['KG','G','LB','OZ'].includes(String(stockUnit(r)).toUpperCase())
+/* Prepara los datos de precio, unidad que usa esta operación. */
 const priceUnit=r=>beveragePackage(r)?'caja/cartón':priceByPound(r)?'lb':unitLabel(r)
+/* Prepara los datos de línea que usa esta operación. */
 const lineCents=r=>receiptLineCents(r.cantidad,r.costo,stockUnit(r),priceByPound(r))
+/* Prepara los datos de línea, total que usa esta operación. */
 const captureLineTotal=row=>{const quantity=decimal(row.cantidad),cost=decimal(row.costo);return quantity===null||cost===null||quantity<=0n||cost<=0n?'— —':inventoryMoney(lineCents(row))}
+/* Prepara los datos de valor que usa esta operación. */
 function projectedValue(r){
  const balance=(catalog.value?.balances||[]).find(b=>b.product_id===r.productId&&b.ubicacion_id===r.ubicacion)
  if(r.productId&&balance&&balance.valor_inventario==null)return null
@@ -444,10 +514,12 @@ function projectedValue(r){
  for(const row of rows.value){if(duplicateProductRows.value.has(row.id)||row.ubicacion!==r.ubicacion||(r.productId?row.productId!==r.productId:row.productId||!r.codigo||row.codigo!==r.codigo))continue;const amount=lineCents(row);if(amount===null)return null;cents+=amount}
  return cents
 }
+/* Mantiene al día los datos de total cuando cambia la información de la que dependen. */
 const total=computed(()=>inventoryMoney(rows.value.reduce((sum,r)=>sum+(lineCents(r)??0n),0n)))
 const summaryRows=computed(()=>rows.value.filter(row=>!blankRow(row)&&prepared(row)))
 const summaryTotal=computed(()=>inventoryMoney(summaryRows.value.reduce((sum,row)=>sum+(lineCents(row)??0n),0n)))
 const duplicateProductMessage = 'Este producto ya se está ingresando en esta carga. Añade la cantidad en la primera fila de ese producto o selecciona otro.'
+/* Mantiene al día los datos de producto, filas cuando cambia la información de la que dependen. */
 const duplicateProductRows = computed(() => {
  const seen = new Set()
  const duplicates = new Set()
@@ -459,6 +531,7 @@ const duplicateProductRows = computed(() => {
  }
  return duplicates
 })
+/* Valida los datos que corresponden a filas. */
 function validateRows(candidates){
  const result={}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(header.fecha))result.header='Indica la fecha de recepción.'
@@ -491,12 +564,16 @@ function validateRows(candidates){
  }
  return result
 }
+/* Prepara los datos de fila que usa esta operación. */
 const blankRow=r=>!r.productId&&!r.nombre.trim()&&!r.categoria&&!r.cantidad&&!r.costo&&(!r.proveedor||(Boolean(sharedSupplier.name)&&r.proveedor===sharedSupplier.name))&&!r.lote&&!r.observaciones
 function combinedObservations(row){return [row.observaciones,row.perecedero&&row.conservacion?'Conservación: '+row.conservacion:''].filter(Boolean).join('\n')}
+/* Prepara los datos de fila que usa esta operación. */
 function rowSignature(row){const {expanded,preparedSignature,newRegistered,...data}=row;return JSON.stringify(data)}
 function prepared(row){return row.preparedSignature===rowSignature(row)}
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const previouslyEnteredRows=reactive(new Set())
 function previouslyEntered(row){return Boolean(row.preparedSignature)||previouslyEnteredRows.has(row.id)}
+/* Edita los datos que corresponden a campo, mensaje. */
 function editFieldMessage(row,field){
  if(!previouslyEntered(row))return ''
  const value=String(row[field]??'').trim()
@@ -506,10 +583,13 @@ function editFieldMessage(row,field){
  if(number===0n)return field==='costo'?'No puedes dejar el monto en cero.':'La cantidad debe ser mayor que cero.'
  return ''
 }
+/* Edita los datos que corresponden a fila, campo, error. */
 function editRowHasFieldError(row){return ['cantidad','costo','lookup','proveedor',...(row.sinVencimiento?[]:['vencimiento'])].some(field=>editFieldMessage(row,field))}
+/* Inicia los datos que corresponden a fila. */
 function beginRowEdit(row){
  if(row.preparedSignature)previouslyEnteredRows.add(row.id)
 }
+/* Completa los datos que corresponden a fila. */
 async function finishRowEdit(row,event){
  const element=event.currentTarget
  if(element.contains(event.relatedTarget))return
@@ -531,12 +611,18 @@ async function finishRowEdit(row,event){
 }
 
 function minimum(row){return (catalog.value?.minimums||[]).find(m=>m.product_id===row.productId&&(m.ubicacion_id===row.ubicacion||m.ubicacion_id===null))?.minimo??''}
+/* Prepara los datos de existencias que usa esta operación. */
 function noStock(row){return Boolean(row.productId)&&decimal(current(row))===0n}
+/* Prepara los datos de existencias que usa esta operación. */
 function lowStock(row){const min=decimal(minimum(row)),quantity=decimal(current(row));return Boolean(row.productId)&&min!==null&&quantity!==null&&quantity>0n&&quantity<=min}
+/* Prepara los datos de etiqueta que usa esta operación. */
 function minimumLabel(row){const value=minimum(row);return value===''?'Sin mínimo':new Intl.NumberFormat('es-HN',{maximumFractionDigits:6}).format(Number(value))+' '+(({PORCION:'porciones',UNIDAD:'unidades'}[productOptions.value.find(p=>p.id===row.productId)?.unidad_base]||productOptions.value.find(p=>p.id===row.productId)?.unidad_base||unitLabel(row)))}
+/* Busca los datos que corresponden a producto. */
 function lookupProduct(row){const value=row.lookup.trim().toLocaleLowerCase();const product=productsForRow(row).find(p=>p.nombre.toLocaleLowerCase()===value);if(product){if(product.id!==row.productId){row.productId=product.id;chooseExisting(row);row.lookup=product.nombre}}else if(row.productId){Object.assign(row,{productId:'',codigo:'',nombre:'',categoria:'',presentacion:'',contenido:'',unidad:'',cantidad:'',costo:'',proveedor:sharedSupplier.enabled?sharedSupplier.name:'',lote:'',vencimiento:'',condicion:'',preparedSignature:''})}}
 function canEnter(row){return !saving.value&&!(row.mode==='new'&&(!row.newRegistered||row.expanded))&&!Object.keys(validateRows([row])).length}
+/* Prepara los datos de fila que usa esta operación. */
 async function enterRow(row){if(!canEnter(row))return;const result=validateRows([row]);errors.value=result;if(Object.keys(result).length){if(row.mode==='new')row.expanded=true;return}row.expanded=false;row.preparedSignature=rowSignature(row);snapshot.value=null;let next=rows.value.find(r=>r.id!==row.id&&blankRow(r));if(!next&&rows.value.length<30){next=fresh();rows.value.push(next)}activeProduct.value=null;await nextTick()}
+/* Prepara los datos de móvil, fila que usa esta operación. */
 function prepareMobileRow(row){
  if(duplicateProductRows.value.has(row.id))return false
  const result=validateRows([row]);errors.value=result
@@ -545,11 +631,13 @@ function prepareMobileRow(row){
  row.preparedSignature=rowSignature(row);snapshot.value=null
  return true
 }
+/* Quita los datos que corresponden a móvil, fila. */
 function removeMobileRow(row){
  rows.value=rows.value.filter(r=>r.id!==row.id)
  if(!rows.value.length)rows.value=[fresh()]
  errors.value={};snapshot.value=null
 }
+/* Define las opciones de móvil que se usan en esta sección. */
 const mobileHelpers={duplicateMessage:row=>duplicateProductRows.value.has(row.id)?duplicateProductMessage:'',filaValida:row=>!validateRows([row])[row.id],blankRow,productsForRow,chooseExisting,wholeReceiptQuantity,newFromSearch,add,prepared,incomingUnit,priceUnit,lineCents,money:inventoryMoney,currentVisible,quantityUnit,minimumLabel,projected,validateExpiryInput,prepare:prepareMobileRow,remove:removeMobileRow}
 // Las tabletas táctiles pequeñas conservan el editor al rotar.
 const pantallaCaptura = import.meta.client ? window.matchMedia([
@@ -562,7 +650,9 @@ const capturaCompacta = ref(pantallaCaptura?.matches ?? false)
 function actualizarVistaCaptura(event) {
  capturaCompacta.value = event.matches
 }
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>pantallaCaptura?.addEventListener('change',actualizarVistaCaptura))
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>pantallaCaptura?.removeEventListener('change',actualizarVistaCaptura))
 const fichaMovilAbierta=ref(false)
 const filasRevision=computed(()=>rows.value.filter(r=>!blankRow(r)))
@@ -581,6 +671,7 @@ function erroresRevision(candidates,fechaMaxima){
  }
  return result
 }
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const reviewing=ref(false)
 const puedeRevisar=computed(()=>!reviewing.value&&!fichaMovilAbierta.value&&!saving.value&&!saved.value&&!pending.value&&!catalogPending.value&&!error.value&&!catalogError.value&&canReceive.value&&!Object.keys(erroresRevision(filasRevision.value,today())).length)
 async function review(){
@@ -601,24 +692,31 @@ async function review(){
  finally{reviewing.value=false}
 }
 const receiptPrintError=ref('')
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const preparingReceiptPrint=ref(false)
 const receiptFile=shallowRef(null)
 const preparingReceiptShare=ref(false)
 const receiptLocation=computed(()=>[...new Set(snapshot.value?.rows.map(row=>row.ubicacionNombre))].join(', ')||'No disponible')
 let receiptDetailRequest=null
+/* Prepara los datos de recepción, detalle que usa esta operación. */
 function receiptDetail(id){
  return receiptDetailRequest??=$fetch(`/api/inventario/recepciones/${encodeURIComponent(id)}`).catch(error=>{receiptDetailRequest=null;throw error})
 }
+/* Comprueba los datos que corresponden a escritorio. */
 function isDesktopBrowser(){
  return !window.FastRestaurantAndroid &&
   !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) &&
   !(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
 }
+/* Comprueba los datos que corresponden a escritorio, recepción. */
 function isDesktopReceipt(){
  return isDesktopBrowser() && !capturaCompacta.value && window.matchMedia('(pointer: fine)').matches
 }
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const desktopBrowser = ref(false)
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(() => { desktopBrowser.value = isDesktopBrowser() })
+/* Prepara para imprimir los datos que corresponden a recepción. */
 async function printRegisteredReceipt(){
  if(!saved.value||preparingReceiptPrint.value)return
  preparingReceiptPrint.value=true
@@ -634,6 +732,7 @@ async function printRegisteredReceipt(){
   preparingReceiptPrint.value=false
  }
 }
+/* Prepara los datos de recepción que usa esta operación. */
 async function prepareReceiptShare(){
  const id=saved.value?.id
  if(!id||preparingReceiptShare.value||receiptFile.value)return
@@ -648,6 +747,7 @@ async function prepareReceiptShare(){
   if(saved.value?.id===id)receiptPrintError.value='No se pudo preparar el comprobante. Pulsa Compartir comprobante para reintentar.'
  }finally{preparingReceiptShare.value=false}
 }
+/* Descarga los datos que corresponden a recepción. */
 async function downloadRegisteredReceipt(){
  receiptPrintError.value=''
  if(!receiptFile.value)await prepareReceiptShare()
@@ -660,6 +760,7 @@ async function downloadRegisteredReceipt(){
   receiptPrintError.value='No se pudo descargar el comprobante. Pulsa Generar PDF para reintentar.'
  }
 }
+/* Prepara los datos de recepción que usa esta operación. */
 async function shareRegisteredReceipt(){
  receiptPrintError.value=''
  if(!receiptFile.value)await prepareReceiptShare()
@@ -696,7 +797,9 @@ async function confirm(){
  saveError.value=message||(status===401?'La sesión venció. Inicia sesión nuevamente; el borrador se conserva.':status===403?'No tienes autorización para registrar esta recepción.':status>=500?'El servidor no pudo completar la confirmación. Conserva los datos y reintenta con la misma clave para evitar duplicados.':'No se recibió una confirmación del servidor. Comprueba la conexión con el backend y reintenta sin cambiar los datos para evitar duplicados.')}
  finally{saving.value=false}
 }
+/* Completa los datos que corresponden a recepción. */
 function finishReceipt(){successDialog.value?.close();if(props.embedded)emit('completed');else navigateTo(returnDestination.value)}
+/* Prepara los datos de recepción que usa esta operación. */
 async function newReceipt(){receiptDetailRequest=null;receiptFile.value=null;receiptPrintError.value='';clearStoredDraft();draftNotice.value='';lastEdit=0;emit('draft');Object.assign(sharedSupplier,{enabled:false,name:''});rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.hora=horaLocal();header.documento='';header.observaciones='';header.adjunto=null;await remoteDraft.load();refreshCatalog();refreshLocations()}
 await Promise.all([initialLocations, initialCatalog])
 capturaCompacta.value = pantallaCaptura?.matches ?? false
@@ -704,26 +807,35 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 <template>
  <component :is="embedded?'div':EstructuraSistema" v-if="session" view="inventario"><main class="inventory-main inventory-entry-main" :class="{'entry-compact-capture':capturaCompacta}"><header class="inventory-page-heading entry-page-heading">
    <h1 class="entry-load-title"><IconoAplicacion name="list" />Inventario a Cargar</h1>
+   <!-- Usa el componente BotonRegresarInventario para el funcionamiento de ingreso inventario tabla. -->
    <BotonRegresarInventario v-if="!embedded" class="entry-back-link" :to="returnDestination" />
    <p>Completa cada producto y el lote recibido. Agrega una fila por presentación, lote y ubicación.</p>
  </header>
 
  <p v-if="(pending&&!data)||(catalogPending&&!catalog)" role="status">Consultando ubicaciones e insumos…</p><p v-if="catalogError" role="alert">{{ catalogError }} <button type="button" class="inventory-secondary-button" @click="refreshCatalog">Reintentar catálogo</button></p><p v-if="error" role="alert">{{ error }}</p>
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="endedDraftDialog" class="entry-success-dialog entry-ended-dialog" aria-labelledby="entry-ended-title" aria-describedby="entry-ended-description" @cancel.prevent="finishEndedDraft">
   <h2 id="entry-ended-title">Esta carga ya terminó</h2>
   <p id="entry-ended-description">El inventario de esta carga ya fue registrado desde otro dispositivo. Se cerrará el formulario para evitar un ingreso duplicado.</p>
+  <!-- Botón «Cerrar». Completa los datos que corresponden a borrador. -->
   <button type="button" class="inventory-primary-button" autofocus @click="finishEndedDraft">Cerrar</button>
  </dialog>
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="leaveDialog" class="entry-success-dialog entry-leave-dialog" aria-labelledby="entry-leave-title" aria-describedby="entry-leave-description">
   <h2 id="entry-leave-title">¿Salir del ingreso de inventario?</h2>
   <p id="entry-leave-description">Tu borrador se conserva en este navegador durante 2 horas desde la última edición. Después se elimina.</p>
   <div class="entry-leave-actions">
+   <!-- Botón «Seguir editando». Prepara los datos de ventana que usa esta operación. -->
    <button type="button" class="inventory-secondary-button" autofocus @click="leaveDialog.close()">Seguir editando</button>
+   <!-- Botón «Salir del ingreso». Permite usar esta acción con el ratón o el teclado. -->
    <button type="button" class="inventory-primary-button" @click="confirmLeave">Salir del ingreso</button>
   </div>
  </dialog>
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="successDialog" class="entry-success-dialog entry-registered-dialog" aria-labelledby="entry-success-title" @cancel.prevent>
+  <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
   <template v-if="saved">
+   <!-- Botón «Volver al panel de inventario». Completa los datos que corresponden a recepción. -->
    <button type="button" class="dialog-close" aria-label="Volver al panel de inventario" @click="finishReceipt"><IconoAplicacion name="close" /></button>
    <span class="entry-success-mark" aria-hidden="true"><IconoAplicacion name="check" /></span>
    <h2 id="entry-success-title">Recepción registrada</h2>
@@ -738,8 +850,11 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
    </dl>
    <p v-if="receiptPrintError" role="status">{{ receiptPrintError }}</p>
    <div class="entry-success-actions" :class="{'entry-success-actions-desktop':isDesktopReceipt()}">
+    <!-- Botón de esta sección. Prepara para imprimir los datos que corresponden a recepción. -->
     <button type="button" class="inventory-secondary-button" :disabled="preparingReceiptPrint" @click="printRegisteredReceipt">{{ preparingReceiptPrint ? 'Preparando…' : 'Imprimir' }}</button>
+    <!-- Botón «Generar PDF». Descarga los datos que corresponden a recepción. -->
     <button v-if="isDesktopReceipt()" type="button" class="inventory-secondary-button" :disabled="preparingReceiptShare" @click="downloadRegisteredReceipt">Generar PDF</button>
+    <!-- Botón de esta sección. Prepara los datos de recepción que usa esta operación. -->
     <button type="button" class="inventory-primary-button" :disabled="preparingReceiptShare" @click="shareRegisteredReceipt">{{ preparingReceiptShare ? 'Preparando…' : 'Compartir comprobante' }}</button>
    </div>
   </template>
@@ -749,10 +864,13 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <p v-if="draftNotice" class="entry-draft-status" role="status">{{ draftNotice }}</p>
  <p v-if="saveError&&!snapshot" class="inventory-validation-banner" role="alert">{{ saveError }}</p>
  <div class="entry-draft-status" role="status"><span>{{ remoteDraft.message.value }}</span>
+  <!-- Botón «Cargar versión del servidor». Prepara los datos de borrador que usa esta operación. -->
   <button v-if="!remoteDraft.ready.value||remoteDraft.conflict.value" type="button" class="inventory-secondary-button" :disabled="remoteDraft.loading.value" @click="remoteDraft.load()">Cargar versión del servidor</button>
   <button v-else-if="remoteDraft.message.value.startsWith('No se pudo guardar')" type="button" class="inventory-secondary-button" @click="remoteDraft.flush().catch(()=>{})">Reintentar guardado</button>
  </div>
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="attachmentAlert" class="entry-attachment-alert" aria-labelledby="attachment-alert-title"><h2 id="attachment-alert-title">No se pudo adjuntar el archivo</h2><p>{{ attachmentError }}</p><p v-if="header.adjunto">El documento anterior permanece adjunto.</p><footer><button type="button" class="inventory-primary-button" @click="attachmentAlert.close()">Entendido</button></footer></dialog>
+ <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
  <form @click="e=>{if(e.target.type==='date')showDate(e)}" @focusin="rememberField" @change="confirmClear" :inert="Boolean(saved)||saving||remoteDraft.blocked.value" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2></div></header>
  <div class="entry-reception-description"><span><strong>Usuario responsable:</strong> {{ session.usuario.nombre }}</span><span><strong>Sucursal:</strong> {{ session.sucursal.nombre }}</span><span><strong>Moneda:</strong> Lempiras (HNL)</span><span><strong>Modalidad de carga:</strong> {{ storageMode }}</span></div>
  <div class="entry-reception-layout"><div class="entry-reception-fields">
@@ -760,9 +878,11 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
    :min="minReceiptDate" :max="maxReceiptDate" required @opening="maxReceiptDate=today()">
    <small>Desde {{ minReceiptDate }} hasta {{ maxReceiptDate }}.</small>
  </CalendarioVencimiento><label ref="observationsLabel" class="entry-header-observations"><span class="entry-field-title">Observaciones de la recepción</span><textarea ref="observationsField" v-model="header.observaciones" maxlength="500" rows="5" /></label><label class="entry-header-location"><span class="entry-field-title">Ubicación</span><input :value="locations.find(l=>l.id===fixedLocation)?.nombre||'Sin ubicación seleccionada'" disabled aria-label="Ubicación de la recepción" /></label><label class="entry-header-document"><span class="entry-field-title">Número de factura / documento</span><input v-model="header.documento" type="text" pattern="[a-zA-Z0-9]{0,30}" maxlength="30" @input="alphanumericInvoice" /></label><section class="entry-invoice"><label class="entry-invoice-upload"><span><span class="entry-field-title">Adjuntar factura</span> <small class="entry-attachment-formats">PDF, JPG, PNG, HEIC/HEIF · Máx. 7 MB</small></span><SelectorArchivoAdjunto :file-name="header.adjunto?.nombre || ''"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /></SelectorArchivoAdjunto></label></section></div></div><aside v-show="header.adjunto" :style="{'--preview-start':previewTop+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div ref="previewFrame" class="entry-invoice-preview" :class="{'is-empty': !header.adjunto,'is-portrait':previewImageRatio>0&&previewImageRatio<1}" :style="{'--portrait-preview-width':portraitPreviewWidth+'px'}"><template v-if="header.adjunto"><div ref="previewMedia" class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><p v-else-if="attachmentPreviewLoading" class="entry-preview-error" role="status">Preparando vista previa HEIC…</p><img v-else-if="!attachmentPreviewError" :src="attachmentUrl" alt="Vista previa de la factura" @load="previewImageLoaded" @error="attachmentPreviewError=true" /><p v-else class="entry-preview-error">Este navegador no pudo mostrar la imagen. El archivo original sigue adjunto.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside>
+ <!-- Agrupa la parte de la pantalla llamada «Proveedor de la carga». -->
  <section class="entry-shared-supplier" aria-label="Proveedor de la carga">
   <p id="entry-shared-help" class="entry-shared-help" role="status"
     :class="{'is-warning':bloqueaActivarProveedor || (sharedSupplier.enabled && bloqueaEditarProveedor)}">
+   <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
    <template v-if="bloqueaActivarProveedor">{{ motivoBloqueoProveedor }}</template>
    <template v-else-if="sharedSupplier.enabled && bloqueaEditarProveedor">{{ motivoBloqueoEdicion }}</template>
    <template v-else>Se aplica a las filas sin proveedor.</template>
@@ -786,7 +906,9 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 
  <p class="inventory-preview-note entry-capture-help entry-desktop-only">Selecciona un insumo por nombre para reabastecerlo. Se completan sus datos de catálogo. Completa los datos del producto y pulsa Ingresar para preparar la siguiente fila. Solo Confirmar registra la recepción. El total proyectado es estimado; el servidor valida el saldo al confirmar.</p>
  <p v-if="errors.header" role="alert" class="inventory-validation-banner">{{ errors.header }}</p>
+ <!-- Usa el componente CapturaRecepcionMovil para el funcionamiento de ingreso inventario tabla. -->
  <CapturaRecepcionMovil :visible="capturaCompacta" :resumed-row-id="resumedRowId" :rows="rows" :helpers="mobileHelpers" :errors="errors" :supplier-options="supplierOptions" :shared-supplier="sharedSupplier" :min-expiry="maxReceiptDate" :busy="saving" @editando="fichaMovilAbierta=$event" />
+ <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
  <section class="entry-capture-table entry-desktop-only" :class="{ 'entry-desktop-header': desktopBrowser, 'entry-has-portions': rows.some(row=>row.presentacion==='porcion') }">
  <h3 class="inventory-list-title">Productos a ingresar</h3>
  <div ref="scrollRegion" :style="{'--entry-visible-width':visibleWidth+'px'}" class="inventory-entry-scroll inventory-entry-compact" role="region" aria-label="Captura de inventario" tabindex="0"><table class="inventory-entry-grid" role="table" aria-label="Productos a ingresar"><colgroup><col v-for="(width,index) in (desktopBrowser ? desktopEntryColumnWidths : entryColumnWidths)" :key="index" :style="{width:width+'%'}" /></colgroup><thead role="rowgroup"><tr role="row"><th v-for="c in captureColumns" role="columnheader" :key="c" scope="col" :aria-label="c||'Acciones'" :class="{'entry-header-field': ['Código','Nombre del producto','A ingresar','Costo unitario (L)','Proveedor *','Vencimiento'].includes(c), 'entry-header-emphasis': ['Nombre del producto','Inventario actual','A ingresar','Inventario nuevo','Costo unitario (L)','Total de ingreso (L)','Proveedor *','Vencimiento','Acciones'].includes(c)}"><template v-if="stackedCaptureHeaders[c]"><span v-for="line in stackedCaptureHeaders[c]" :key="line" class="entry-header-line">{{ line }}</span></template><template v-else>{{ c }}</template></th></tr></thead><TransitionGroup name="receipt-row" tag="tbody" role="rowgroup"><template v-for="(r,index) in rows" :key="r.id"><tr role="row" @focusin="beginRowEdit(r)" @focusout="finishRowEdit(r,$event)" :class="{'entry-portioned-row':r.presentacion==='porcion'}">
@@ -814,9 +936,12 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  <datalist id="entry-categories"><option v-for="c in ['Carnes','Pescados','Mariscos','Granos','Condimentos','Panificación','Bebidas','Verduras','Frutas','Lácteos']" :key="c" :value="c" /></datalist>
 
 
+ <!-- Agrupa la parte de la pantalla llamada «Total de la carga». -->
  <section class="entry-load-summary" aria-label="Total de la carga"><div class="entry-summary-heading"><IconoAplicacion name="cart" /><div><h3>Total carga</h3><p>{{ summaryRows.length }} insumos · Valor de los productos a ingresar</p></div></div><div class="entry-summary-products"><IconoAplicacion name="box" /><div><span>Productos</span><strong>{{ summaryRows.length }} <small>insumos</small></strong></div></div><div class="inventory-entry-total entry-summary-amount" aria-live="polite"><IconoAplicacion name="coins" /><div><span>Total estimado</span><strong>{{ summaryTotal }}</strong></div></div></section>
+ <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
  <footer class="management-form-footer inventory-entry-review-footer"><button type="submit" class="inventory-primary-button" :disabled="!puedeRevisar">Confirmar ingreso</button></footer>
  </form>
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="dialog" class="inventory-confirm-dialog entry-review-dialog" aria-labelledby="entry-review-title"><header class="entry-review-heading"><div><h2 id="entry-review-title">Revisión y Confirmación de Inventario</h2><p>Comprueba los productos y valores antes de registrar la recepción.</p></div><button type="button" class="dialog-close entry-review-close" :disabled="saving" aria-label="Cerrar revisión" @click="dialog.close()"><IconoAplicacion name="close" /></button></header>
  <div v-if="snapshot" class="entry-review-content">
  <dl class="entry-review-metadata">
@@ -830,6 +955,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  </dl>
  <div class="entry-review-summary">
  <div class="entry-review-table-scroll entry-desktop-only"><table class="entry-review-table"><thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Inventario actual</th><th>A ingresar</th><th>Inventario nuevo</th><th>Costo unitario</th><th>Total de ingreso</th><th>Proveedor</th><th>Vencimiento</th><th>Observaciones</th></tr></thead><tbody><tr v-for="(r,index) in snapshot.rows" :key="r.id" class="inventory-entry-review"><td>{{ index+1 }}</td><td>{{ r.codigo }}</td><td><strong>{{ r.nombre }}</strong></td><td><strong>{{ r.currentLabel }} {{ r.unitLabel }}</strong></td><td>{{ r.cantidad }} {{ r.incomingUnit }}</td><td>{{ r.projectedLabel }} {{ r.unitLabel }}</td><td>L {{ r.costo }} / {{ r.priceUnit }}</td><td><strong>{{ r.lineTotal }}</strong></td><td>{{ r.proveedor }}</td><td>{{ r.vencimiento || 'No declarado' }}</td><td>{{ combinedObservations(r) || 'Sin observaciones' }}<small v-if="r.lote">Lote: {{ r.lote }}</small></td></tr></tbody></table></div>
+ <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
  <table class="receipt-mobile-review" aria-label="Listado de productos de la carga">
   <thead>
    <tr>
@@ -841,6 +967,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
    </tr>
   </thead>
   <tbody>
+   <!-- Repite esta fila una vez por cada registro disponible. -->
    <tr v-for="(r,index) in snapshot.rows" :key="r.id">
     <td>{{ index + 1 }}</td>
     <th scope="row">{{ r.nombre }}</th>
@@ -870,6 +997,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 </template>
 
 <style scoped>
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .entry-page-heading{
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
@@ -887,6 +1015,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   white-space:nowrap;
 }
 .entry-page-heading p{grid-column:1}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
 .entry-load-title{display:flex;gap:12px;align-items:center;white-space:nowrap}
 .entry-load-title svg{width:1.2em;height:1.2em;flex:none;color:#ef1028}
 .inventory-entry-main .inventory-entry-grid th:first-child{width:3%}
@@ -894,18 +1023,22 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid th:nth-child(3){width:16%}
 .inventory-entry-main .inventory-entry-grid td.entry-row-number{text-align:center;font-weight:600}
 .inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{max-width:130px;padding:5px}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada». */
 .entry-integrity-check{display:flex;align-items:center;gap:5px;font-size:10px;margin-top:4px;color:#526174}
 .entry-integrity-check input{width:14px!important;height:14px!important;min-height:14px!important}
 .inventory-entry-main .entry-row-actions .entry-delete-row{color:#e71932;display:flex;justify-content:center;background:transparent;border:0}
+/* Ajusta el tamaño y el espacio de «entrada · fila». */
 .entry-delete-row svg{width:20px;height:20px}
 .entry-load-summary{display:grid;grid-template-columns:1.6fr .65fr 1fr;gap:18px;align-items:center;border:1px solid #d9e3f0;background:#f0f5fb;border-radius:12px;padding:16px 20px;color:#334861}
 .entry-summary-heading{display:flex;align-items:center;gap:14px}.entry-summary-heading>svg{width:34px;height:34px}
+/* Ajusta el tamaño y el espacio de «entrada». */
 .entry-load-summary h3,.entry-load-summary p{margin:0}.entry-load-summary p,.entry-load-summary span{font-size:12px;color:#6d8098}
 .entry-load-summary>div+div{border-left:1px solid #d2dce9;padding-left:20px}
 .entry-load-summary strong{display:block;font-size:24px}.entry-load-summary small{font-size:13px;font-weight:400}
 .entry-load-summary .inventory-entry-total{color:#155de2;text-align:right}
 
 
+/* Ajusta el aspecto de «inventario · entrada». */
 .inventory-entry-main .inventory-entry-grid td:not([colspan]){
  --entry-control:#fbfcfd;--entry-ink:#26364a;--entry-muted:#586779;--entry-lines:#d0d5dc;--entry-surface:#eef0f3;color-scheme:light;
 }
@@ -916,6 +1049,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7){text-align:center}
 .inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7) input{text-align:center}
 .inventory-entry-main .entry-stock-warning{display:block;text-align:center;color:#b94e0c!important;font-weight:600;font-size:11px;margin-top:4px}
+/* Ajusta los colores y bordes de «inventario · entrada». */
 .inventory-entry-main .inventory-entry-grid .entry-delete-row{background:#e9edf2;color:#536174;border-color:#cbd2db}
 
 .inventory-entry-main .entry-row-actions .entry-detail-button{display:block;width:100%;margin:0 0 5px}
@@ -923,6 +1057,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .entry-row-actions .entry-insert-row:disabled{opacity:.45;cursor:not-allowed}
 .inventory-entry-main .inventory-entry-grid td[data-label="A ingresar"] input,.inventory-entry-main .inventory-entry-grid td[data-label="Costo unitario (L)"] input{max-width:74px}
 
+/* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · fila». */
 .entry-delete-row{margin-top:5px;color:var(--color-primary,#f20b26)}
 .inventory-entry-main .inventory-entry-grid{min-width:1120px;width:100%;table-layout:fixed}
  .inventory-entry-main .inventory-entry-grid :is(th,td){min-width:0}
@@ -932,12 +1067,14 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid th:nth-child(9){width:11%}
 
 .inventory-entry-main .inventory-entry-grid input:disabled{opacity:1;background:var(--entry-surface);color:var(--entry-muted);cursor:default}
+/* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .inventory-entry-grid .entry-code-matte{max-width:76px;background:color-mix(in srgb,var(--entry-control),#808080 20%);border-style:dashed}
 .inventory-entry-main .inventory-entry-grid td:last-child:not([colspan]) .entry-detail-button{max-width:none;padding:5px;font-size:11px}
 .entry-insumo-actions{grid-column:span 2;display:flex;flex-wrap:wrap;align-self:end;align-items:center;gap:10px;padding-bottom:4px}
 .entry-insumo-actions button{width:auto;min-height:38px;padding:9px 13px;font-size:12px}
 .entry-insumo-actions small{flex-basis:100%}
-@media(max-width:650px){.entry-insumo-actions{grid-column:1/-1}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:650px){/* Ajusta el aspecto de «entrada». */ .entry-insumo-actions{grid-column:1/-1}}
 .inventory-entry-main .inventory-pack-grid textarea{background:var(--entry-control);color:var(--entry-ink);border-color:var(--entry-lines)}
 .inventory-entry-main .inventory-entry-bottom{display:flex;justify-content:space-between;gap:16px;align-items:center}
 .inventory-entry-main .inventory-entry-total{margin-left:auto;text-align:right;flex-shrink:0}
@@ -945,13 +1082,16 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-pack-grid>.entry-header-observations{display:flex;flex-direction:column}
 .inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{flex:1;height:106px;min-height:106px;max-height:106px;margin:0;box-sizing:border-box}
 .inventory-entry-main .entry-perishable-note textarea{min-height:58px}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .inventory-pack-grid{gap:12px;grid-template-rows:58px 58px;grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr)}
 .inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:3;grid-row:1/3}
 .inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;grid-row:2}
 .inventory-entry-main .entry-expanded-panel{position:static;max-width:100%;overflow:visible}
 .inventory-entry-main .inventory-entry-scroll{overflow-x:auto}
-@media(max-width:1000px){.inventory-entry-main .inventory-pack-grid{grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:100px;min-height:100px;flex:auto}.inventory-entry-main .inventory-entry-scroll{overflow-x:auto}.inventory-entry-main .inventory-entry-grid{min-width:1120px}.inventory-entry-main .entry-expanded-panel{position:static;max-width:var(--entry-visible-width,100%)}.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/-1;grid-row:2}}
-@media(max-width:560px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-location,.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-row:auto;grid-column:1}.inventory-entry-main .inventory-entry-bottom{flex-wrap:wrap}.inventory-entry-main .inventory-entry-total{margin-left:auto}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:1000px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:100px;min-height:100px;flex:auto}.inventory-entry-main .inventory-entry-scroll{overflow-x:auto}.inventory-entry-main .inventory-entry-grid{min-width:1120px}.inventory-entry-main .entry-expanded-panel{position:static;max-width:var(--entry-visible-width,100%)}.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/-1;grid-row:2}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:560px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-location,.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-row:auto;grid-column:1}.inventory-entry-main .inventory-entry-bottom{flex-wrap:wrap}.inventory-entry-main .inventory-entry-total{margin-left:auto}}
 
 .inventory-entry-main .inventory-entry-grid th:nth-child(1){width:3%}
 .inventory-entry-main .inventory-entry-grid th:nth-child(2){width:7%}
@@ -959,9 +1099,11 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 
 /* Numbering is part of the normal grid, without legacy frozen-column offsets. */
 .inventory-entry-main .inventory-entry-grid :is(th,td):not([colspan]){position:static!important;left:auto!important;box-shadow:none!important}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · productos». */
 .entry-summary-products,.entry-summary-amount{display:flex;align-items:center;gap:14px}
 .entry-summary-products>svg,.entry-summary-amount>svg{width:36px;height:36px;flex-shrink:0}
 .entry-summary-amount{justify-content:flex-end}
+/* Ajusta el aspecto de «inventario · entrada». */
 :global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan])){
  --entry-control:#252b39;--entry-ink:#edf1f9;--entry-muted:#bac5d8;--entry-lines:#ffffff2e;--entry-surface:#293040;color-scheme:dark;
 }
@@ -976,6 +1118,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 :global(html[data-theme=dark] .inventory-entry-main .entry-stock-warning){color:#ffd075!important}
 :global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid .entry-delete-row){background:#252b39;color:#ff8b9a;border-color:#66738a}
 :global(html[data-theme=dark] .inventory-entry-main .entry-load-summary){background:#2b3242;border-color:#52617a;color:#edf1f9}
+/* Ajusta los colores y bordes de «inventario · entrada». */
 :global(html[data-theme=dark] .inventory-entry-main .entry-load-summary span),
 :global(html[data-theme=dark] .inventory-entry-main .entry-load-summary p){color:#bdc9de}
 :global(html[data-theme=dark] .inventory-entry-main .entry-load-summary .inventory-entry-total){color:#91b6ff}
@@ -986,15 +1129,19 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid th:nth-child(9){width:10%}
 .inventory-entry-main .inventory-entry-grid th:nth-child(11){width:15%}
 .inventory-entry-main .entry-row-actions .entry-delete-row{background:transparent!important;border:0!important;width:32px;height:32px;margin:0 auto;display:flex;align-items:center;justify-content:center}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · campos». */
 .entry-identity-fields{display:grid;grid-template-columns:1.2fr 1fr .6fr;gap:12px;margin-bottom:14px}
 .entry-identity-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px}
 .entry-identity-fields input{height:36px;border:1px solid var(--entry-lines);border-radius:7px;background:var(--entry-control);color:var(--entry-muted);padding:7px}
+/* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · ventana». */
 .entry-review-dialog{width:min(1500px,96vw);max-width:96vw;max-height:90dvh;padding:0;overflow:auto;background:var(--entry-surface,#22232e);color:var(--entry-ink,#e7ebf4);border:1px solid #657189;border-radius:18px}
 .entry-review-dialog:modal {
   inset: 0;
   margin: auto;
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (min-width: 781px) {
+  /* Ajusta el tamaño y el espacio de los elementos que coinciden con dashboard-shell. */
   .dashboard-shell:not(.sidebar-hidden) .entry-review-dialog {
     --entry-review-sidebar: var(--inventory-sidebar-width, var(--shell-sidebar-width));
     width: min(1500px, calc((100% - var(--entry-review-sidebar)) * .96));
@@ -1012,6 +1159,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   font-size:14px;
   overflow-wrap:anywhere;
 }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
 .entry-review-metadata :is(dt,dd){display:inline;margin:0}
 .entry-review-metadata dt{font-weight:700}
 .entry-review-summary{
@@ -1025,6 +1173,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-review-table :is(th,td){padding:10px clamp(4px,.65cqi,10px);border:0;border-bottom:1px solid var(--entry-review-border);text-align:left;overflow-wrap:anywhere}
 .entry-review-table th:nth-child(1){width:2.5%}
 .entry-review-table th:nth-child(2){width:5.5%}
+/* Ajusta el tamaño y el espacio de «entrada · mesa». */
 .entry-review-table th:nth-child(3){width:10%}
 .entry-review-table th:is(:nth-child(4),:nth-child(6),:nth-child(8)){width:11%}
 .entry-review-table th:nth-child(5){width:7.5%}
@@ -1033,6 +1182,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-review-table th:nth-child(10){width:8.5%}
 .entry-review-table th:nth-child(11){width:12%}
 .entry-review-table :is(th,td):is(:nth-child(1),:nth-child(2),:nth-child(10)){text-align:center}
+/* Ajusta el tamaño y el espacio de «entrada · mesa». */
 .entry-review-table :is(th,td):nth-child(n+4):nth-child(-n+8){text-align:center;font-variant-numeric:tabular-nums}
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata{font-size:16px}
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata dd{font-weight:500}
@@ -1041,6 +1191,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   grid-template-columns:15em minmax(0,1fr);
   gap:12px;
 }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada · mesa». */
 .entry-review-table th {
   background: var(--entry-surface, #fff);
   color: inherit;
@@ -1056,6 +1207,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 }
 .entry-review-table tbody tr:last-child td { border-bottom: 0; }
 :global(html:not([data-theme=dark])) .entry-review-summary{--entry-review-border:#cbd5e1}
+/* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-note{
   color:inherit;
   opacity:.85;
@@ -1080,11 +1232,14 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-review-total strong{margin-inline-start:auto;overflow-wrap:anywhere}
 .entry-review-total .entry-review-count :deep(svg){width:1em;height:1em}
 .entry-review-footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:14px;padding:18px 24px;background:#222631;border-top:1px solid #ffffff26}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · conteo». */
 .entry-review-count{display:inline-flex;align-items:center;gap:7px;font-size:16px;font-weight:700}
 .entry-review-count :deep(svg){width:20px;height:20px;flex:none}
 .entry-review-footer button{min-height:42px;padding:5px 16px;font-size:14px;font-weight:700;line-height:1.15;text-align:center}
 .entry-review-dialog>.inventory-validation-banner{margin:12px 24px}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:650px){
+  /* Ajusta la posición y la distribución de «entrada · campos». */
   .entry-identity-fields{grid-template-columns:1fr}
   .entry-review-heading,.entry-review-content{padding-inline:14px}
   .entry-review-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:10px;padding:12px 14px}
@@ -1093,17 +1248,21 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 
 :global(html:not([data-theme=dark]) .entry-review-metadata){background:#f3f6fa;border-color:#dce3ec}
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata{background:transparent}
+/* Ajusta los colores y bordes de «entrada». */
 :global(html:not([data-theme=dark]) .entry-review-footer){background:#f3f6fa;border-color:#dce3ec}
 .entry-success-dialog{position:fixed;width:min(520px,calc(100vw - 32px));max-height:90dvh;overflow:auto;border:1px solid #63718a;border-radius:20px;padding:36px;text-align:center;background:var(--entry-surface,#fff);color:var(--entry-ink,#25344b)}
 .entry-success-dialog::backdrop{background:#080e1bb3;backdrop-filter:blur(5px)}
+/* Ajusta el tamaño y el espacio de «entrada · ventana». */
 .entry-leave-dialog{box-sizing:border-box;padding:clamp(18px,4vw,30px);text-align:left}
 .entry-leave-dialog h2{margin:0;font-size:1.25rem}
 .entry-leave-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+/* Ajusta la posición y la distribución de «entrada · ventana». */
 .entry-success-dialog>.dialog-close{position:absolute;right:14px;top:14px}
 .entry-success-mark{display:inline-flex;padding:18px;border-radius:50%;background:#0f966d;color:#fff;margin:8px 0}.entry-success-mark svg{width:36px;height:36px}
 .entry-success-dialog p{line-height:1.6;opacity:.8}
 .entry-success-dialog>.inventory-primary-button{margin-top:12px}
 :global(html[data-theme=dark] .entry-success-dialog){background:#252a38;color:#edf1f9}
+/* Ajusta el tamaño y el espacio de «entrada · ventana». */
 .entry-registered-dialog{width:min(460px,calc(100% - 24px));padding:clamp(14px,4vw,26px);container-type:inline-size}
 .entry-registered-dialog h2{font-weight:800;margin:4px 0 8px}
 .entry-registered-dialog p{margin:8px 0;line-height:1.4}
@@ -1119,21 +1278,28 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   color: #fff;
   font-size: clamp(.75rem, 3.6cqi, .95rem);
 }
+/* Ajusta la posición y la distribución de «entrada». */
 .entry-success-updated span:last-child{display:none}
 .entry-success-metadata{display:grid;gap:5px;text-align:left;padding:12px 0 4px;margin:12px 0 0;border-top:1px solid #8794ad33;font-size:clamp(.75rem,3.65cqi,.94rem)}
 .entry-success-metadata dt,.entry-success-metadata dd{display:inline;margin:0}
 .entry-success-metadata dd{font-weight:700;overflow-wrap:anywhere}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container (max-width:440px){
+ /* Ajusta la posición y la distribución de «entrada». */
  .entry-success-updated span:first-child{display:none}
  .entry-success-updated span:last-child{display:inline;font-size:clamp(.625rem,4cqi,.875rem)}
 }
 .entry-reception-description{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:10px 0 20px;font-size:13px;line-height:1.6;color:var(--entry-muted)}.entry-reception-description strong{color:var(--entry-ink);font-weight:600}
-@media(min-width:1001px){.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;width:37.5%}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{width:56.25%}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(min-width:1001px){/* Ajusta el tamaño y el espacio de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;width:37.5%}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{width:56.25%}}
 .entry-product-search{position:relative}.entry-product-menu{position:absolute;z-index:25;top:100%;left:0;box-sizing:border-box;max-height:260px;overflow:auto;overscroll-behavior:contain;background:var(--entry-control);color:var(--entry-ink);border:1px solid var(--entry-lines);border-radius:10px;box-shadow:0 10px 26px #0004}.entry-product-menu button{display:block;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:inherit}.entry-product-menu button:first-child{color:#ee344b;font-weight:600}.entry-product-menu button:hover{background:#8292ae22}.entry-product-menu small{display:block}
+/* Ajusta la posición y la distribución de «inventario · entrada». */
 .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr);grid-template-rows:auto auto;align-items:start}
-.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3;width:100%}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2;width:100%}.entry-invoice{grid-column:3;grid-row:1/3;display:grid;gap:10px}.entry-invoice label{display:grid;gap:6px}.entry-invoice-preview{display:grid;gap:8px}.entry-invoice-preview img,.entry-invoice-preview object{width:100%;max-height:200px;object-fit:contain;border-radius:8px}.entry-invoice-preview object{height:180px}
-@media(max-width:750px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.entry-invoice{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2}}
-@media(max-width:480px){.inventory-entry-main .inventory-pack-grid{display:flex;flex-direction:column}.inventory-entry-main .inventory-pack-grid>*{width:100%}}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3;width:100%}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2;width:100%}/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */ .entry-invoice{grid-column:3;grid-row:1/3;display:grid;gap:10px}.entry-invoice label{display:grid;gap:6px}.entry-invoice-preview{display:grid;gap:8px}.entry-invoice-preview img,.entry-invoice-preview object{width:100%;max-height:200px;object-fit:contain;border-radius:8px}.entry-invoice-preview object{height:180px}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:750px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.entry-invoice{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{display:flex;flex-direction:column}.inventory-entry-main .inventory-pack-grid>*{width:100%}}
 
 /* Keep invoice controls compact and reserve the right side for its document. */
 .entry-invoice{position:relative;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);column-gap:24px}
@@ -1143,24 +1309,33 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-invoice-preview{grid-column:2;grid-row:1/5;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;min-width:0;min-height:0;padding:12px;border:1px solid var(--entry-lines);border-radius:12px;background:var(--entry-control);overflow:auto}
 .entry-invoice-preview.is-empty{visibility:hidden}
 .entry-invoice-preview strong{overflow-wrap:anywhere;font-size:12px}
+/* Ajusta el tamaño y el espacio de «entrada · vista previa». */
 .entry-invoice-preview img,.entry-invoice-preview object{width:100%;height:100%;min-height:0;object-fit:contain}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(min-width:481px){
+  /* Ajusta el aspecto de «inventario · entrada». */
   .inventory-entry-main .inventory-pack-grid>.entry-header-observations{align-self:stretch}
   .inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:auto;max-height:none;min-height:0;flex:1;resize:none}
   .inventory-entry-main .inventory-pack-grid>.entry-header-location{align-self:end}
+  /* Ajusta el aspecto de «entrada». */
   .entry-invoice{align-self:stretch;align-content:start}
   .entry-invoice-preview{position:absolute;inset:0;align-self:stretch}
 }
-@media(min-width:1001px){.entry-invoice-preview{top:-135px}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(min-width:1001px){/* Ajusta el aspecto de «entrada · vista previa». */ .entry-invoice-preview{top:-135px}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:480px){
+  /* Ajusta la posición y la distribución de «entrada». */
   .entry-invoice{display:flex;flex-direction:column}
   .entry-invoice-preview{width:100%;height:180px;box-sizing:border-box}
 }
 
 .inventory-entry-main .entry-invoice input[type=file]{height:36px;min-height:36px;padding:6px 10px;line-height:22px;vertical-align:middle}
 .entry-invoice input[type=file]::file-selector-button{height:22px;line-height:20px;padding:0 8px;margin:0 8px 0 0;vertical-align:middle}
-@media(min-width:481px){.inventory-entry-main .inventory-pack-grid{grid-template-rows:84px auto}}
-@media(max-width:480px){.inventory-entry-main .entry-invoice{order:1}.inventory-entry-main .entry-invoice-preview{order:2}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(min-width:481px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-rows:84px auto}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:480px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .entry-invoice{order:1}.inventory-entry-main .entry-invoice-preview{order:2}}
 .inventory-entry-main{container:entry-form / inline-size;min-width:0;width:100%;box-sizing:border-box}
 .inventory-entry-main .inventory-storage-panel{min-width:0}
 .inventory-entry-main .inventory-entry-scroll{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto}
@@ -1168,8 +1343,11 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid th:nth-child(n){width:auto}
 .inventory-entry-main .inventory-entry-grid :is(th,td){padding-inline:clamp(3px,.35cqi,6px);overflow-wrap:normal;word-break:normal}
 .inventory-entry-main .inventory-entry-grid .entry-inline-input{min-width:0;flex-wrap:wrap}
+/* Ajusta el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{min-width:0}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (max-width:900px){
+ /* Ajusta el tamaño y el espacio de «inventario · entrada». */
  .inventory-entry-main .inventory-entry-grid{min-width:1120px}
 }
 
@@ -1180,6 +1358,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-page-heading h1{font-size:clamp(23px,2.2vw,30px)}
 .inventory-entry-main .inventory-storage-panel{padding:clamp(12px,1.4vw,20px)}
 .inventory-entry-main .inventory-pack-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.1fr);grid-template-rows:auto auto;gap:12px 16px;margin:16px 0}
+/* Ajusta el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .inventory-pack-grid > .entry-header-date{grid-column:1;grid-row:1;font-weight:inherit}
 .entry-header-date :deep(.calendario-entrada){min-height:44px;border-color:var(--entry-lines);color:var(--entry-ink)}
 .inventory-entry-main .inventory-pack-grid > .entry-header-location{grid-column:1;grid-row:2}
@@ -1187,12 +1366,16 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-pack-grid > .entry-header-observations textarea{height:auto;max-height:none;min-height:120px;flex:1}
 .inventory-entry-main .inventory-pack-grid > .entry-invoice{grid-column:3;grid-row:1/3}
 .inventory-entry-main .inventory-pack-grid input{height:44px;min-height:44px}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (max-width:720px){
+ /* Ajusta la posición y la distribución de «inventario · entrada». */
  .inventory-entry-main .inventory-pack-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .inventory-entry-main .inventory-pack-grid > .entry-invoice{grid-column:2;grid-row:1/3}
  .inventory-entry-main .inventory-pack-grid > .entry-header-observations{grid-column:1/-1;grid-row:3}
 }
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (max-width:480px){
+ /* Ajusta la posición y la distribución de «inventario · entrada». */
  .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}
  .inventory-entry-main .inventory-pack-grid > :is(.entry-header-date,.entry-header-location,.entry-header-observations,.entry-invoice){grid-column:1;grid-row:auto}
 }
@@ -1200,42 +1383,55 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-pack-grid > .entry-invoice{display:flex;flex-direction:column;gap:10px}
 .inventory-entry-main .entry-invoice-preview{position:static;min-height:180px;height:180px}
 .inventory-entry-main .entry-invoice-preview.is-empty{display:none}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
 .entry-success-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:clamp(8px,2.5cqi,14px);margin:14px auto 0;max-width:360px}
 .entry-success-actions-desktop{grid-template-columns:repeat(3,minmax(0,1fr));max-width:460px}
 .entry-registered-dialog .entry-success-actions button{min-height:44px;min-width:0;padding:6px clamp(4px,1.6cqi,12px);font-size:clamp(.6875rem,3.3cqi,.9rem);line-height:1.2;white-space:normal}
 /* Receipt metadata: observations alongside date/location, invoice fields below. */
+/* Ajusta la posición y la distribución de «inventario · entrada». */
 .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-rows:auto auto auto}
 .inventory-entry-main .inventory-pack-grid>.entry-header-document{grid-column:1;grid-row:3;align-self:end}
 .inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}
 .inventory-entry-main .inventory-pack-grid>.entry-invoice{grid-column:2;grid-row:3;align-self:end}
-@container entry-form (max-width:720px){.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-invoice{grid-column:2;grid-row:3}}
-@container entry-form (max-width:480px){.inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>:is(.entry-header-date,.entry-header-location,.entry-header-document,.entry-header-observations,.entry-invoice){grid-column:1;grid-row:auto}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:720px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-invoice{grid-column:2;grid-row:3}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>:is(.entry-header-date,.entry-header-location,.entry-header-document,.entry-header-observations,.entry-invoice){grid-column:1;grid-row:auto}}
 /* Dedicated document column keeps attachment previews out of the input grid. */
 .entry-reception-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,1fr);gap:12px 20px;align-items:stretch}
 .entry-reception-fields{min-width:0}
+/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */
 .entry-document-preview{min-width:0;min-height:360px;padding:10px;box-sizing:border-box}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview{height:auto;min-height:0;display:grid;gap:10px}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-empty{display:none}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){width:100%;max-height:none;height:440px;object-fit:contain;background:#fff}
 .inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,.7475fr) minmax(0,.9025fr)}
-@container entry-form (max-width:900px){.entry-reception-layout{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:220px;padding:0}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:400px}}
-@container entry-form (max-width:480px){.inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:160px}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:320px}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:900px){/* Ajusta la posición y la distribución de «entrada». */ .entry-reception-layout{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:220px;padding:0}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:400px}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:160px}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:320px}}
 .entry-document-preview{position:relative;overflow:hidden}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview{position:absolute;inset:10px;height:auto;min-height:0;grid-template-rows:auto minmax(0,1fr) auto;overflow:auto;align-content:stretch}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview>strong{overflow-wrap:anywhere;min-width:0}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:100%;min-height:0;max-height:100%;object-fit:contain}
-@container entry-form (max-width:900px){.entry-document-preview{height:360px;min-height:360px}}
-@container entry-form (max-width:480px){.entry-document-preview{height:320px;min-height:320px}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:900px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:360px;min-height:360px}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:480px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:320px;min-height:320px}}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview{bottom:var(--preview-bottom,0px);background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;overflow:hidden}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview img{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none}
+/* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · adjunto». */
 .entry-attachment-alert{box-sizing:border-box;width:min(460px,calc(100% - 28px));border:1px solid #cbd5e1;border-top:3px solid #ed142c;border-radius:15px;padding:24px;background:#fff;color:#24344b}
 .entry-attachment-alert h2{font-size:21px;margin:0 0 14px}.entry-attachment-alert p{font-size:14px;line-height:1.6}.entry-attachment-alert footer{display:flex;justify-content:center;margin-top:20px}.entry-attachment-alert::backdrop{background:#080f20a6;backdrop-filter:blur(5px)}
 :global(html[data-theme="dark"] .entry-attachment-alert){background:#22232e;color:#e4e8f0;border-color:#ffffff25;border-top-color:#ed142c}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada · archivo». */
 .entry-file-picker{position:relative;display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;box-sizing:border-box;padding:7px 10px;border:1px solid var(--entry-lines,#d8e0eb);border-radius:8px;background:var(--entry-control,#fff);color:var(--entry-ink,#26364e);overflow:hidden}.entry-file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;box-sizing:border-box;opacity:0;cursor:pointer}.entry-file-picker:focus-within{outline:2px solid #ed142c;outline-offset:2px}.entry-file-button{flex:none;border-radius:5px;padding:5px 8px;background:var(--entry-cell-alt,#f6f8fb);color:var(--entry-ink,#26364e);font-size:12px}.entry-file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;pointer-events:none}
+/* Ajusta el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .entry-document-preview .entry-invoice-preview{top:10px;grid-template-rows:minmax(0,1fr) auto;gap:8px}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview img{object-position:center top}
 /* Keep media and removal action inside one responsive frame. */
 .inventory-entry-main .entry-document-preview .entry-invoice-preview{box-sizing:border-box;grid-template-columns:minmax(0,1fr);align-items:stretch}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada · vista previa». */
 .entry-preview-media{min-width:0;min-height:0;overflow:hidden;border:1px solid var(--entry-lines);border-radius:8px;box-sizing:border-box;background:var(--entry-control);display:flex;align-items:center;justify-content:center}
 .inventory-entry-main .entry-document-preview .entry-preview-media :is(img,object){display:block;box-sizing:border-box;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;object-fit:contain;object-position:center}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview>button{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;justify-self:stretch}
@@ -1244,36 +1440,45 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid .entry-inline-input{justify-content:center;align-items:center}
 .inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:100%;font-size:12px;padding-inline:5px}
 .inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:90%;margin-inline:auto}
+/* Ajusta el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{width:auto;min-height:30px;padding:3px 8px;margin:0 auto;white-space:nowrap}
 .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:16px}
 /* Desktop fields keep the same size for empty, selected and edited rows. */
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (min-width:901px){
+ /* Ajusta el tamaño y el espacio de «inventario · entrada». */
  .inventory-entry-main .inventory-entry-grid{min-width:1040px;table-layout:fixed}
  .inventory-entry-main .inventory-entry-grid td:not([colspan]) input{width:100%;max-width:100%;margin:0;box-sizing:border-box}
  .inventory-entry-main .inventory-entry-grid .entry-code-matte{max-width:100%}
  .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:8px}
 }
 .entry-shared-supplier{margin:12px 0 0;padding:16px;border:1px solid var(--entry-lines);border-radius:10px;background:var(--entry-control);color:var(--entry-ink)}
-.entry-shared-toggle{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;cursor:default;font-size:13px}.entry-shared-toggle input[type=checkbox]{flex:none;width:18px;height:18px;min-height:18px;margin:0;accent-color:#ed142c;cursor:pointer}.entry-shared-select{display:grid;gap:8px;max-width:480px;margin-top:14px;font-size:13px}.entry-shared-select small{font-size:11px;color:var(--entry-muted);line-height:1.5}.entry-capture-help{margin-top:22px;margin-bottom:22px}
+.entry-shared-toggle{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;cursor:default;font-size:13px}.entry-shared-toggle input[type=checkbox]{flex:none;width:18px;height:18px;min-height:18px;margin:0;accent-color:#ed142c;cursor:pointer}.entry-shared-select{display:grid;gap:8px;max-width:480px;margin-top:14px;font-size:13px}.entry-shared-select small{font-size:11px;color:var(--entry-muted);line-height:1.5}/* Ajusta el tamaño y el espacio de «entrada». */ .entry-capture-help{margin-top:22px;margin-bottom:22px}
 .entry-preview-error{padding:20px;font-size:13px;line-height:1.6;color:var(--entry-muted)}
 /* Both columns end together; preview follows the fields and supplier block. */
 .entry-reception-fields{display:flex;flex-direction:column}
+/* Ajusta el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .entry-reception-fields .inventory-pack-grid{margin-top:0;margin-bottom:0}
 .entry-invoice .entry-invoice-upload{gap:8px}
 .entry-attachment-formats{display:inline-block;font-size:11px;font-weight:400;color:var(--entry-muted);line-height:1.4;white-space:nowrap}
+/* Ajusta el tamaño y el espacio de «entrada · campos». */
 .entry-reception-fields .entry-shared-select{max-width:none}
 .entry-document-preview{padding:0;min-height:0}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview{inset:0}
-@container entry-form (max-width:900px){.entry-document-preview{height:360px;min-height:0}}
-@container entry-form (max-width:480px){.entry-document-preview{height:300px;min-height:0}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:900px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:360px;min-height:0}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (max-width:480px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:300px;min-height:0}}
 .entry-shared-help{margin:0 0 8px;font-size:12px;line-height:18px;color:var(--entry-muted)}
 .entry-shared-help.is-warning{color:var(--entry-ink);border-inline-start:3px solid #e89a18;padding-inline-start:7px;font-weight:600}
 .entry-shared-toggle input[type=checkbox]:disabled,.entry-locked-supplier:disabled{cursor:not-allowed}
+/* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · proveedor». */
 .entry-locked-supplier{width:100%;min-height:36px;padding:8px 10px;border:1px solid var(--entry-lines);border-radius:7px;background:var(--entry-cell-alt);color:var(--entry-ink);font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
 .entry-shared-select.is-disabled{color:var(--entry-muted)}
 .entry-shared-select.is-disabled :deep(input:disabled){background:var(--entry-cell-alt,#f1f3f6);color:var(--entry-muted,#66758b);cursor:not-allowed;opacity:1}
 .entry-shared-select.is-disabled :deep(.supplier-combobox){opacity:.65}
-@container entry-form (min-width:901px){.inventory-entry-main .entry-document-preview .entry-invoice-preview{top:var(--preview-start,0px)}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (min-width:901px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .entry-document-preview .entry-invoice-preview{top:var(--preview-start,0px)}}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{right:auto;width:var(--portrait-preview-width);max-width:100%;justify-self:start}
 .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait .entry-preview-media{padding:2px}
 /* Compact receipt table keeps its headers on one line. */
@@ -1281,7 +1486,8 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .inventory-entry-main .inventory-entry-grid thead th{white-space:nowrap;padding-block:10px}
 .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:6px}
 .inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{width:100%;max-width:108px;margin-inline:auto}
-@container entry-form (min-width:901px){.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{left:38px;max-width:calc(100% - 38px)}}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
+@container entry-form (min-width:901px){/* Ajusta el tamaño y el espacio de «inventario · entrada». */ .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{left:38px;max-width:calc(100% - 38px)}}
 /* Align editable data to the left; keep row numbers and computed totals centered. */
 .inventory-entry-main .inventory-entry-grid thead th{text-align:left}
 .inventory-entry-main .inventory-entry-grid thead th:first-child,
@@ -1291,7 +1497,9 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   text-align: center !important;
 }
 .inventory-entry-main .inventory-entry-grid tbody>tr>td:is(:nth-child(4),:nth-child(6),:nth-child(8)){text-align:center}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (min-width:901px){
+ /* Ajusta el tamaño y el espacio de «inventario · entrada». */
  .inventory-entry-main .inventory-entry-grid{width:100%;min-width:0;max-width:100%;table-layout:fixed}
  .inventory-entry-main .inventory-entry-grid thead th{font-size:clamp(10px,.8cqi,11px);padding-inline:4px}
  .inventory-entry-main .inventory-entry-grid td[data-label="Nombre del producto"] input{max-width:150px}
@@ -1305,6 +1513,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 </style>
 
 <style scoped>
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · móvil». */
 .receipt-mobile-review{
   display:none;
   width:100%;
@@ -1314,6 +1523,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 }
 .entry-compact-capture .entry-desktop-only{display:none!important}
 .entry-compact-capture .receipt-mobile-review{display:table}
+/* Ajusta el tamaño y el espacio de «recepción · móvil». */
 .receipt-mobile-review :is(th,td){
   padding:9px 4px;
   text-align:center;
@@ -1327,6 +1537,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .receipt-mobile-review thead th:nth-child(4){width:24%}
 .receipt-mobile-review thead th:last-child{width:25%}
 .receipt-mobile-review tfoot :is(th,td){border-top:1px solid var(--entry-lines);border-bottom:0}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
 .entry-review-money{display:inline-block;width:min(100%,6rem);text-align:start;font-variant-numeric:tabular-nums}
 .receipt-mobile-review .entry-review-unit-cost {
   padding-inline: 6px 1px;
@@ -1339,6 +1550,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Ajusta el tamaño y el espacio de «recepción · móvil». */
 .receipt-mobile-review tfoot td{padding-inline:8px}
 .entry-review-compact-total{
   display:flex;
@@ -1356,10 +1568,13 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   white-space:nowrap;
   font-variant-numeric:tabular-nums;
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:600px),(max-width:900px) and (max-height:500px){
+   /* Ajusta el tamaño y el espacio de «inventario · entrada». */
    .inventory-entry-main .entry-page-heading{margin-bottom:14px;column-gap:8px}
   .entry-page-heading .entry-back-link{padding-inline:9px;font-size:12px}
   .entry-page-heading p{grid-column:1 / -1}
+  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
   .inventory-entry-main .inventory-storage-heading{margin-bottom:8px}
   .inventory-entry-main .inventory-storage-heading h2{font-size:18px}
   .inventory-entry-main .entry-reception-description{
@@ -1368,6 +1583,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
     line-height:1.4;
     overflow-wrap:anywhere;
   }
+  /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
   .entry-load-summary{
     grid-template-columns:minmax(0,1fr) minmax(0,.88fr) minmax(0,1.25fr);
     align-items:stretch;
@@ -1400,6 +1616,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
     line-height:1.2;
     overflow-wrap:anywhere;
   }
+  /* Ajusta la posición y la distribución de «entrada». */
   .entry-summary-heading p{display:none}
   .entry-load-summary strong{
     font-size:clamp(14px,4vw,18px);
@@ -1413,8 +1630,10 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
     text-align:start;
   }
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width:600px), (max-width:900px) and (max-height:500px),
        (pointer:coarse) and (orientation:portrait) and (max-width:800px) {
+  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
   .inventory-entry-main .entry-page-heading .entry-load-title{
     font-size:clamp(17px,calc(8cqi - 1px),36px);
     line-height:1.15;
@@ -1423,12 +1642,15 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   .entry-load-title svg{width:max(26px,1.2em);height:max(26px,1.2em)}
 }
  .entry-reception-layout > .entry-shared-supplier{grid-column:1;margin:0;min-width:0}
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (min-width:901px){
+  /* Ajusta el aspecto de «entrada». */
   .entry-reception-layout > .entry-document-preview{grid-column:2;grid-row:1 / span 2}
 }
 </style>
 
 <style scoped>
+/* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table {
   --entry-table-border: var(--border-color, var(--border, #d9e3f1));
   --entry-table-inset: clamp(10px, 2cqi, 18px);
@@ -1457,6 +1679,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   background: transparent;
   color: inherit;
 }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «entrada». */
 .entry-duplicate-warning {
   color: #c8102e;
   font-weight: 700;
@@ -1474,8 +1697,10 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-capture-table .inventory-entry-grid thead th {
   font-weight: 700;
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media screen and (min-width: 601px) and (min-height: 501px),
        screen and (min-width: 901px) and (hover: hover) and (pointer: fine) {
+  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
   .inventory-entry-main :is(.entry-reception-description, .entry-shared-toggle, .entry-shared-select),
   .inventory-entry-main .inventory-pack-grid :is(label, input, textarea),
   .inventory-entry-main .entry-header-date :deep(.calendario-entrada),
@@ -1507,15 +1732,19 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
     font-size: 13px;
   }
   .inventory-entry-main .inventory-entry-grid input[type=date] { font-size: 11px; }
+  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
   .inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row { font-size: 12px; }
 
+  /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
   @container entry-form (max-width: 900px) {
+    /* Ajusta el tamaño y el espacio de «inventario · entrada». */
     .inventory-entry-main .inventory-entry-grid thead th:nth-child(n) { font-size: 13px; }
   }
 }
 </style>
 
 <style scoped>
+/* Ajusta el aspecto de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-scroll {
   scrollbar-gutter: auto;
 }
@@ -1554,6 +1783,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   display: block;
   white-space: nowrap;
 }
+/* Ajusta el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td:not([colspan]),
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td:not([colspan]) :is(input, select),
 .entry-capture-table.entry-desktop-header .entry-product-label {
@@ -1590,6 +1820,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   line-height: 1.2;
   font-size: 14px;
 }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · escritorio». */
 .entry-desktop-header .inventory-entry-grid .entry-inline-value:not(.entry-unit-field) {
   display: inline-flex;
   align-items: baseline;
@@ -1624,6 +1855,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-delete-row + .entry-insert-row {
   margin-block-start: 4px;
 }
+/* Ajusta el aspecto de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid thead th:last-child {
   text-align: center;
 }
@@ -1649,6 +1881,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · escritorio». */
 .entry-desktop-header .entry-product-search {
   display: grid;
   min-width: 0;
@@ -1665,6 +1898,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   inset: 0;
   height: 100%;
 }
+/* Ajusta el tamaño y el espacio de «entrada · producto · etiqueta». */
 .entry-product-label {
   z-index: 1;
   align-self: center;
@@ -1684,6 +1918,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 }
 
 /* Keep balance values and their units together without moving the column headings. */
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field {
   display: flex;
   align-items: center;
@@ -1727,6 +1962,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   text-align: left;
   white-space: nowrap;
 }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Inventario actual"] .entry-stock-warning {
   display: block;
   text-align: left;
@@ -1771,6 +2007,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   overflow-x: hidden;
   overflow-y: auto;
 }
+/* Ajusta el aspecto de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .entry-product-menu button {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1809,6 +2046,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   padding-inline-start: clamp(10px, 1cqi, 16px);
 }
 
+/* Ajusta el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid td[data-label="Proveedor"] :deep(.supplier-combobox > input:placeholder-shown) {
   font-size: clamp(11px, 1cqi, 14px);
 }
@@ -1849,6 +2087,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="A ingresar"], [data-label="Costo unitario (L)"]) .entry-unit-field {
   grid-template-columns: minmax(0, 1fr) max-content;
 }
+/* Ajusta el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-unit-field > span {
   white-space: nowrap;
   font-size: 11px;
@@ -1888,6 +2127,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row .entry-line-total {
   padding-inline-start: 0;
 }
+/* Ajusta el tamaño y el espacio de «entrada · mesa». */
 .entry-capture-table.entry-desktop-header .inventory-entry-grid .entry-portioned-row td:is([data-label="Inventario actual"], [data-label="Inventario nuevo"]) .entry-unit-field {
   font-size: clamp(13px, 1.15cqi, 16px);
 }
@@ -1920,6 +2160,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   text-align: center !important;
 }
 
+/* Ajusta la posición y la distribución de «entrada · mesa». */
 .entry-capture-table .inventory-entry-grid .entry-inline-input { position: relative; }
 .entry-capture-table .inventory-entry-grid .entry-date-field { position: relative; display: block; }
 .entry-capture-table .inventory-entry-grid .entry-edit-tip {
@@ -1944,6 +2185,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   white-space: normal;
   pointer-events: none;
 }
+/* Ajusta la posición y la distribución, los colores y bordes de «entrada». */
 .entry-edit-tip::after {
   content: '';
   position: absolute;
@@ -1961,6 +2203,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   min-height: var(--entry-field-height);
 }
 
+/* Ajusta el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main .entry-field-title,
 .inventory-entry-main .entry-header-date :deep(> span:first-child) {
   font-weight: 700;
@@ -1993,7 +2236,9 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 
 <style scoped>
 /* Solo tipografía de tablet: conserva columnas, alturas, padding y separación. */
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
+ /* Ajusta el tamaño y el espacio de «inventario · entrada». */
  .inventory-entry-main .entry-reception-description,
  .inventory-entry-main .entry-shared-toggle,
  .inventory-entry-main .entry-shared-select,
@@ -2025,6 +2270,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
 </style>
 
 <style scoped>
+/* Ajusta el tamaño y el espacio de «entrada · ventana». */
 .entry-success-dialog.entry-ended-dialog {
  box-sizing:border-box;
  width:min(420px,calc(100vw - 32px));
@@ -2041,12 +2287,15 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  font-size:15px;
  line-height:1.5;
 }
+/* Ajusta el tamaño y el espacio de «entrada · ventana». */
 .entry-success-dialog.entry-ended-dialog > .inventory-primary-button {
  margin-top:18px;
  min-height:44px;
  padding:9px 24px;
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:480px) {
+ /* Ajusta el tamaño y el espacio de «entrada · ventana». */
  .entry-success-dialog.entry-ended-dialog { padding:20px; }
  .entry-ended-dialog h2 { font-size:20px; }
 }

@@ -1,3 +1,4 @@
+/* Este archivo reúne las salidas de inventario y el registro de sus movimientos. */
 import { compatibleConservation, conservationEnforced, conservationError } from '../services/inventory-conservation.js';
 import { nextInventoryFolio } from './inventory-folio.repository.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -12,6 +13,7 @@ async function authorize(c,s,write=false){
  const allowed=(await c.query('select public.usuario_tiene_permiso($1,$2,$3,$4) allowed',[...scope(s),s.usuario_id,permission])).rows[0].allowed;
  if(!allowed)fail(403,'No tienes permiso para esta operación.');
 }
+/* Prepara los datos de existencias que usa esta operación. */
 async function stock(c,s,source,lock=false){
  return (await c.query(`SELECT e.id,e.insumo_id,e.lote_id,e.version::text,e.cantidad::text,e.cantidad_reservada::text,
  (e.cantidad-e.cantidad_reservada)::text disponible,i.codigo,i.nombre,i.tipos_conservacion,u.codigo unidad,u.dimension unidad_dimension,l.codigo lote,l.costo_unitario_base::text costo_unitario,
@@ -26,11 +28,13 @@ async function stock(c,s,source,lock=false){
  AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento>=(clock_timestamp() AT TIME ZONE s.zona_horaria)::date)
  ORDER BY l.fecha_vencimiento NULLS LAST,l.creado_en,e.id ${lock?'FOR UPDATE OF e,l,i':''}`,[...scope(s),source])).rows;
 }
+/* Prepara los datos de ubicación que usa esta operación. */
 async function sourceLocation(c,s,id,lock=false){
  if(!isUuid(id))fail(400,'Ubicación inválida.');
  const row=(await c.query(`select id,nombre,modalidad_stock,tipo_conservacion from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and id=$3 and activa and es_hoja and tipo<>'transito' ${lock?'for update':''}`,[...scope(s),id])).rows[0];
  if(!row||row.modalidad_stock!=='bruto')fail(400,'La salida requiere una ubicación activa en bruto.');return row;
 }
+/* Prepara los datos de salida que usa esta operación. */
 export async function outgoingCatalog(s,id,connection){const c=connection??await pool.connect();try{
  await authorize(c,s,true);const source=await sourceLocation(c,s,id);
  const lots=await stock(c,s,id);
@@ -39,6 +43,7 @@ export async function outgoingCatalog(s,id,connection){const c=connection??await
   WHERE empresa_id=$1 AND sucursal_id=$2 AND ubicacion_id=$3 AND activa`,[...scope(s),id])).rows;
  return {source,destinations,lots,minimums,snapshot:digest(lots),conservationEnforced:conservationEnforced()};
  }finally{if(!connection)c.release()}}
+/* Prepara los datos de detalle que usa esta operación. */
 async function detail(c,s,id){
  if(!isUuid(id))fail(400,'Comprobante inválido.');
  const document=(await c.query('select * from salidas_materia_prima where empresa_id=$1 and sucursal_id=$2 and id=$3',[...scope(s),id])).rows[0];if(!document)fail(404,'Comprobante no disponible.');
@@ -46,13 +51,16 @@ async function detail(c,s,id){
  const total=(await c.query('select round(sum(cantidad*costo_unitario),2)::text total from salidas_materia_prima_detalle where empresa_id=$1 and sucursal_id=$2 and salida_id=$3',[...scope(s),id])).rows[0].total;
  return {document,rows,total};
 }
+/* Prepara los datos de salida, detalle que usa esta operación. */
 export async function outgoingDetail(s,id,connection){const c=connection??await pool.connect();try{await authorize(c,s);return await detail(c,s,id)}finally{if(!connection)c.release()}}
+/* Prepara los datos de salida, historial que usa esta operación. */
 export async function outgoingHistory(s,source,connection){const c=connection??await pool.connect();try{
  await authorize(c,s);if(!isUuid(source))fail(400,'Ubicación inválida.');
  return {documents:(await c.query(`select d.id,d.codigo,d.registrado_en,d.responsable_nombre,d.destino_nombre,round(sum(r.cantidad*r.costo_unitario),2)::text total
  from salidas_materia_prima d join salidas_materia_prima_detalle r on (r.empresa_id,r.sucursal_id,r.salida_id)=(d.empresa_id,d.sucursal_id,d.id)
  where d.empresa_id=$1 and d.sucursal_id=$2 and d.origen_id=$3 group by d.id order by d.registrado_en desc,d.id desc`,[...scope(s),source])).rows};
  }finally{if(!connection)c.release()}}
+/* Registra los datos que corresponden a salida. */
 export async function registerOutgoing(s,input,connection){const c=connection??await pool.connect();const hash=digest(input);try{
  if(!connection)await c.query('begin');await c.query('set constraints all deferred');await authorize(c,s,true);
  await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+s.empresa_id]);

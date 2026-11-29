@@ -1,16 +1,24 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de resultado envio pedido. */
 import { formatPreviewMoney as money } from '~/data/menuPreview'
 import { kitchenTicketDocument } from '~/utils/kitchenTicketPdf.js'
 
 
+/* Recibe los datos que el componente padre le pasa a esta pieza. */
 const props = defineProps({ order: { type: Object, required: true } })
 defineEmits(['close'])
 const destination = defineModel('destination', { type: String, required: true })
-const views = ['Resumen', 'Cocina', 'Recepción']
+const views = [
+  { label: 'Resumen', style: 'summary' },
+  { label: 'Cocina', style: 'kitchen' },
+  { label: 'Recepción', style: 'reception' },
+]
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const view = ref('Cocina')
 const pdfUrl = ref('')
 const previewUrls = ref([])
 const pdfError = ref('')
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(view, value => {
   if (value !== 'Resumen') destination.value = value === 'Recepción' ? 'reception' : 'kitchen'
 })
@@ -41,8 +49,10 @@ watch([() => props.order, destination], async ([order, target], _, onCleanup) =>
 
 <template>
   <div class="order-dispatch-preview">
+    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
     <header class="dispatch-heading">
       <h2 id="send-kitchen-title" tabindex="-1">{{ order.real ? 'Pedido enviado a cocina' : 'Envío de prueba confirmado' }}</h2>
+      <!-- Botón «Cerrar comanda». Permite usar esta acción con el ratón o el teclado. -->
       <button type="button" class="icon-button" aria-label="Cerrar comanda" @click="$emit('close')">
         <IconoAplicacion name="close" />
       </button>
@@ -53,14 +63,16 @@ watch([() => props.order, destination], async ([order, target], _, onCleanup) =>
       <div class="dispatch-views" role="group" aria-label="Vistas del pedido">
         <button
           v-for="item in views"
-          :key="item"
+          :key="item.label"
           type="button"
           class="secondary-button"
-          :aria-pressed="view === item"
-          @click="view = item"
-        >{{ item }}</button>
+          :data-view="item.style"
+          :aria-pressed="view === item.label"
+          @click="view = item.label"
+        >{{ item.label }}</button>
       </div>
 
+      <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
       <section v-if="view !== 'Resumen'" class="dispatch-ticket">
         <div v-if="pdfUrl" class="dispatch-pdf" role="region" tabindex="0" :aria-label="`Vista previa de la comanda de ${view}`">
           <img v-for="(url, index) in previewUrls" :key="url" :src="url"
@@ -104,26 +116,43 @@ watch([() => props.order, destination], async ([order, target], _, onCleanup) =>
 </template>
 
 <style scoped>
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «PDF». */
 .dispatch-pdf { display: grid; justify-items: center; gap: 12px; padding: 12px; margin-bottom: 8px; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 8px; }
 .dispatch-pdf img { display: block; width: min(100%, 320px); height: auto; box-shadow: 0 1px 5px #0003; }
 .order-dispatch-preview { display: flex; flex-direction: column; min-height: 0; gap: 12px; overflow-wrap: anywhere; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con dispatch-heading. */
 .dispatch-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .dispatch-heading h2 { margin: 0; }
 .dispatch-heading .icon-button { width: 44px; height: 44px; }
+/* Ajusta el tamaño y el espacio de los elementos que coinciden con dispatch-scroll. */
 .dispatch-scroll { min-height: 0; overflow-y: auto; }
 .order-dispatch-preview h2 { font-size: clamp(22px, 3vw, 28px); }
 .order-dispatch-preview .dispatch-number { font-size: 18px; margin-bottom: 14px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con dispatch-views. */
 .dispatch-views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.dispatch-views button { min-height: 44px; font-size: 15px; }
-.dispatch-views button[aria-pressed="true"] { background: #d91420; color: white; }
+.dispatch-views button {
+  min-height: 44px;
+  font-size: 15px;
+  background: color-mix(in srgb, var(--dispatch-color) 16%, transparent);
+  color: inherit;
+  border-color: color-mix(in srgb, var(--dispatch-color) 52%, transparent);
+}
+.dispatch-views button[data-view="summary"] { --dispatch-color: #275eac; }
+.dispatch-views button[data-view="kitchen"] { --dispatch-color: #a5212e; }
+.dispatch-views button[data-view="reception"] { --dispatch-color: #6c438e; }
+.dispatch-views button[aria-pressed="true"] { background: var(--dispatch-color); color: #fff; font-weight: 700; }
+.dispatch-views button:hover { filter:brightness(.9); }
+/* Ajusta los colores y bordes, el tamaño y el espacio de los elementos que coinciden con dispatch-ticket. */
 .dispatch-ticket { border: 1px solid; border-color: color-mix(in srgb, currentColor 24%, transparent); border-radius: 10px; padding: clamp(12px, 3vw, 20px); }
 .dispatch-ticket h3 { font-size: 18px; margin: 0 0 12px; }
 .dispatch-ticket dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; margin: 0; }
 .dispatch-ticket dt { font-size: 14px; }
 .dispatch-ticket dd { margin: 0; font-weight: 600; }
+/* Ajusta el tamaño y el espacio de «elementos». */
 .dispatch-items { list-style: none; padding: 0; margin: 14px 0 0; }
 .dispatch-items > li, .dispatch-total { border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent); padding-block: 10px; }
 .dispatch-product, .dispatch-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
+/* Ajusta el tamaño y el espacio de «unidad». */
 .dispatch-unit, .dispatch-note { margin-top: 6px; font-size: 15px; white-space: pre-wrap; }
 .dispatch-note { margin-bottom: 10px; }
 .dispatch-total { padding-bottom: 0; }

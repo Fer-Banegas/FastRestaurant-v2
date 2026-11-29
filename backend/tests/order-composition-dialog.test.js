@@ -1,9 +1,11 @@
+/* Este archivo reúne las pruebas de pedido composición ventana. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const require=createRequire(new URL('../../frontend/package.json',import.meta.url));
 const {parse,compileTemplate}=require('vue/compiler-sfc');
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('El selector matricial es un diálogo independiente, accesible al cambiar una fila',async()=>{
  const filename=new URL('../../frontend/app/components/pedidos/DialogoOpcionesProducto.vue',import.meta.url);
  const {descriptor,errors}=parse(await readFile(filename,'utf8'));assert.deepEqual(errors,[]);

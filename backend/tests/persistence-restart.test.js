@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de persistence restart. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,execFile} from 'node:child_process';
@@ -22,6 +23,7 @@ async function start(){
   return child;
  }catch(e){child.kill('SIGKILL');throw e}
 }
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Ingresos confirmados conservan huella tras reinicios y terminación abrupta de procesos backend aislados',async()=>{
  const before=await audit();assert.equal(before.identity.db,'fastrestaurant_v2_test');
  for(const signal of ['SIGTERM','SIGKILL','SIGTERM']){

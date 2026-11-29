@@ -1,6 +1,8 @@
 // Conversión exclusivamente de lectura. Nunca se reutiliza para publicar movimientos.
+/* Este archivo reúne el funcionamiento de inventario producto presentation. */
 const SCALE=1000000n
 function scaled(value){if(value===null||value===undefined)return null;const text=String(value);if(!/^\d+(?:\.\d{1,6})?$/.test(text))return null;const [whole,fraction='']=text.split('.');return BigInt(whole)*SCALE+BigInt(fraction.padEnd(6,'0'))}
+/* Prepara los datos de decimal que usa esta operación. */
 function decimal(numerator,denominator=SCALE,digits=6){
  const precision=10n**BigInt(digits),rounded=(numerator*precision+denominator/2n)/denominator
  const fraction=(rounded%precision).toString().padStart(digits,'0').replace(/0+$/,'')
@@ -10,6 +12,7 @@ function decimal(numerator,denominator=SCALE,digits=6){
 const gramsToOunces=grams=>decimal(grams*1000000000n,SCALE*28349523125n,2)
 const plain=value=>value===null?'Sin definir':String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1')
 const normalized=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+/* Prepara los datos de inventario, producto que usa esta operación. */
 export function inventoryProductPresentation(product){
  if(product.presentacion_tipo&&product.contenido_presentacion&&product.unidad_contenido){
   if(product.presentacion_tipo==='caja'&&product.unidad?.toUpperCase()==='UNIDAD'&&product.unidad_contenido.toUpperCase()==='UNIDAD')return {...product,nombreVisible:product.nombre,unidadVisible:`Caja/cartón de ${plain(product.contenido_presentacion)} unidades`,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:'unidades'}

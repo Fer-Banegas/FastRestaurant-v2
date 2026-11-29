@@ -1,4 +1,5 @@
 // Precios de venta configurados en Extras; nunca costos de inventario.
+/* Este archivo reúne el funcionamiento de pedido composición pricing. */
 export function compositionPricing(product,composition,extras=[]){
  const prices=new Map(),ambiguous=new Set()
  for(const extra of extras){
@@ -12,10 +13,11 @@ export function compositionPricing(product,composition,extras=[]){
  const after=new Map((composition??product.ingredients??[]).map(i=>[i.supplyId,i]))
  let delta=0
  const missing=[]
- for(const id of new Set([...before.keys(),...after.keys()])){
-  const amount=(after.get(id)?.portions||0)-(before.get(id)?.portions||0)
-  if(!amount)continue
-  if(!prices.has(id)){missing.push((after.get(id)||before.get(id)).name);continue}
+ // Quitar porciones cambia la preparación, pero solo las porciones añadidas afectan el precio.
+ for(const [id,ingredient] of after){
+  const amount=ingredient.portions-(before.get(id)?.portions??0)
+  if(amount<=0)continue
+  if(!prices.has(id)){missing.push(ingredient.name);continue}
   delta+=amount*prices.get(id)
  }
  const price=missing.length?product.price:product.price+delta

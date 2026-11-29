@@ -1,3 +1,4 @@
+/* Este archivo reúne el registro y la consulta de pérdidas de inventario. */
 import {lossCatalog,requestLoss,reviewLoss,validateLoss} from '../repositories/inventory-loss.repository.js'
 import {OutgoingError} from '../services/inventory-outgoing.validation.js'
 

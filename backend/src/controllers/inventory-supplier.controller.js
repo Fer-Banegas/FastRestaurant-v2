@@ -1,7 +1,10 @@
+/* Este archivo reúne las operaciones sobre los proveedores de inventario. */
 import {listSuppliers,saveSupplier} from '../repositories/inventory-supplier.repository.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
+/* Prepara los datos de identificador único que usa esta operación. */
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 export async function suppliers(req,res,next){try{res.json(await listSuppliers(req.session))}catch(e){next(e)}}
+/* Prepara los datos de proveedor que usa esta operación. */
 export async function manageSupplier(req,res,next){
  const input={};const limits={name:150,taxId:14,business:120,phone:8,email:160,contact:70,position:100,address:150,city:50,region:50};
  for(const [key,max] of Object.entries(limits)){if(typeof req.body?.[key]!=='string'||req.body[key].length>max)return res.status(400).json({message:'Revisa los datos del proveedor.'});input[key]=req.body[key].trim()}

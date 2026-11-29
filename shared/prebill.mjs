@@ -1,5 +1,9 @@
 const width = 36;
-const money = amount => `L ${amount}`;
+const amountFormat = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const money = amount => `L ${amountFormat.format(amount)}`;
 const quantity = amount => String(amount).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 
 function wrap(text, columns) {
@@ -16,7 +20,20 @@ function wrap(text, columns) {
   return lines;
 }
 
-export function prebillLines(account, { taxExample = false } = {}) {
+export function prebillBreakdown(items, includeEstimates = false) {
+  const lines = items.map(item => includeEstimates && item.isv_estimado
+    ? {...item,...item.isv_estimado} : item);
+  const complete = lines.length > 0 && lines.every(item => item.tasa_isv === 15 || item.tasa_isv === 18);
+  const sum = (items,field) => (items.reduce((total,item) => total + Math.round(Number(item[field])*100), 0)/100).toFixed(2);
+  const summary = complete ? {
+    subtotal:sum(lines,'subtotal_sin_isv'),
+    isv15:sum(lines.filter(item => item.tasa_isv === 15),'importe_isv'),
+    isv18:sum(lines.filter(item => item.tasa_isv === 18),'importe_isv'),
+  } : null;
+  return {lines,summary};
+}
+
+export function prebillLines(account, { taxExample = false, includeEstimates = false } = {}) {
   const lines = [];
   const add = text => lines.push(...wrap(text,width));
   const center = text => lines.push(...wrap(text,width).map(line =>
@@ -41,35 +58,40 @@ export function prebillLines(account, { taxExample = false } = {}) {
   center('ES UNA PRECUENTA');
   rule();
   add(`Orden: ${account.folio || account.codigo || account.id}`);
-  add(`Mesa: ${account.mesa}   Personas: ${account.personas ?? '—'}`);
+  add(`Mesa: ${account.numero_mesa ?? account.mesa ?? '—'}   Personas: ${account.personas ?? '—'}`);
+  if (account.ubicacion_mesa) add(`Ubicación: ${account.ubicacion_mesa}`);
   add(`Cliente: ${account.cliente_nombre || 'Sin nombre'}`);
   add('Servicio: Consumo en local');
   if (account.test) center('PRUEBA - SIN COBRO');
-  else add('Destino: Cocina');
   rule();
   center('RESUMEN DEL PEDIDO');
-  pair('CANT. PRODUCTO','IMPORTE');
-  for (const item of account.items) {
-    const prefix = `${quantity(item.cantidad).padStart(3)}   `;
-    const amount = money(item.importe);
-    const nameWidth = width - prefix.length - amount.length - 1;
-    if (nameWidth > 0) {
-      const [first,...rest] = wrap(item.producto,nameWidth);
-      pair(prefix+first,amount);
-      for (const line of wrap(rest.join(' '), width-prefix.length)) {
-        if(line) add(' '.repeat(prefix.length)+line);
-      }
+  const breakdown = prebillBreakdown(account.items,includeEstimates);
+  for (const [index,item] of breakdown.lines.entries()) {
+    if (index > 0) add('');
+    const qty = quantity(item.cantidad);
+    const label = qty === '1' ? item.producto : `${qty} x ${item.producto}`;
+    const hasIsv = item.tasa_isv === 15 || item.tasa_isv === 18;
+    if (hasIsv) {
+      pair(label,money(item.subtotal_sin_isv));
+      pair(`ISV(${item.tasa_isv}%)`,money(item.importe_isv));
+      pair('Total',money(item.importe));
     } else {
-      add(prefix+item.producto);
-      add(amount.padStart(width));
+      pair(label,money(item.importe));
+      if (!account.test) add('ISV sin desglose registrado');
     }
     if (item.observaciones) {
-      for (const line of wrap(item.observaciones,width-6)) add('      '+line);
+      for (const line of wrap(item.observaciones,width-2)) add('  '+line);
     }
   }
   rule();
   add(`TOTAL DE PRODUCTOS: ${quantity(account.items.reduce((sum,item)=>sum+Number(item.cantidad),0))}`);
-  pair('TOTAL A PAGAR',money(account.total));
+  if (breakdown.summary) {
+    pair('SUBTOTAL',money(breakdown.summary.subtotal));
+    pair('ISV 15%:',money(breakdown.summary.isv15));
+    pair('ISV 18%:',money(breakdown.summary.isv18));
+  }
+  pair('PROPINA',money(account.propina ?? 0));
+  pair('TOTAL A PAGAR',money(account.total_con_propina ?? account.total));
   rule();
   if (taxExample && account.test) {
     const base15 = 60000;

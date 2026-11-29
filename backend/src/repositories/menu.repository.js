@@ -1,14 +1,22 @@
+/* Este archivo reúne la consulta y gestión del catálogo del menú. */
 import {validateMenuPhoto} from '../services/menu-photo.validation.js';
 import {pool} from '../config/database.js';
 import {hasSupplyPermission} from './inventory-supply.repository.js';
 import {inventoryRecipeCatalog} from './inventory.repository.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
+/* Define las opciones de categorías que se usan en esta sección. */
 const categories={entradas:'Entradas',alimentos:'Platos fuertes',bebidas:'Bebidas',postres:'Postres',extras:'Extras'};
+/* Prepara los datos de identificador único que usa esta operación. */
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+/* Valida los datos que corresponden a menú, producto. */
 export function validateMenuProduct(body){
- if(!body||!uuid(body.id)||!categories[body.category]||typeof body.name!=='string'||!body.name.trim()||body.name.length>120||!Number.isSafeInteger(body.price)||body.price<0||body.price>999999999999||typeof body.active!=='boolean'||typeof body.description!=='string'||body.description.length>2000||typeof body.recipe!=='string'||body.recipe.length>4000||!Array.isArray(body.ingredients)||body.ingredients.length>60||body.ingredients.some(r=>!uuid(r.supplyId)||!Number.isSafeInteger(r.portions)||r.portions<1||r.portions>100000)||new Set(body.ingredients.map(r=>r.supplyId)).size!==body.ingredients.length||!(body.version===null||Number.isSafeInteger(body.version)&&body.version>0))throw new ReceiptError(400,'Revisa nombre, precio, categoría y porciones del platillo.');
- return {photo:validateMenuPhoto(body.photo),id:body.id,name:body.name.trim(),category:body.category,price:body.price,active:body.active,description:body.description.trim(),recipe:body.recipe.trim(),ingredients:body.ingredients.map(r=>({supplyId:r.supplyId,portions:r.portions})),version:body.version};
+ if(!body||!uuid(body.id)||!categories[body.category]||typeof body.name!=='string'||!body.name.trim()||body.name.length>120||!Number.isSafeInteger(body.price)||body.price<0||typeof body.active!=='boolean'||typeof body.description!=='string'||body.description.length>2000||typeof body.recipe!=='string'||body.recipe.length>4000||!Array.isArray(body.ingredients)||body.ingredients.length>60||body.ingredients.some(r=>!uuid(r.supplyId)||!Number.isSafeInteger(r.portions)||r.portions<1||r.portions>100000)||new Set(body.ingredients.map(r=>r.supplyId)).size!==body.ingredients.length||!(body.version===null||Number.isSafeInteger(body.version)&&body.version>0))throw new ReceiptError(400,'Revisa nombre, precio, categoría y porciones del platillo.');
+ if(body.price>999900)throw new ReceiptError(400,'El precio máximo es L 9,999.00.');
+ if(body.category==='entradas'&&!/^[\p{L}\p{N} ]{1,50}$/u.test(body.name))throw new ReceiptError(400,'El nombre de la entrada admite hasta 50 caracteres entre letras, números y espacios.');
+ if(body.isvRate!==undefined&&body.isvRate!==null&&![15,18].includes(body.isvRate))throw new ReceiptError(400,'Selecciona una opción válida de ISV.');
+ return {isvRate:body.isvRate,photo:validateMenuPhoto(body.photo),id:body.id,name:body.name.trim(),category:body.category,price:body.price,active:body.active,description:body.description.trim(),recipe:body.recipe.trim(),ingredients:body.ingredients.map(r=>({supplyId:r.supplyId,portions:r.portions})),version:body.version};
 }
+/* Abre una transacción para agrupar los cambios y revertirlos juntos si falla uno de los pasos. */
 async function transaction(s,write,fn,connection){
  const c=connection??await pool.connect();
  try{
@@ -26,8 +34,10 @@ async function transaction(s,write,fn,connection){
   const result=await fn(c);if(!connection)await c.query('COMMIT');return result;
  }catch(e){if(!connection)await c.query('ROLLBACK');throw e}finally{if(!connection)c.release()}
 }
+/* Prepara los datos de productos que usa esta operación. */
 async function products(c,s,includePhotos=true){
  const {rows}=await c.query(`SELECT pm.id,pm.codigo code,pm.nombre name,pm.descripcion description,CASE WHEN $3::boolean THEN pm.fotografia END photo,cat.nombre category,
+ jsonb_path_query_first(ps.configuracion_impuestos,'$[*] ? (@.codigo == "ISV" && (@.tasa == 15 || @.tasa == 18))') -> 'tasa' AS "isvRate",
  ps.version::int,round(ps.precio*100)::text price,(pm.activo AND ps.activo AND ps.disponible_manual) active,
  coalesce(r.instrucciones,'') recipe,coalesce((SELECT jsonb_agg(jsonb_build_object('supplyId',ri.insumo_id,'portions',ri.cantidad::int,'name',i.nombre,'inventory',true) ORDER BY ri.creado_en,ri.id)
  FROM recetas_ingredientes ri JOIN insumos i ON (i.empresa_id,i.id)=(ri.empresa_id,ri.insumo_id) WHERE ri.empresa_id=pm.empresa_id AND ri.receta_id=r.id),'[]'::jsonb) ingredients
@@ -37,13 +47,16 @@ async function products(c,s,includePhotos=true){
  WHERE ps.empresa_id=$1 AND ps.sucursal_id=$2 ORDER BY pm.codigo,pm.id`,[s.empresa_id,s.sucursal_id,includePhotos]);
  return rows.map(r=>({...r,photo:r.photo?{name:r.photo.name,src:r.photo.src}:null,price:Number(r.price),category:Object.keys(categories).find(key=>categories[key]===r.category)||'alimentos',description:r.description||'',options:[]}));
 }
+/* Lee los datos que corresponden a menú. */
 export const readMenu=(s,c)=>transaction(s,false,async c=>({products:await products(c,s)}),c);
+/* Guarda los datos que corresponden a menú, producto. */
 export const saveMenuProduct=(s,input,c)=>transaction(s,true,async c=>{
  const body=validateMenuProduct(input),company=s.empresa_id,branch=s.sucursal_id;
  const old=(await products(c,s)).find(p=>p.id===body.id);
  if(body.photo===undefined)body.photo=old?.photo??null;
+ if(body.isvRate===undefined)body.isvRate=old?.isvRate??null;
  // Reintento exacto tras perder la respuesta: no crea otra receta ni otro producto.
- if(old&&JSON.stringify({...body,version:undefined})===JSON.stringify({...body,...Object.fromEntries(['name','category','price','active','description','recipe','photo'].map(k=>[k,old[k]])),ingredients:old.ingredients.map(({supplyId,portions})=>({supplyId,portions})),version:undefined}))return {products:await products(c,s)};
+ if(old&&JSON.stringify({...body,version:undefined})===JSON.stringify({...body,...Object.fromEntries(['name','category','price','active','description','recipe','photo','isvRate'].map(k=>[k,old[k]])),ingredients:old.ingredients.map(({supplyId,portions})=>({supplyId,portions})),version:undefined}))return {products:await products(c,s)};
  if(old?old.version!==body.version:body.version!==null)throw new ReceiptError(409,'El platillo cambió en otro dispositivo. Actualiza antes de guardar.');
  if(!old&&(await c.query('select 1 from productos_menu where id=$1',[body.id])).rowCount)throw new ReceiptError(409,'El identificador pertenece a otra configuración.');
  const available=new Map((await inventoryRecipeCatalog(s,c)).supplies.map(p=>[p.id,p]));
@@ -70,12 +83,24 @@ export const saveMenuProduct=(s,input,c)=>transaction(s,true,async c=>{
    await c.query('insert into recetas_ingredientes(empresa_id,receta_id,insumo_id,unidad_id,cantidad,factor_a_base) values($1,$2,$3,$4,$5,1)',[company,recipe,ingredient.supplyId,unit.id,ingredient.portions]);
   }
  }
- await c.query(`insert into productos_sucursales(empresa_id,sucursal_id,producto_id,precio,modalidad,receta_id,disponible_manual)
- values($1,$2,$3,$4,$5,$6,$7) on conflict(empresa_id,sucursal_id,producto_id) do update set precio=excluded.precio,modalidad=excluded.modalidad,receta_id=excluded.receta_id,disponible_manual=excluded.disponible_manual,version=productos_sucursales.version+1,actualizado_en=clock_timestamp()`,[company,branch,body.id,(body.price/100).toFixed(2),recipe?'directa':'sin_control',recipe,body.active]);
+ const isv=body.isvRate===null?[]:[{codigo:'ISV',tasa:body.isvRate}];
+ await c.query(`insert into productos_sucursales(empresa_id,sucursal_id,producto_id,precio,modalidad,receta_id,disponible_manual,configuracion_impuestos,impuesto_incluido)
+ values($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$10::boolean)
+ on conflict(empresa_id,sucursal_id,producto_id) do update set precio=excluded.precio,modalidad=excluded.modalidad,
+ receta_id=excluded.receta_id,disponible_manual=excluded.disponible_manual,
+ configuracion_impuestos=case when $9::boolean then coalesce((
+   select jsonb_agg(impuesto order by posicion)
+   from jsonb_array_elements(productos_sucursales.configuracion_impuestos) with ordinality as impuestos(impuesto,posicion)
+   where not impuesto @> '{"codigo":"ISV","tasa":15}' and not impuesto @> '{"codigo":"ISV","tasa":18}'
+ ),'[]'::jsonb) || excluded.configuracion_impuestos else productos_sucursales.configuracion_impuestos end,
+ impuesto_incluido=CASE WHEN $9::boolean THEN excluded.impuesto_incluido ELSE productos_sucursales.impuesto_incluido END,
+ version=productos_sucursales.version+1,actualizado_en=clock_timestamp()`,
+ [company,branch,body.id,(body.price/100).toFixed(2),recipe?'directa':'sin_control',recipe,body.active,JSON.stringify(isv),body.isvRate!==old?.isvRate,body.isvRate!==null]);
  return {products:await products(c,s)};
 },c);
 
 // Datos mínimos para personalizar un pedido: no envía costos ni saldos exactos al mesero.
+/* Lee los datos que corresponden a insumos. */
 export const readCustomizationSupplies=(s,c,productId,composition=null,otherSelections=[],includePhotos=true)=>transaction(s,false,async c=>{
  if(productId!==undefined&&!uuid(productId))throw new ReceiptError(400,'Identificador de platillo inválido.');
  const catalog=(await inventoryRecipeCatalog(s,c)).supplies;
@@ -93,6 +118,7 @@ export const readCustomizationSupplies=(s,c,productId,composition=null,otherSele
  const allowedExtras=new Map(extras.map(p=>[p.ingredients[0].supplyId,p.ingredients[0].name]));
  function ingredientsFor(selection){
   if(selection===null)return product.ingredients;
+  if(Array.isArray(selection)&&!selection.length)throw new ReceiptError(400,'Conserva al menos un ingrediente del platillo.');
   if(!Array.isArray(selection)||selection.length>60||
     selection.some(i=>!i||!uuid(i.supplyId)||!Number.isSafeInteger(i.portions)||i.portions<1||i.portions>100000)||
     new Set(selection.map(i=>i.supplyId)).size!==selection.length)throw new ReceiptError(400,'Revisa los ingredientes seleccionados.');

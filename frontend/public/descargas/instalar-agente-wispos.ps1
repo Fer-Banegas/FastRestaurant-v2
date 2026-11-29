@@ -1,3 +1,4 @@
+# Este archivo reúne el funcionamiento de instalar agente wispos.
 #Requires -RunAsAdministrator
 param(
     [Parameter(Mandatory = $true)][uri]$Origen,

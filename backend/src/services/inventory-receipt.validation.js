@@ -1,8 +1,13 @@
+/* Este archivo reúne la recepción de insumos, su validación y la actualización de existencias. */
 export class ReceiptError extends Error{constructor(status,message){super(message);this.status=status}}
 const fail=message=>{throw new ReceiptError(400,message)};
+/* Prepara los datos de texto que usa esta operación. */
 const text=(v,max,required=false)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())fail('Revisa los campos de texto obligatorios y sus longitudes.');return v.trim()};
+/* Prepara los datos de decimal que usa esta operación. */
 const decimal=(v,positive=false)=>{if(typeof v!=='string'||!/^\d{1,9}(?:\.\d{1,6})?$/.test(v)||positive&&!/[1-9]/.test(v))fail('Cantidades/costos inválidos: usa valores no negativos y hasta seis decimales.');return v};
+/* Prepara los datos de fecha que usa esta operación. */
 const date=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v)fail('Fecha inválida.');return v};
+/* Valida los datos que corresponden a recepción. */
 export function validateReceipt(body){
  if(!body||!Array.isArray(body.rows)||!body.rows.length||body.rows.length>30||!body.header||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.operation||''))fail('Indica entre 1 y 30 filas y una clave de operación válida.');
  if(typeof body.header.documento!=='string'||!/^[a-zA-Z0-9]{0,30}$/.test(body.header.documento))fail('La factura debe contener solo letras y números, con un máximo de 30 caracteres.');
@@ -45,12 +50,14 @@ export function validateReceipt(body){
 }
 
 // Current day is supplied by PostgreSQL using the branch time zone.
+/* Valida los datos que corresponden a recepción, fecha. */
 export function validateReceiptDateWindow(receiptDate,currentDate){
  const minimum=new Date(Date.parse(currentDate+'T12:00:00Z')-3*86400000).toISOString().slice(0,10);
  if(receiptDate<minimum)fail('La fecha de recepción no puede ser anterior a tres días.');
  if(receiptDate>currentDate)fail('La fecha de recepción no puede ser futura.');
 }
 
+/* Valida los datos que corresponden a recepción, almacenamiento, modo. */
 export function validateReceiptStorageMode(storage,product){
  if(!['bruto','porcionado','mixto'].includes(product)||!(storage==='mixto'||(['bruto','porcionado'].includes(storage)&&storage===product)))fail('El insumo no corresponde a la modalidad de almacenamiento de esta ubicación.');
 }

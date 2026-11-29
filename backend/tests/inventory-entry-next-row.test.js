@@ -1,9 +1,11 @@
+/* Este archivo reúne las pruebas de inventario entrada next fila. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 const source=await readFile(new URL('../../frontend/app/components/inventario/IngresoInventarioTabla.vue',import.meta.url),'utf8');
 const enterRow=source.match(/async function enterRow\(row\)\{[^\n]+\}/)[0];
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Agregar un insumo prepara la siguiente fila sin enfocar ni abrir su selector',async()=>{
  const row={id:1,productId:'insumo',expanded:true};
  const rows={value:[row]},activeProduct={value:1};let focusCalls=0;

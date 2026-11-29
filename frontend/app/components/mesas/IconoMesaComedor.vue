@@ -1,3 +1,4 @@
+<!-- Esta plantilla muestra el funcionamiento de icono mesa comedor. -->
 <template>
   <svg class="dining-table-icon" viewBox="0 0 76 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M22 10h32c2 0 4 1 6 3H16c2-2 4-3 6-3Z" />

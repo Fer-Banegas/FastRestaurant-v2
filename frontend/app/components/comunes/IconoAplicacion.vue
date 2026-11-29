@@ -1,9 +1,14 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de icono aplicacion. */
 defineProps({ name: { type: String, required: true } })
 const paths = {
  'inventory-in': 'M3 10l7 3 7-3 M3 10v10l7 3 7-3V10 M10 13v10 M3 10l4-2 M13 8l4 2 M15 2v6 M12 5l3 3 3-3',
  'inventory-out': 'M3 10l7 3 7-3 M3 10v10l7 3 7-3V10 M10 13v10 M3 10l4-2 M13 8l4 2 M15 8V2 M12 5l3-3 3 3',
  cart: 'M2 3h3l3 13h11l3-9H6 M9 20h.01 M18 20h.01',
+ banknote: 'M2 5h20v14H2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M2 9a4 4 0 0 0 4-4 M18 5a4 4 0 0 0 4 4 M2 15a4 4 0 0 1 4 4 M18 19a4 4 0 0 1 4-4',
+ 'payment-card': 'M2 5h20v14H2z M2 9h20 M16 15h.01 M19 15h.01',
+ transfer: 'M3 7h17l-4-4 M20 7l-4 4 M21 17H4l4-4 M4 17l4 4',
+ register: 'M7 8V3h10v5 M5 8h14l3 9v4H2v-4z M2 17h20 M8 12h.01 M12 12h.01 M16 12h.01 M10 19h4',
  sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',
  moon: 'M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z',
  camera: 'M3 6h5l2-3h4l2 3h5v15H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
@@ -30,12 +35,14 @@ const paths = {
  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
  minus: 'M5 12h14',
  cutlery: 'M4 3v6c0 3 6 3 6 0V3 M7 3v18 M18 3c-4 4-4 9 0 10h2V3 M20 13v8',
+ cloche: 'M2 17h20 M4 17v-2a8 8 0 0 1 16 0v2 M12 7V4 M10 4h4 M4 20h16',
  drink: 'M5 3h14l-2 18H7z M8 8h9 M14 3l2-2',
  cake: 'M3 9h18v12H3z M3 14c2 3 4-3 6 0s4-3 6 0 4-3 6 0 M7 9V6 M12 9V4 M17 9V6',
  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
 
  home: 'M3 10l9-7 9 7 M5 9v12h14V9 M9 21v-8h6v8',
  search: 'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+ 'service-bell': 'M3 19h18 M5 19v-2a7 7 0 0 1 14 0v2 M12 10V6 M10 6h4 M3 22h18',
  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
  menu: 'M4 6h16 M4 12h16 M4 18h16',
  close: 'M6 6l12 12 M18 6 6 18',
@@ -70,6 +77,7 @@ const paths = {
  users: 'M16 21v-2a6 6 0 0 0-12 0v2z M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 4a4 4 0 0 1 0 8 M20 21v-2a6 6 0 0 0-2-4.5',
 }
 </script>
+<!-- Esta plantilla muestra el funcionamiento de icono aplicacion. -->
 <template>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="paths[name] || paths.info" /></svg>
 </template>

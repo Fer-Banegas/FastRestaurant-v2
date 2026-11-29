@@ -1,13 +1,17 @@
 <script setup>
+/* Este archivo reúne el acceso al sistema con una cuenta de usuario. */
 const identifier = ref('')
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const password = ref('')
 const remember = ref(false)
 const visible = ref(false)
 const submitted = ref(false)
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const ready = ref(false)
 const notice = ref('')
 const storageKey = 'fastrestaurant.remembered-user'
 const { login, refresh } = useAuth()
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const loading = ref(false)
 const branches = ref([])
 const branchId = ref('')
@@ -17,6 +21,7 @@ const features = [
   { icon: 'chart', tone: 'green', lines: ['Reportes', 'en tiempo real'] },
   { icon: 'users', tone: 'blue', lines: ['Multiusuario', 'y permisos'] },
 ]
+/* Mantiene al día los datos de error cuando cambia la información de la que dependen. */
 const identifierError = computed(() => submitted.value && !identifier.value.trim())
 const passwordError = computed(() => submitted.value && !password.value)
 function saveIdentifier() {
@@ -27,6 +32,7 @@ function saveIdentifier() {
     notice.value = 'No se pudo guardar la preferencia en este navegador.'
   }
 }
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(async () => {
   ready.value = true
   try {
@@ -60,13 +66,16 @@ async function submit() {
     notice.value = error.data?.message || error.data?.data?.message || 'No se pudo conectar con el backend. Comprueba que esté encendido.'
   } finally { loading.value = false }
 }
+/* Define el título que muestra el navegador. */
 useHead({ title: 'Iniciar sesión | FastRestaurant', htmlAttrs: { lang: 'es' } })
 </script>
 
 <template>
   <main class="login-shell">
     <div class="login-theme-control"><BotonModoOscuro /></div>
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section class="presentation" aria-labelledby="presentation-title">
+      <!-- Usa el componente Logotipo para el acceso al sistema con una cuenta de usuario. -->
       <Logotipo />
       <div class="presentation-copy">
         <span class="red-rule" aria-hidden="true" />
@@ -80,13 +89,17 @@ useHead({ title: 'Iniciar sesión | FastRestaurant', htmlAttrs: { lang: 'es' } }
         </ul>
       </div>
     </section>
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section class="form-section" aria-labelledby="login-title">
       <div class="login-card">
+        <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header class="login-header">
+          <!-- Usa el componente Logotipo para el acceso al sistema con una cuenta de usuario. -->
           <Logotipo />
           <h2 id="login-title">Bienvenido de nuevo</h2>
           <p>Inicia sesión para continuar</p>
         </header>
+        <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
         <form method="post" novalidate @submit.prevent="submit">
           <div class="form-field">
             <label for="identifier">Usuario o correo electrónico</label>
@@ -111,6 +124,7 @@ useHead({ title: 'Iniciar sesión | FastRestaurant', htmlAttrs: { lang: 'es' } }
           </div>
           <div class="form-options">
             <label class="remember"><input v-model="remember" type="checkbox" @change="saveIdentifier"> Recordar usuario</label>
+            <!-- Botón «Recuperación de contraseña pendiente de implementación». Permite usar esta acción con el ratón o el teclado. -->
             <button class="forgot-password" type="button" disabled title="Recuperación de contraseña pendiente de implementación">¿Olvidaste tu contraseña?</button>
           </div>
           <button class="submit-button" type="submit" :disabled="loading || !ready" :aria-busy="loading">{{ loading ? 'Verificando…' : 'Iniciar sesión' }} <IconoAplicacion name="arrow" /></button>

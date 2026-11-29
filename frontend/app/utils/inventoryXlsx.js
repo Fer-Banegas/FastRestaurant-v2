@@ -1,4 +1,5 @@
 // Open XML mínimo y portable, sin dependencias ni fórmulas interpretadas desde texto del usuario.
+/* Este archivo reúne el funcionamiento de inventario Excel. */
 const encoder=new TextEncoder()
 const xml=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'')
 const crcTable=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=(n&1)?0xedb88320^(n>>>1):n>>>1;return n>>>0})
@@ -18,6 +19,7 @@ export function zipWorkbook(files){
  return new Blob([...chunks,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
 }
 const column=index=>String.fromCharCode(65+index)
+/* Prepara los datos de texto que usa esta operación. */
 function textCell(address,value,style=0){return `<c r="${address}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`}
 function numericCell(address,value,style=0){
  const text=String(value)
@@ -25,7 +27,9 @@ function numericCell(address,value,style=0){
  if(!/^\d+(\.\d+)?$/.test(text)||text.replace(/^0+|\./g,'').length>15)return textCell(address,text,style)
  return `<c r="${address}" s="${style}"><v>${text}</v></c>`
 }
+/* Prepara los datos de valor que usa esta operación. */
 const centsValue=cents=>`${cents/100n}.${(cents%100n).toString().padStart(2,'0')}`
+/* Prepara los datos de inventario, Excel que usa esta operación. */
 export function inventoryXlsx(report){
  if(report.rows.length>250)throw Error('La exportación de prueba admite hasta 250 filas. Divide la selección.')
  const rows=[],merges=[]

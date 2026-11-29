@@ -1,5 +1,7 @@
+/* Este archivo reúne el funcionamiento de use pedido vista previa. */
 import {compositionPricing} from '~/utils/orderCompositionPricing.js'
 import { emptyOrderDetails } from '~/data/orderFlowPreview'
+/* Prepara los datos de pedido, vista previa que usa esta operación. */
 export function useOrderPreview() {
   const {session}=useAuth()
   const fresh=owner=>({owner,lines:[],products:[],nextId:1,channel:'local',step:1,details:emptyOrderDetails(),accountId:null})
@@ -19,6 +21,7 @@ export function useOrderPreview() {
     if(!owner.value||!product||!Number.isInteger(quantity)||quantity<1||quantity>99||notes.length>200)return false
     if (product.active === false && id === null) return false
     if(composition!==null&&(!Array.isArray(composition)||composition.length>60||composition.some(i=>!i.supplyId||!i.name||!Number.isSafeInteger(i.portions)||i.portions<1||i.portions>100000)||new Set(composition.map(i=>i.supplyId)).size!==composition.length))return false
+    if(composition?.length===0 && product.ingredients?.length)return false
     const pricing=compositionPricing(product,composition,saleExtras??menu.value)
     if(!pricing.valid)return false
     const options=product.options.filter(o=>optionIds.includes(o.id))

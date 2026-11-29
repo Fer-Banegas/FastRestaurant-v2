@@ -1,9 +1,12 @@
+/* Este archivo reúne las operaciones sobre las ubicaciones de inventario. */
 import { compatibleConservation, conservationEnforced, conservationError, validConservationType } from '../services/inventory-conservation.js';
 import { nextInventoryFolio } from './inventory-folio.repository.js';
 import {pool} from '../config/database.js';
 import {createHash,randomUUID} from 'node:crypto';
+/* Agrupa los datos y operaciones que necesita las operaciones sobre las ubicaciones de inventario. */
 export class LocationError extends Error{constructor(status,message){super(message);this.status=status}}
 const fail=(status,message)=>{throw new LocationError(status,message)};
+/* Prepara los datos de identificador único que usa esta operación. */
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const fingerprint=rows=>hash(rows.map(r=>[r.id,r.version,r.cantidad,r.cantidad_reservada]));
@@ -15,12 +18,14 @@ async function authorize(c,s){
  if(!permission.rows[0].allowed)fail(403,'No tienes permiso para gestionar ubicaciones.');
 }
 async function stocks(c,s,id,lock=false){return(await c.query(`select e.id,e.insumo_id,e.lote_id,e.cantidad::text,e.cantidad_reservada::text,e.version::text,i.codigo,i.nombre,i.tipos_conservacion,u.codigo unidad from existencias e join insumos i on i.id=e.insumo_id join unidades_medida u on u.id=i.unidad_base_id where e.empresa_id=$1 and e.sucursal_id=$2 and e.ubicacion_id=$3 order by e.id ${lock?'for update of e':''}`,[...scope(s),id])).rows}
+/* Prepara los datos de lista, inventario que usa esta operación. */
 export async function listInventoryLocations(s,connection){const c=connection??await pool.connect();try{await authorize(c,s);const locations=(await c.query(`select z.id,z.codigo,z.nombre,z.tipo,z.direccion_fisica,z.activa,z.clase_almacenaje,z.modalidad_stock,z.tipo_conservacion,z.unidad_pesaje_preferida,z.unidad_porcionado_preferida,z.comentarios,z.creado_en,z.actualizado_en,
  case when a.actor_tipo='sistema' then 'Sistema / carga inicial' else u.nombre_completo end creado_por_nombre
  from ubicaciones_inventario z
  left join lateral (select usuario_id,actor_tipo from auditoria_eventos where empresa_id=z.empresa_id and sucursal_id=z.sucursal_id and entidad='ubicaciones_inventario' and registro_id=z.id and accion='INSERT' order by ocurrido_en,id limit 1) a on true
  left join usuarios u on u.empresa_id=z.empresa_id and u.id=a.usuario_id
  where z.empresa_id=$1 and z.sucursal_id=$2 and z.es_hoja and z.tipo<>'transito' order by z.nombre`,scope(s))).rows;for(const l of locations){const rows=await stocks(c,s,l.id);l.snapshot=fingerprint(rows);l.configuration_locked=rows.length>0;l.products=rows.filter(r=>Number(r.cantidad)>0||Number(r.cantidad_reservada)>0)}return {locations,conservationEnforced:conservationEnforced()}}finally{if(!connection)c.release()}}
+/* Prepara los datos de inventario, ubicación que usa esta operación. */
 export async function manageInventoryLocation(s,body,connection){
  if(!body||!uuid(body.operation)||!['create','update','deactivate'].includes(body.action))fail(400,'Operación inválida.');
  const c=connection??await pool.connect();const insert=async(table,row)=>{const keys=Object.keys(row);return(await c.query(`insert into ${table}(${keys.join(',')}) values(${keys.map((_,i)=>'$'+(i+1)).join(',')}) returning *`,Object.values(row))).rows[0]};

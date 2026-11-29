@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de pedido shared borrador. */
 import {businessFingerprint} from './helpers/businessFingerprint.js';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ const {validateOrderDraft}=await import('../src/services/order-draft.validation.
 const {dispatchKitchenPilot}=await import('../src/repositories/order-kitchen-pilot.repository.js');
 const {emptyOrderDetails}=await import('../../frontend/app/data/orderFlowPreview.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Pedidos: borrador compartido privado, versiones, finalización única y nueva carga',async()=>{
  const c=await pool.connect();
  try{

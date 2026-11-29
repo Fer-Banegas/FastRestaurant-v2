@@ -1,9 +1,11 @@
+/* Este archivo reúne las pruebas de receta add picker. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 const source=await readFile(new URL('../../frontend/app/components/pedidos/GestionMenuPreview.vue',import.meta.url),'utf8');
 const fn=source.slice(source.indexOf('async function addIngredient()'),source.indexOf('\nfunction availableSupplies'));
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Agregar insumo abre el selector nuevo y enfoca su búsqueda sin crear filas incompletas duplicadas',async()=>{
  let focused=0,scrolled=0;
  const picker={open:false,querySelector:()=>({focus:()=>focused++}),scrollIntoView:()=>scrolled++};

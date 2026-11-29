@@ -1,9 +1,11 @@
+/* Este archivo reúne las pruebas de pedido composición. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {compositionChanges} from '../../frontend/app/utils/orderComposition.js';
 import {validateOrderDraft} from '../src/services/order-draft.validation.js';
 import {emptyOrderDetails} from '../../frontend/app/data/orderFlowPreview.js';
 const a='10000000-0000-4000-8000-000000000001',b='10000000-0000-4000-8000-000000000002',c='10000000-0000-4000-8000-000000000003';
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Personalizar omite, sustituye y añade porciones sin modificar la receta original',()=>{
  const base=[{supplyId:a,name:'Papas',portions:1},{supplyId:b,name:'Arroz',portions:1}];
  const snapshot=JSON.stringify(base);

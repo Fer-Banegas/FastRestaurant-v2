@@ -1,21 +1,28 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de historial actividad inventario. */
 import {inventoryTablePdf,inventoryTableXlsx,downloadStatus,printInventoryHtml} from '~/utils/inventoryStatusExport.client'
 import {escapeHtml} from '~/utils/inventoryStatusReport'
 import {inventoryHistoryLongDate,inventoryHistoryMatcher} from '~/utils/inventoryHistorySearch'
 import {receiptQuantity} from '~/utils/inventoryReceiptReport'
+/* Recibe los datos que el componente padre le pasa a esta pieza. */
 const props=defineProps({category:{type:String,required:true}})
 const {session}=useAuth()
 const {data,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario/actividad')
 const search=ref(''),from=ref(''),to=ref(''),page=ref(1),detailPage=ref(1),detail=ref(null),detailError=ref(''),detailLoading=ref(false),detailDialog=ref(null),busy=ref(false),feedback=ref(''),detailFeedback=ref('')
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const isTransfer=computed(()=>props.category==='transferidos')
 const listTitle=computed(()=>isTransfer.value?'Últimas transferencias':'Últimas bajas')
 const detailTitle=computed(()=>isTransfer.value?'Detalle de transferencia':'Detalle de baja')
 const title=computed(()=>props.category==='transferidos'?'Inventarios transferidos':'Inventarios dados de baja')
 const money=value=>value==null?'Sin costo registrado':new Intl.NumberFormat('es-HN',{style:'currency',currency:'HNL'}).format(value)
 const listMoney=new Intl.NumberFormat('es-HN',{minimumFractionDigits:2,maximumFractionDigits:2})
+/* Prepara los datos de fecha que usa esta operación. */
 const date=value=>new Intl.DateTimeFormat('es-HN',{dateStyle:'short',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'}).format(new Date(value))
+/* Prepara los datos de lista, importe que usa esta operación. */
 const listAmount = value => value == null ? 'Sin costo' : 'L ' + listMoney.format(value)
+/* Prepara los datos de lista, estado que usa esta operación. */
 const listStatus = status => status === 'Destino previsto · sin ingreso automático' ? 'Destino previsto' : status
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const records = computed(() => {
  const matches = inventoryHistoryMatcher(search.value)
  const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: session.value?.sucursal.zonaHoraria || 'America/Tegucigalpa' })
@@ -33,6 +40,7 @@ const records = computed(() => {
 const pages=computed(()=>Math.max(1,Math.ceil(records.value.length/10)))
 const visible=computed(()=>records.value.slice((page.value-1)*10,page.value*10))
 const detailPages=computed(()=>Math.max(1,Math.ceil((detail.value?.rows.length||0)/15)))
+/* Mantiene al día los datos de detalle, filas cuando cambia la información de la que dependen. */
 const detailRows=computed(()=>(detail.value?.rows||[]).slice((detailPage.value-1)*15,detailPage.value*15))
 const itemsScroll=ref(null)
 let swipeStart=null
@@ -55,6 +63,7 @@ function finishSwipe(event){
  if(dx<0 && start.atEnd && detailPage.value<detailPages.value)detailPage.value++
  if(dx>0 && start.atStart && detailPage.value>1)detailPage.value--
 }
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(detailPage,()=>{
  if(itemsScroll.value)itemsScroll.value.scrollLeft=0
 },{flush:'post'})
@@ -79,13 +88,17 @@ async function open(record) {
  await nextTick()
  if (current === sequence && detailDialog.value && !detailDialog.value.open) detailDialog.value.showModal()
 }
+/* Cierra los datos que corresponden a detalle. */
 function closeDetail(){sequence++;detailLoading.value=false;detailDialog.value.close()}
+/* Define las opciones de columnas que se usan en esta sección. */
 const columns=['Referencia','Fecha y hora','Responsable','Origen','Destino','Productos','Valor (L)','Estado']
+/* Exporta los datos que corresponden a lista. */
 async function exportList(action){
  const rows=records.value.map(r=>[r.codigo,date(r.fecha),r.responsable,r.origen,r.destino||'—',r.productos,money(r.total),r.estado])
  const metadata=[`Sucursal: ${session.value.sucursal.nombre}`,`Desde: ${from.value||'Sin límite'} · Hasta: ${to.value||'Sin límite'}`,`${rows.length} registros · ${search.value||'Sin búsqueda'}`,'Los documentos SAL conservan el costo registrado; otros movimientos muestran el valor de referencia del lote.']
  await exportReport(action,{title:title.value,metadata,columns,rows,widths:[210,145,160,150,150,70,100,175],name:props.category==='transferidos'?'Inventario-transferido.pdf':'Inventario-bajas.pdf'},feedback)
 }
+/* Exporta los datos que corresponden a detalle. */
 async function exportDetail(action){
  const movement=detail.value
  if(!movement)return
@@ -96,6 +109,7 @@ async function exportDetail(action){
  const metadata=[`Referencia: ${r.codigo}`,`Sucursal: ${session.value.sucursal.nombre}`,`Origen: ${r.origen}`,`Destino: ${r.destino||'—'}`,`Responsable: ${r.responsable}`,`Fecha y hora: ${date(r.fecha)}`,`Estado: ${r.estado}`,r.kind==='salida'?'Costo conservado al registrar la salida. El destino previsto no acredita ingreso.':'Valor de referencia calculado con el costo del lote.']
  await exportReport(action,{title:detailTitle.value,metadata,columns:['Insumo','Lote',r.kind==='traslado'?'Cantidad solicitada':'Cantidad','Costo unitario','Valor'],rows,widths:[240,330,150,140,140],name:`Movimiento-${r.codigo}.pdf`},detailFeedback)
 }
+/* Exporta los datos que corresponden a reporte. */
 async function exportReport(action,report,message){
  if(busy.value)return
  busy.value=true;message.value=''
@@ -123,28 +137,38 @@ async function exportReport(action,report,message){
 }
 
 function dismissShareMenus(event){for(const menu of [detailDialog.value?.closest('.activity-history')].filter(Boolean).flatMap(root=>[...root.querySelectorAll('.history-share-menu[open]')])){if(!menu.contains(event.target))menu.open=false}}
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>document.addEventListener('pointerdown',dismissShareMenus))
+/* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>document.removeEventListener('pointerdown',dismissShareMenus))
 await initialRead
 </script>
 <template>
+ <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
  <section class="activity-history" :aria-label="title">
   <div class="history-toolbar">
    <div class="history-date-filters">
+    <!-- Usa el componente CalendarioVencimiento para el funcionamiento de historial actividad inventario. -->
     <CalendarioVencimiento v-model="from" label="Desde" :max="to" permite-fechas-pasadas hasta-hoy :zona-horaria="session?.sucursal.zonaHoraria" ocultar-texto-vacio />
+    <!-- Usa el componente CalendarioVencimiento para el funcionamiento de historial actividad inventario. -->
     <CalendarioVencimiento v-model="to" label="Hasta" :min="from" permite-fechas-pasadas hasta-hoy :zona-horaria="session?.sucursal.zonaHoraria" ocultar-texto-vacio />
+    <!-- Botón «Limpiar filtros». Permite usar esta acción con el ratón o el teclado. -->
     <button type="button" class="inventory-secondary-button" @click="search='';from='';to=''">Limpiar filtros</button>
    </div>
+   <!-- Usa el componente AccionesHistorialInventario para el funcionamiento de historial actividad inventario. -->
    <AccionesHistorialInventario class="history-export-mobile" :disabled="busy||!records.length" @exportar="exportList" />
   </div>
   <p v-if="feedback" role="status">{{ feedback }}</p><p v-if="pending && !data" role="status">Consultando movimientos…</p><p v-else-if="error" role="alert">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></p>
   <section v-else class="inventory-list-panel inventory-history-table" :aria-label="listTitle">
    <h3 class="inventory-list-title">{{ listTitle }}</h3>
    <div class="history-search-row">
+    <!-- Usa el componente BuscadorHistorialInventario para el funcionamiento de historial actividad inventario. -->
     <BuscadorHistorialInventario v-model="search" />
+    <!-- Usa el componente AccionesHistorialInventario para el funcionamiento de historial actividad inventario. -->
     <AccionesHistorialInventario class="history-export-desktop" :disabled="busy||!records.length" @exportar="exportList" />
    </div>
    <div class="activity-table">
+    <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
     <table class="inventory-list-table" :class="{ 'activity-transfers-table': isTransfer }">
      <thead><tr>
       <th scope="col">Fecha</th><th scope="col" class="history-code-col">Referencia</th>
@@ -153,12 +177,14 @@ await initialRead
       <th scope="col" class="history-code-col">Productos</th><th scope="col" class="activity-value">Valor</th><th scope="col" class="activity-state">Estado</th>
      </tr></thead>
      <tbody>
+      <!-- Repite esta fila una vez por cada registro disponible. -->
       <tr v-for="r in visible" :key="r.kind+r.id" class="activity-record-row" @click="open(r)">
        <td><button type="button" class="activity-date-link" :aria-label="`Ver movimiento ${r.codigo}, ${date(r.fecha)}`" @click.stop="open(r)">{{ date(r.fecha) }}</button></td>
        <td class="history-code-col">{{ r.codigo }}</td>
        <td>{{ r.responsable }}</td>
        <td :class="{ 'activity-transfer-route': isTransfer }">
         <span>{{ r.origen }}</span>
+        <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
         <template v-if="r.destino">
          <span class="activity-route-arrow" aria-hidden="true"></span>
          <span class="sr-only">Destino:</span>
@@ -173,16 +199,22 @@ await initialRead
      </tbody>
     </table>
    </div>
+   <!-- Usa el componente PaginacionSistema para el funcionamiento de historial actividad inventario. -->
    <PaginacionSistema v-if="pages>1" v-model="page" :pages="pages" :busy="pending" label="Paginación de movimientos" />
   </section>
+  <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
   <dialog ref="detailDialog" class="inventory-confirm-dialog activity-detail" aria-labelledby="activity-detail-title" @cancel.prevent="closeDetail">
+   <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
    <header class="inventory-modal-heading">
     <h2 id="activity-detail-title"><IconoAplicacion name="list" />{{ detailTitle }}</h2>
+    <!-- Botón «Cerrar detalle del movimiento». Cierra los datos que corresponden a detalle. -->
     <button type="button" class="inventory-status-close" aria-label="Cerrar detalle del movimiento" @click="closeDetail"><IconoAplicacion name="close" /></button>
    </header>
    <p v-if="detailLoading" role="status">Consultando detalle…</p>
    <p v-else-if="detailError" role="alert">{{ detailError }}</p>
+   <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
    <template v-if="detail">
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section class="activity-detail-data">
      <h3>Datos del movimiento</h3>
      <dl>
@@ -195,10 +227,12 @@ await initialRead
       <div><dt>Estado</dt><dd>{{ detail.record.estado }}</dd></div>
      </dl>
     </section>
+    <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section class="inventory-list-panel" aria-labelledby="activity-items-title">
      <h3 id="activity-items-title" class="inventory-list-title">{{ isTransfer ? 'Insumos transferidos' : 'Insumos dados de baja' }}</h3>
      <div ref="itemsScroll" class="activity-items-scroll" role="region" aria-labelledby="activity-items-title" tabindex="0"
       @touchstart.passive="startSwipe" @touchend.passive="finishSwipe" @touchcancel.passive="cancelSwipe">
+      <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
       <table class="inventory-list-table">
        <thead><tr><th scope="col">Producto</th><th scope="col">Lote</th><th scope="col">{{ detail.record.kind==='traslado'?'Cantidad solicitada':'Cantidad' }}</th><th scope="col">Costo unitario</th><th scope="col">Subtotal</th><th scope="col">Motivo</th></tr></thead>
        <tbody><tr v-for="(r,i) in detailRows" :key="i">
@@ -207,6 +241,7 @@ await initialRead
        </tr></tbody>
       </table>
      </div>
+     <!-- Usa el componente PaginacionSistema para el funcionamiento de historial actividad inventario. -->
      <PaginacionSistema v-if="detailPages>1" v-model="detailPage" :pages="detailPages" label="Páginas del detalle" />
     </section>
     <div class="activity-total">
@@ -214,9 +249,13 @@ await initialRead
      <strong>{{ detail.record.kind==='salida'?'Costo total de salida':'Valor de referencia' }}: {{ money(detail.record.total) }}</strong>
     </div>
     <div class="detail-actions">
+     <!-- Botón «Generar PDF». Exporta los datos que corresponden a detalle. -->
      <button type="button" class="inventory-secondary-button" :disabled="busy" @click="exportDetail('pdf')">Generar PDF</button>
+     <!-- Botón «Imprimir». Exporta los datos que corresponden a detalle. -->
      <button type="button" class="inventory-secondary-button" :disabled="busy" @click="exportDetail('print')">Imprimir</button>
+     <!-- Botón «Exportar Excel». Exporta los datos que corresponden a detalle. -->
      <button type="button" class="inventory-secondary-button" :disabled="busy" @click="exportDetail('xlsx')">Exportar Excel</button>
+     <!-- Botón «Compartir». Exporta los datos que corresponden a detalle. -->
      <button type="button" class="inventory-primary-button" :disabled="busy" @click="exportDetail('share')">Compartir</button>
     </div>
     <p v-if="detailFeedback" role="status">{{ detailFeedback }}</p>
@@ -225,6 +264,7 @@ await initialRead
  </section>
 </template>
 <style scoped>
+/* Ajusta el tamaño y el espacio de «nota». */
 .activity-note { font-size:12px; line-height:1.5; opacity:.8; }
 .activity-date-link {
  min-height:44px;
@@ -238,6 +278,7 @@ await initialRead
  cursor:pointer;
 }
 .activity-record-row { cursor:pointer; }
+/* Ajusta el aspecto de «mesa». */
 .activity-table td.activity-transfer-route { text-align:center; }
 .activity-transfers-table th.activity-transfer-route { text-align:center; }
 .inventory-history-table .activity-transfers-table .activity-value {
@@ -247,18 +288,23 @@ await initialRead
 .inventory-history-table .activity-transfers-table .activity-state {
  padding-inline-start:6px;
 }
+/* Ajusta el tamaño y el espacio de «mesa». */
 .activity-transfers-table .activity-amount {
  white-space:nowrap;
  font-variant-numeric:tabular-nums;
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width:1180px), (pointer:coarse) {
+ /* Ajusta el tamaño y el espacio de «inventario · historial · mesa». */
  .inventory-history-table .activity-transfers-table th:first-child { width:16%; }
  .inventory-history-table .activity-transfers-table th:nth-child(3) { width:19%; }
  .inventory-history-table .activity-transfers-table th.activity-transfer-route { width:28%; }
  .inventory-history-table .activity-transfers-table th.activity-value { width:22%; }
  .inventory-history-table .activity-transfers-table th.activity-state { width:15%; }
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (min-width:360px) {
+ /* Ajusta el aspecto de «mesa». */
  .activity-transfers-table th.activity-transfer-route {
   white-space:nowrap;
   letter-spacing:-0.02em;
@@ -291,6 +337,7 @@ await initialRead
  border-width:1.8px 1.8px 0 0;
  transform:translateY(-50%) rotate(45deg);
 }
+/* Ajusta el tamaño y el espacio de «detalle». */
 .activity-detail { width:min(1100px,calc(100% - 24px)); max-height:90dvh; overflow:auto; overscroll-behavior:contain; }
 .activity-detail header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
 .activity-detail header h2 { display:flex; align-items:center; gap:8px; margin:0; }
@@ -299,17 +346,22 @@ await initialRead
 .activity-detail header button { flex:none; min-width:44px; min-height:44px; }
 .activity-detail-data { padding:clamp(12px,2vw,20px); border:1px solid #8794ad55; border-radius:12px; margin-bottom:20px; }
 .activity-detail-data h3 { margin:0 0 12px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «detalle · datos». */
 .activity-detail-data dl { display:grid; gap:8px; margin:0; font-size:13px; }
 .activity-detail-data dl > div { display:flex; flex-wrap:wrap; gap:4px 8px; }
 .activity-detail-data dt { font-weight:700; }
 .activity-detail-data dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+/* Ajusta el aspecto de «elementos». */
 .activity-items-scroll { overflow-x:auto; overscroll-behavior-inline:contain; }
 .activity-items-scroll table { width:max-content; min-width:100%; table-layout:auto; }
 .activity-items-scroll :is(th,td) { white-space:nowrap; padding-inline:8px; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «total». */
 .activity-total { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; margin-top:10px; padding:10px 12px; border-radius:8px; background:#7c91b415; }
 .detail-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .detail-actions button { min-height:44px; }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width:780px), (pointer:coarse) {
+ /* Ajusta la posición y la distribución, el tamaño y el espacio de «detalle». */
  .detail-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
  .detail-actions button { min-width:0; padding:5px 2px; font-size:.75rem; line-height:1.2; overflow-wrap:anywhere; }
 }

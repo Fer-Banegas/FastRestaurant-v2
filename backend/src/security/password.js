@@ -1,6 +1,8 @@
+/* Este archivo reúne la creación y la verificación de hashes de contraseñas. */
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 const derive = promisify(scrypt);
+/* Define las opciones de opciones que se usan en esta sección. */
 const options = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');

@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de las consultas y los cambios de las políticas de existencias. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -10,8 +11,10 @@ const {createSupply:registerSupply,editSupply}=await import('../src/repositories
 const {inventorySupplyCatalog,inventoryReceiptCatalog,inventoryLocation}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
 // Los fixtures declaran su conservación; las validaciones operativas siguen activas.
+/* Crea los datos que corresponden a insumo. */
 const createSupply=(session,input,c)=>registerSupply(session,{conservationTypes:['ambiente','refrigerado','congelado'],...input},c);
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Mínimo decimal exacto, opcional y sin valores negativos o fuera de precisión',()=>{
  for(const value of [undefined,null,''])assert.equal(validateSupplyMinimum(value),null);
  for(const value of ['0','2.500001','99999999999999.999999'])assert.equal(validateSupplyMinimum(value),value);
@@ -104,6 +107,7 @@ test('Caja, cartón y miligramos se registran y reciben con su unidad y dimensi�
  }finally{await c.query('ROLLBACK');c.release()}
 });
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Porción de 8 oz: mínimo20 y recepción21 son conteos, no168oz ni160oz',async()=>{
  const c=await pool.connect();
  try{
@@ -203,6 +207,7 @@ test('Refrescos: cinco volúmenes, base UNIDAD, mínimo entero y recepción por 
  }finally{await c.query('ROLLBACK');c.release()}
 });
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Envases: modalidad forzada, volumen editable antes de recibir e historial protegido',async()=>{
  const c=await pool.connect();
  try{

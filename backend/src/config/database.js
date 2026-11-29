@@ -1,3 +1,4 @@
+/* Este archivo reúne la conexión compartida con PostgreSQL. */
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -18,6 +19,7 @@ pool.on('error', (error) => {
   console.error('Error en una conexión inactiva de PostgreSQL:', error.message);
 });
 
+/* Pregunta a PostgreSQL qué base y qué usuario se están usando en la conexión. */
 export async function verificarConexion() {
   const resultado = await pool.query(
     'SELECT current_database() AS base_de_datos, current_user AS usuario'

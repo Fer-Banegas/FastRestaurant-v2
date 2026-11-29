@@ -1,4 +1,5 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+/* Este archivo reúne las opciones de arranque y conexión de Nuxt. */
 const lanHostname = process.env.FASTRESTAURANT_LAN_HOSTNAME?.trim().toLowerCase()
 
 export default defineNuxtConfig({

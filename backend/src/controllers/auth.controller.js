@@ -1,6 +1,9 @@
+/* Este archivo reúne el acceso de usuarios, las sesiones y los permisos. */
 import * as auth from '../services/auth.service.js';
 import { cookieName } from '../middleware/auth.js';
+/* Prepara los datos de opciones que usa esta operación. */
 const cookieOptions=()=>({httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',path:'/'});
+/* Verifica la contraseña y la sucursal, y crea una sesión para el usuario. */
 export async function login(req,res){
   const {identifier,password,branchId}=req.body ?? {};
   if(typeof identifier!=='string'||!identifier.trim()||identifier.length>254||typeof password!=='string'||!password||password.length>256||
@@ -11,6 +14,7 @@ export async function login(req,res){
   res.json({message:'Sesión iniciada.'});
 }
 export function me(req,res){res.json(auth.publicSession(req.session));}
+/* Revoca la sesión para que su credencial deje de dar acceso. */
 export async function logout(req,res){
   await auth.logout(req.session);
   res.clearCookie(cookieName,cookieOptions());res.status(204).end();

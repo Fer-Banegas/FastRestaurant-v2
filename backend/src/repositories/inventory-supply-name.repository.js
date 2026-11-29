@@ -1,5 +1,7 @@
+/* Este archivo reúne las reglas para comparar nombres de insumos. */
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
 
+/* Prepara los datos de disponible, insumo, nombre que usa esta operación. */
 export async function assertAvailableSupplyName(client, company, name, exceptId = null, stockMode = 'bruto') {
  const duplicate = await client.query(
   `SELECT 1 FROM insumos

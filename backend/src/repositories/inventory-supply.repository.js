@@ -1,3 +1,4 @@
+/* Este archivo reúne las operaciones sobre las fichas de insumos. */
 import { assertAvailableSupplyName } from './inventory-supply-name.repository.js';
 import {isBottledDrinkCategory,validDrinkVolume} from '../services/soft-drink-volumes.js';
 import {supplyUnitDefinitions} from '../services/inventory-supply-units.js';
@@ -7,12 +8,14 @@ import {ReceiptError} from '../services/inventory-receipt.validation.js';
 
 export const portionedFoodsCategory='Alimentos Porcionados';
 
+/* Registra los datos que corresponden a categoría. */
 export async function registerPortionedFoodsCategory(session){
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El alta de categorías está habilitada únicamente en test.');
  const {empresa_id:company,usuario_id:actor}=session;
  const client=await pool.connect();
  const rows=async(sql,params)=>(await client.query(sql,params)).rows;
  try{
+  /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
   await client.query('BEGIN');
   const [identity]=await rows('SELECT current_database() AS db,current_user AS usuario');
   if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
@@ -25,9 +28,11 @@ export async function registerPortionedFoodsCategory(session){
    await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.sesion_id',$3,true)",[actor,'Alta de categoría de alimentos porcionados',session.id||'']);
    [category]=await rows('INSERT INTO categorias_insumos(empresa_id,nombre) VALUES($1,$2) RETURNING id,nombre,activa',[company,portionedFoodsCategory]);
   }
+  /* Confirma la transacción después de completar las comprobaciones y escrituras. */
   await client.query('COMMIT');
   return category;
  }catch(error){
+  /* Revierte los cambios pendientes cuando la operación falla. */
   await client.query('ROLLBACK');
   throw error;
  }finally{
@@ -35,6 +40,7 @@ export async function registerPortionedFoodsCategory(session){
  }
 }
 
+/* Comprueba los datos que corresponden a insumo, permiso. */
 export async function hasSupplyPermission(rows,session,permission,{requiresInventoryRead=true}={}){
  const {empresa_id:company,sucursal_id:branch,usuario_id:actor}=session;
  const [access]=await rows(`SELECT 1 FROM usuarios_sucursales_roles a
@@ -50,6 +56,7 @@ export async function hasSupplyPermission(rows,session,permission,{requiresInven
  return Boolean(access);
 }
 
+/* Crea los datos que corresponden a insumo. */
 export async function createSupply(session,input,connection){
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El alta de insumos está habilitada únicamente en test.');
  const minimum=validateSupplyMinimum(input.minimum);
@@ -121,6 +128,7 @@ export async function createSupply(session,input,connection){
  }
 }
 
+/* Edita los datos que corresponden a insumo. */
 export async function editSupply(session,{id,name,description,version,minimum:minimumInput,stockVersion,stockMode,provider,category,perishable,softDrinkVolume,conservationTypes,conservationText},connection){
  if(stockMode!==undefined&&!['bruto','porcionado','mixto'].includes(stockMode))throw new ReceiptError(400,'Selecciona una modalidad válida.');
  const minimum=validateSupplyMinimum(minimumInput);

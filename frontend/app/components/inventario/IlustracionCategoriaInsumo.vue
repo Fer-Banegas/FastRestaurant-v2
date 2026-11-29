@@ -1,4 +1,5 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de ilustracion categoria insumo. */
 defineProps({kind:{type:String,default:'otros'}})
 const drawings={
  carnes:'M30 39C21 22 44 14 62 22s28 8 29 24-16 30-39 28S17 62 30 39ZM46 34c-10 6-4 21 8 18s14-19 2-20M71 31l5 8M32 59l9 6',
@@ -16,4 +17,5 @@ const drawings={
  panificacion:'M25 50c-9-8-3-25 11-23 3-17 34-18 39-2 18-3 25 18 13 26v29H25ZM45 37l-4 13M65 35l-4 15M79 43l-3 9'
 }
 </script>
+<!-- Esta plantilla muestra el funcionamiento de ilustracion categoria insumo. -->
 <template><svg viewBox="0 0 116 104" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path :d="drawings[['refrescos','alcoholicas'].includes(kind)?'bebidas':kind]||drawings.otros" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg></template>

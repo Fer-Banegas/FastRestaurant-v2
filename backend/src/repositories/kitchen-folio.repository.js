@@ -1,3 +1,4 @@
+/* Este archivo reúne la numeración de las comandas de cocina. */
 export async function nextKitchenFolio(client, session) {
   const { rows: [folio] } = await client.query(`
     INSERT INTO folios_diarios_comandas (empresa_id, sucursal_id, fecha, ultimo)

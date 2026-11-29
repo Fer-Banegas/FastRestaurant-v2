@@ -1,4 +1,5 @@
 // El estado reactivo es una copia de lectura; PostgreSQL confirma todas las escrituras.
+/* Este archivo reúne el funcionamiento de use menú catalog. */
 export function useMenuCatalog(){
  const {session}=useAuth()
  const menu=useState('order-preview-menu',()=>[])

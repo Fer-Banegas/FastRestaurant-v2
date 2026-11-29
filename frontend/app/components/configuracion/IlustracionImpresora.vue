@@ -1,3 +1,4 @@
+<!-- Esta plantilla muestra el funcionamiento de ilustracion impresora. -->
 <template>
   <svg class="thermal-printer-art" viewBox="0 0 130 110" fill="none" aria-hidden="true">
     <defs><linearGradient id="thermal-front" x1="25" y1="30" x2="95" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#53585e"/><stop offset="1" stop-color="#25292e"/></linearGradient><linearGradient id="thermal-top" x1="25" y1="10" x2="95" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#777c83"/><stop offset="1" stop-color="#42474e"/></linearGradient></defs>

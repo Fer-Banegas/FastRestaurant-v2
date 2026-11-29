@@ -1,4 +1,5 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de insumos. */
 import { vInventoryNumber } from '~/utils/inventoryNumericInput'
 import { drinkVolumeOptions, isBottledDrinkCategory } from '~/utils/softDrinkVolumes.js'
 import { inventorySupplyUnits } from '~/utils/inventorySupplyUnits.js'
@@ -6,16 +7,20 @@ import { compatibleConservation, conservationOptions } from '~/utils/inventoryCo
 import { compatibleInventoryMode } from '~/utils/inventoryStorageMode'
 import { operationUuid } from '~/utils/operationUuid.js'
 import IlustracionCategoriaInsumo from '~/components/inventario/IlustracionCategoriaInsumo.vue'
+/* Configura la página y las comprobaciones que se hacen al entrar. */
 definePageMeta({middleware:['auth','inventory-read']})
+/* Define el título que muestra el navegador. */
 useHead({title:'Categorías | FastRestaurant'})
 const {session}=useAuth()
 const route=useRoute()
 const receiptSupply=useState('receipt-supply-return',()=>null)
+/* Mantiene al día los datos de recepción cuando cambia la información de la que dependen. */
 const receiptOrigin=computed(()=>{
  const user=session.value
  const owner=user?JSON.stringify([user.empresa,user.sucursal.nombre,user.usuario.identificador]):''
  return route.query.desde==='recepcion'&&receiptSupply.value?.owner===owner?receiptSupply.value:null
 })
+/* Prepara los datos de recepción que usa esta operación. */
 async function returnToReceipt(){
  if(receiptOrigin.value)await navigateTo(receiptOrigin.value.returnPath,{replace:true})
 }
@@ -62,22 +67,28 @@ function cancelEditor(){
  formError.value=''
  highlightMinimum.value=false
 }
+/* Cancela los datos que corresponden a ventana. */
 function cancelDialog(event){if(saving.value||returning.value||creating.value||openedProduct&&supplyReturn.value?.path){event.preventDefault();if(!saving.value)closeCatalog()}}
 
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const search=ref(''),listSearch=ref(''),selected=ref(null),dialog=ref(null),creating=ref(false),notice=ref(''),page=ref(1)
 const {data:catalog,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario/insumos')
 const saving=ref(false)
 const registeringCategory=ref(false)
 const portionedFoodsCategoryId='alimentos-porcionados'
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const selectedStockMode=ref(null)
 const stockModes=[{id:'bruto',name:'Insumos en Bruto',label:'En bruto',description:'Productos clasificados para almacenamiento en bruto.'},{id:'porcionado',name:'Insumos Porcionados',label:'Porcionado',description:'Productos clasificados para almacenamiento por porciones.'}]
 const availableStockModes=computed(()=>receiptOrigin.value
  ? stockModes.filter(mode=>compatibleInventoryMode(receiptOrigin.value.mode,mode.id))
  : stockModes)
+/* Prepara los datos de existencias, modo, etiqueta que usa esta operación. */
 const stockModeLabel=value=>value==='mixto'?'Híbrida':stockModes.find(mode=>mode.id===value)?.label||'Sin modalidad'
+/* Prepara los datos de modo, categorías que usa esta operación. */
 const modeCategories=mode=>visibleCategories.value.filter(category=>category.previewMode
  ? category.previewMode===mode&&!category.inactive&&!categoryOverrides[category.id]?.inactive
  : count(category.id,mode)>0)
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const catalogModes = computed(() => availableStockModes.value.filter(mode =>
  !receiptOrigin.value || compatibleInventoryMode(receiptOrigin.value.mode, mode.id)))
 const catalogModeIndex = ref(0)
@@ -85,6 +96,7 @@ const catalogMode = computed(() => catalogModes.value[catalogModeIndex.value] ||
 const catalogPanel = ref(null)
 useTabPanelMotion(catalogMode, catalogPanel)
 
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(catalogModes, modes => {
  catalogModeIndex.value = Math.max(0, Math.min(catalogModeIndex.value, modes.length - 1))
 })
@@ -105,18 +117,22 @@ function navigateCatalogModes(event) {
  event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus()
 }
 
+/* Crea los datos que corresponden a modo. */
 function createInMode(mode){open(null,mode);create()}
 const registrationTime=ref(null)
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const registrationFormatter=computed(()=>new Intl.DateTimeFormat('es-HN',{
  dateStyle:'medium',timeStyle:'medium',timeZone:session.value?.sucursal.zonaHoraria || 'America/Tegucigalpa'
 }))
 let createRequest
 const previewSupplies=ref([])
 const confirmationDialog=ref(null)
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const confirmation=ref(null)
 const editing=ref(null)
 const pageSize=15
 const codeOrder=new Intl.Collator('es',{numeric:true,sensitivity:'base'})
+/* Mantiene al día los datos de productos cuando cambia la información de la que dependen. */
 const products=computed(()=>[...(catalog.value?.products||[]).map(p=>({
   id:p.id, code:p.codigo, name:p.nombre, category:catalog.value?.categories?.find(c=>c.categoria_id===p.categoria_id&&c.modalidad_stock===p.modalidad_stock)?.id||categoryKey(p.categoria),
   categoryName:p.categoria, unit:p.unidad_base, contentUnit:p.unidad_contenido, portionSize:p.contenido_presentacion, presentation:p.presentacion_tipo, perishable:p.perecedero, type:p.tipo,
@@ -143,10 +159,12 @@ const categories=[
  {id:'limpieza',name:'Limpieza',description:'Productos de limpieza, separados de alimentos.',tone:'#63b4b8'}
 ]
 const normalize=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+/* Prepara los datos de categoría, clave que usa esta operación. */
 function categoryKey(name){
  const key=normalize(name).trim()
  return ({'alimentos porcionados':portionedFoodsCategoryId,'bebidas alcoholicas':'alcoholicas',pescados:'mariscos',pescado:'mariscos',panes:'panificacion','panes y horneados':'panificacion','granos basicos':'granos',abarroteria:'abarrotes'})[key]||key
 }
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const previewCategories=ref([])
 const persistentCategories=computed(()=>(catalog.value?.categories||[]).map(c=>({id:c.id,code:c.codigo,name:c.nombre,mode:c.modalidad_stock,previewMode:c.modalidad_stock,unit:c.unidad==='L'?'L':c.unidad.toLowerCase(),conservation:c.tipos_conservacion,comments:c.comentarios,inactive:!c.activa,real:true,version:c.actualizado_en,description:c.comentarios})))
 const importingCatalog=ref(false)
@@ -168,10 +186,12 @@ async function importLocalCatalog(){
  }catch(error){importStatus.value=error.data?.message||error.message||'No se pudo importar. La vista previa se conserva.'}
  finally{importingCatalog.value=false}
 }
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const categoryManager=ref(null)
 const categoryManagerMode=ref(null)
 const categoryManagerPanel=ref(null)
 useTabPanelMotion(categoryManagerMode,categoryManagerPanel)
+/* Prepara los datos de categoría, modo que usa esta operación. */
 function switchCategoryManagerMode(mode){
  categoryManagerMode.value=mode
  categorySearch.value=''
@@ -189,14 +209,17 @@ function navigateManagerModes(event){
  switchCategoryManagerMode(categoryModes[next])
  event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus()
 }
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const categoryName=ref('')
 const categorySearch=ref('')
 const categoryCreating=ref(false)
 const categoryEditing=ref(null), categoryDetails=ref(null)
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const categoryCreateButton=ref(null), categoryNameInput=ref(null), categoryBackButton=ref(null)
 let categoryActionTrigger
 const categoryNotice=ref('')
 const categoryDraft=reactive({mode:'',conservation:[],unit:'',comments:''})
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const categoryOverrides=reactive({})
 const previewStorageKey=computed(()=>{
  const user=session.value
@@ -204,6 +227,7 @@ const previewStorageKey=computed(()=>{
  return 'fastrestaurant:catalog-preview:'+JSON.stringify([user.empresa,user.sucursal.nombre,user.usuario.identificador])
 })
 const catalogPreviewVersion=3
+/* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{
  let loadedKey=''
  function persistPreview(){
@@ -232,18 +256,24 @@ onMounted(()=>{
  watch([previewCategories,previewSupplies,categoryOverrides],persistPreview,{deep:true,flush:'sync'})
  if(previewCategories.value.length||previewSupplies.value.length)importLocalCatalog()
 })
+/* Define las opciones de categoría que se usan en esta sección. */
 const categoryModes=[...stockModes]
+/* Prepara los datos de categoría, modo, etiqueta que usa esta operación. */
 const categoryModeLabel=mode=>categoryModes.find(item=>item.id===mode)?.label||'Sin definir'
 const categoryUnits=computed(()=>inventorySupplyUnits(categoryDraft.mode))
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(()=>categoryDraft.mode,()=>{
  if(!categoryUnits.value.some(([unit])=>unit===categoryDraft.unit))categoryDraft.unit=''
 })
+/* Prepara los datos de categoría, código que usa esta operación. */
 const categoryCode=(prefix,index)=>`CAT-${prefix}-${String(index).padStart(3,'0')}`
+/* Prepara los datos de vista previa que usa esta operación. */
 function nextPreviewNumber(records){
  const numbers=records.map(({id})=>Number(id.split('-').at(-1))).filter(Number.isFinite)
  return Math.max(0,...numbers)+1
 }
 const nextCategoryCode=computed(()=>categoryCode('N',nextPreviewNumber(previewCategories.value)))
+/* Mantiene al día los datos de categorías cuando cambia la información de la que dependen. */
 const managedCategories=computed(()=>[...persistentCategories.value,
  ...categoryModes.flatMap(({id:mode})=>categories.flatMap((category,index)=>{
   if(!count(category.id,mode))return []
@@ -254,8 +284,10 @@ const managedCategories=computed(()=>[...persistentCategories.value,
 const categoriesInMode=computed(()=>managedCategories.value.filter(c=>c.mode===categoryManagerMode.value?.id))
 const categoryRows=computed(()=>categoriesInMode.value
  .filter(c=>normalize(`${c.code} ${c.name}`).includes(normalize(categorySearch.value.trim()))))
+/* Prepara los datos de categoría, nombre, clave que usa esta operación. */
 const categoryNameKey=name=>normalize(name.trim().replace(/\s+/g,' '))
 const maxCategoryConservation=3
+/* Mantiene al día los datos de categoría cuando cambia la información de la que dependen. */
 const duplicateCategory=computed(()=>{
  const key=categoryNameKey(categoryName.value)
  if(!key)return false
@@ -266,9 +298,11 @@ const duplicateCategory=computed(()=>{
  return managedCategories.value.some(c=>c.id!==edited?.id &&
   c.mode===categoryDraft.mode && categoryNameKey(c.name)===key)
 })
+/* Bloquea los datos que corresponden a categoría. */
 function blockCategorySpecialCharacters(event){
  if(event.data && /[^\p{L}\p{M}\p{N} ]/u.test(event.data))event.preventDefault()
 }
+/* Limpia los datos que corresponden a categoría, nombre. */
 function cleanCategoryName(event){
  const input=event.target
  const caret=input.selectionStart
@@ -283,6 +317,7 @@ const categoryReady=computed(()=>Boolean(categoryName.value.trim() && !duplicate
  categoryDraft.comments.length<=150 && categoryDraft.mode===(categoryEditing.value?.mode||categoryManagerMode.value?.id) &&
  categoryDraft.conservation.length>0 && categoryDraft.conservation.length<=maxCategoryConservation &&
  categoryUnits.value.some(([unit])=>unit===categoryDraft.unit)))
+/* Muestra los datos que corresponden a categoría, formulario. */
 function showCategoryForm(category=null,event=null){
  categoryActionTrigger=event?.currentTarget
  categoryEditing.value=category
@@ -293,11 +328,13 @@ function showCategoryForm(category=null,event=null){
  categoryCreating.value=true
  nextTick(()=>categoryNameInput.value?.focus())
 }
+/* Muestra los datos que corresponden a categoría. */
 function showCategoryDetails(category,event){
  categoryActionTrigger=event.currentTarget
  categoryDetails.value=category
  nextTick(()=>categoryBackButton.value?.focus())
 }
+/* Muestra los datos que corresponden a categoría, lista. */
 function showCategoryList(){
  categoryCreating.value=false
  categoryDetails.value=null
@@ -307,9 +344,13 @@ function showCategoryList(){
   categoryActionTrigger=null
  })
 }
+/* Prepara los datos de categoría, opción que usa esta operación. */
 const categoryOptionLabels=(values,options)=>options.filter(([value])=>values?.includes(value)).map(([,label])=>label).join(', ')||'Sin definir'
+/* Prepara los datos de insumo, unidad, etiqueta que usa esta operación. */
 const supplyUnitLabel=unit=>inventorySupplyUnits('mixto').find(([value])=>value.toUpperCase()===String(unit).toUpperCase())?.[1]||unit
+/* Prepara los datos de categoría, unidad, etiqueta que usa esta operación. */
 const categoryUnitLabel=category=>inventorySupplyUnits(category.mode).find(([value])=>value===category.unit)?.[1]||'Sin definir'
+/* Abre los datos que corresponden a categoría. */
 function openCategoryManager(createFirst=false){
  if(!canCreate.value || !catalogMode.value)return
  categoryManagerMode.value=catalogMode.value
@@ -320,6 +361,7 @@ function openCategoryManager(createFirst=false){
  categoryManager.value?.showModal()
  if(createFirst)showCategoryForm()
 }
+/* Guarda los datos que corresponden a vista previa, categoría. */
 async function savePreviewCategory(){
  if(!canCreate.value || !categoryReady.value)return
  const name=categoryName.value.trim().replace(/\s+/g,' ')
@@ -340,6 +382,7 @@ async function savePreviewCategory(){
  categoryNotice.value=edited?`Se actualizó «${name}» en PostgreSQL.`:`Se creó «${name}» en PostgreSQL.`
  showCategoryList()
 }
+/* Alterna los datos que corresponden a vista previa, categoría. */
 async function togglePreviewCategory(category){
  if(!canEdit.value||!category.real)return
  try{
@@ -347,20 +390,25 @@ async function togglePreviewCategory(category){
   await refresh({preserveData:true})
  }catch(error){categoryNotice.value=error.data?.message||'No se pudo cambiar el estado.'}
 }
+/* Mantiene al día los datos de categorías cuando cambia la información de la que dependen. */
 const visibleCategories=computed(()=>[...persistentCategories.value,...categories,...previewCategories.value.filter(category=>
  categoryKey(category.name)!==portionedFoodsCategoryId||previewSupplies.value.some(supply=>supply.category===category.id)
 )].filter(c=>normalize(c.name+' '+c.description).includes(normalize(search.value))))
+/* Prepara los datos de conteo que usa esta operación. */
 const count=(id,mode)=>products.value.filter(p=>p.category===id&&(!mode||p.stockMode===mode)&&!p.inactive).length
 const catalogCategories=computed(()=>catalogMode.value ? modeCategories(catalogMode.value.id) : [])
 const form=reactive({name:'',category:'',provider:'',unit:'lb',perishable:false,conservation:'',conservationTypes:[],description:'',minimum:'',portionSize:'',packSize:'',softDrinkVolume:'',stockMode:'bruto'})
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const softDrink=computed(()=>isBottledDrinkCategory(form.category))
 const volumeOptions=computed(()=>drinkVolumeOptions(form.category))
 const beveragePack=computed(()=>editing.value?editing.value.unit==='UNIDAD'&&editing.value.presentation==='caja':form.category==='bebidas'&&['caja','carton'].includes(form.unit))
 const portionCount=computed(()=>editing.value?editing.value.unit==='PORCION':form.stockMode==='porcionado'&&!beveragePack.value&&!softDrink.value)
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const legacyPortioned=computed(()=>Boolean(editing.value&&form.stockMode==='porcionado'&&!portionCount.value&&!beveragePack.value&&!softDrink.value))
 const lockedPhysicalUnit=computed(()=>Boolean(editing.value&&!editing.value.preview))
 const minimumUnit=computed(()=>softDrink.value||beveragePack.value?'unidades':portionCount.value?'porciones':(editing.value?.preview?form.unit:editing.value?.unit)||form.unit)
 const formUnits=computed(()=>inventorySupplyUnits(form.stockMode,form.category))
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch([()=>form.stockMode,()=>form.category],()=>{
  if(softDrink.value)form.stockMode='porcionado'
  if(!editing.value&&!formUnits.value.some(([unit])=>unit===form.unit))form.unit=formUnits.value[0]?.[0]||''
@@ -368,6 +416,7 @@ watch([()=>form.stockMode,()=>form.category],()=>{
 const selectedCategory=computed(()=>[...persistentCategories.value,...categories,...previewCategories.value].find(category=>category.id===selected.value))
 const creatingPreviewSupply=computed(()=>!editing.value&&Boolean(selectedCategory.value?.previewMode)&&!selectedCategory.value?.real)
 const canCreateInList=computed(()=>canCreate.value&&(!selectedCategory.value?.previewMode||!receiptOrigin.value))
+/* Mantiene al día los datos de formulario, categorías cuando cambia la información de la que dependen. */
 const formCategories=computed(()=>persistentCategories.value.length ? persistentCategories.value.filter(c=>!c.inactive&&c.mode===form.stockMode) : creatingPreviewSupply.value ? [selectedCategory.value]
  : categories.filter(category=>{
   if(category.id===portionedFoodsCategoryId)return editing.value ? editing.value.category===category.id||editing.value.unit==='PORCION'&&form.stockMode==='porcionado' : form.stockMode==='porcionado'
@@ -376,22 +425,28 @@ const formCategories=computed(()=>persistentCategories.value.length ? persistent
 const formCategory=computed(()=>formCategories.value.find(category=>category.id===form.category))
 const formError=ref('')
 const duplicateNameMessage='Ya existe un insumo creado con este nombre.'
+/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const rejectedName=ref('')
+/* Prepara los datos de insumo, nombre, clave que usa esta operación. */
 const supplyNameKey=name=>name.trim().replace(/\s+/g,' ').toLowerCase()
 const duplicateName=computed(()=>{
  const name=supplyNameKey(form.name)
  if(!name||editing.value&&name===supplyNameKey(editing.value.name))return false
  return rejectedName.value===`${form.stockMode}:${name}`||products.value.some(product=>product.id!==editing.value?.id&&product.stockMode===form.stockMode&&supplyNameKey(product.name)===name)
 })
+/* Prepara los datos de vista que usa esta operación. */
 const matchesView=product=>(!selectedStockMode.value||product.stockMode===selectedStockMode.value)&&(!selected.value||(selected.value==='materia_prima'?product.type==='materia_prima':selected.value==='perecederos'?product.perishable:product.category===selected.value))
+/* Mantiene al día los datos de selección, filas cuando cambia la información de la que dependen. */
 const selectedRows=computed(()=>products.value.filter(p=>matchesView(p)&&normalize([p.code,p.name,categories.find(c=>c.id===p.category)?.name||p.categoryName,p.provider,p.unit].join(' ')).includes(normalize(listSearch.value))))
 const pages=computed(()=>Math.max(1,Math.ceil(selectedRows.value.length/pageSize)))
 const visibleRows=computed(()=>selectedRows.value.slice((page.value-1)*pageSize,page.value*pageSize))
 const title=computed(()=>selected.value==='perecederos'?'Productos perecederos':selected.value==='materia_prima'?'Materias primas':selectedCategory.value?.name||'Todos los insumos')
+/* Mantiene al día los datos de lista cuando cambia la información de la que dependen. */
 const listDescription=computed(()=>selectedCategory.value?.description || ({
  perecederos:'Insumos identificados como perecederos en el catálogo.',
  materia_prima:'Ingredientes y materias primas utilizados en las preparaciones.'
 })[selected.value] || 'Consulta las fichas de todas las categorías del catálogo.')
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(creating,(isOpen,_,onCleanup)=>{
  if(!isOpen)return
  registrationTime.value=new Date()
@@ -438,6 +493,7 @@ function openEditor(product){
  notice.value=''
  creating.value=true
 }
+/* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch([products,canEdit,()=>route.query.editar],async()=>{
  const id=route.query.editar
  if(!import.meta.client||!id||!canEdit.value||openedProduct===id)return
@@ -460,11 +516,13 @@ function requestConfirmation(title,message,label,apply,allowed=canCreate){
  confirmation.value={title,message,label,apply,allowed:()=>allowed.value}
  confirmationDialog.value.showModal()
 }
+/* Confirma los datos que corresponden a acción. */
 function confirmAction(){
  const request=confirmation.value
  confirmationDialog.value.close()
  if(request?.allowed())request.apply()
 }
+/* Prepara los datos de vista previa que usa esta operación. */
 function inactivatePreview(product){
  if(product.preview){formError.value='Importa la vista previa antes de modificar su estado.';return}
  requestConfirmation('Inactivar insumo',`¿Deseas inactivar «${product.name}»?`,'Inactivar',async()=>{
@@ -558,6 +616,7 @@ async function saveEdit(id,changes){
   saving.value=false
  }
 }
+/* Registra los datos que corresponden a insumo. */
 async function registerSupply(changes){
  if(saving.value)return
  saving.value=true
@@ -596,13 +655,16 @@ async function registerSupply(changes){
 await initialRead
 </script>
 <template>
+ <!-- Usa el componente EstructuraSistema para el funcionamiento de insumos. -->
  <EstructuraSistema v-if="session" v-model:search="search" view="inventario" search-placeholder="Buscar categoría de insumos…" search-label="Buscar categoría de insumos">
  <main class="inventory-main supply-catalog">
+  <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
   <header class="supply-heading supply-page-heading">
    <div class="supply-page-title">
     <IconoAplicacion name="box" aria-hidden="true" />
     <div><h1>Categorías</h1><p>Administra el catálogo de insumos por modalidad y categoría.</p></div>
    </div>
+   <!-- Usa el componente BotonRegresarInventario para el funcionamiento de insumos. -->
    <BotonRegresarInventario v-if="receiptOrigin"  @click="returnToReceipt">Volver a la carga</BotonRegresarInventario>
   </header>
   <p v-if="pending&&!catalog" role="status">Consultando catálogo…</p>
@@ -614,17 +676,23 @@ await initialRead
     <div class="configuration-tabs" role="tablist" aria-label="Modalidades de insumos"
      :style="{ '--selected-tab': catalogModeIndex, '--tab-count': catalogModes.length }"
      @keydown="navigateCatalogModes">
+     <!-- Botón de esta sección. Prepara los datos de modo que usa esta operación. -->
      <button v-for="(mode, index) in catalogModes" :id="`supply-tab-${mode.id}`" :key="mode.id"
       type="button" role="tab" aria-controls="supply-mode-panel" :aria-selected="catalogModeIndex === index"
       :tabindex="catalogModeIndex === index ? 0 : -1" @click="catalogModeIndex = index">{{ mode.name }}</button>
     </div>
    </div>
+   <!-- Navegación que permite cambiar de sección o de página de resultados. -->
    <nav class="supply-catalog-views" aria-label="Vistas del catálogo">
+    <!-- Botón «Todos los insumos». Permite usar esta acción con el ratón o el teclado. -->
     <button type="button" class="inventory-secondary-button" @click="open()">Todos los insumos</button>
+    <!-- Botón «Perecederos». Permite usar esta acción con el ratón o el teclado. -->
     <button type="button" class="inventory-secondary-button" @click="open('perecederos')">Perecederos</button>
+    <!-- Botón «Materias primas». Permite usar esta acción con el ratón o el teclado. -->
     <button type="button" class="inventory-secondary-button" @click="open('materia_prima')">Materias primas</button>
    </nav>
   </div>
+  <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
   <section v-if="catalogMode" id="supply-mode-panel" ref="catalogPanel"
    class="inventory-list-panel inventory-detail-list supply-category-list" role="tabpanel" tabindex="0"
    :aria-labelledby="`supply-tab-${catalogMode.id}`">
@@ -636,9 +704,11 @@ await initialRead
      <input v-model="search" type="search" placeholder="Buscar categoría o descripción…" />
     </label>
     <div v-if="canCreate" class="supply-category-actions">
+     <!-- Botón «Administrar categorías». Abre los datos que corresponden a categoría. -->
      <button type="button" class="inventory-secondary-button" aria-label="Administrar categorías" title="Administrar categorías" @click="openCategoryManager()">
       <IconoAplicacion name="settings" aria-hidden="true" />
      </button>
+     <!-- Botón «Nueva categoría». Abre los datos que corresponden a categoría. -->
      <button type="button" class="inventory-primary-button" @click="openCategoryManager(true)">
       Nueva categoría
      </button>
@@ -652,28 +722,35 @@ await initialRead
       <div><dt>Unidad de medida:</dt><dd>{{ categoryUnitLabel({...category,mode:category.previewMode || catalogMode.id}) }}</dd></div>
      </dl>
      <span class="supply-category-card-count">{{ count(category.id,catalogMode.id) }} insumos</span>
+     <!-- Botón «Ver insumos». Permite usar esta acción con el ratón o el teclado. -->
      <button type="button" class="inventory-primary-button" :aria-label="`Ver insumos de ${category.name}`" @click="open(category.id,catalogMode.id)">Ver insumos</button>
     </article>
    </div>
    <div v-if="catalog && !error && !catalogCategories.length" class="supply-category-empty">
     <IconoAplicacion :name="search.trim() ? 'search' : 'box'" aria-hidden="true" />
     <h3>{{ search.trim() ? 'No hay categorías que coincidan con la búsqueda' : 'Todavía no hay categorías en esta modalidad' }}</h3>
+    <!-- Botón «Agregar primera categoría». Abre los datos que corresponden a categoría. -->
     <button v-if="canCreate && !search.trim()" type="button" class="inventory-primary-button" @click="openCategoryManager(true)">Agregar primera categoría</button>
    </div>
    <p v-if="catalog && !error" class="supply-category-count" aria-live="polite">{{ catalogCategories.length }} {{ catalogCategories.length === 1 ? 'categoría' : 'categorías' }}</p>
   </section>
  </main>
 
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="categoryManager" class="supply-dialog supply-category-manager" :class="{'supply-category-manager-form':categoryDetails, 'supply-category-manager-editing':categoryCreating, 'supply-category-manager-registering':categoryCreating && !categoryEditing}" aria-labelledby="supply-category-manager-title">
+  <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
   <header class="supply-heading">
    <div><h2 id="supply-category-manager-title">{{ categoryCreating ? (categoryEditing ? 'Editar categoría' : 'Nueva categoría') : categoryDetails ? 'Detalles de la categoría' : 'Administrar categorías' }}</h2><p v-if="categoryCreating">{{ categoryModes.find(mode=>mode.id===categoryDraft.mode)?.name }}</p><p v-else>{{ categoryManagerMode?.name }} · PostgreSQL</p></div>
+   <!-- Botón «Cerrar administración de categorías». Prepara los datos de categoría que usa esta operación. -->
    <button type="button" class="inventory-status-close" aria-label="Cerrar administración de categorías" @click="categoryManager.close()">×</button>
   </header>
   <div v-if="!categoryCreating && !categoryDetails" class="configuration-tabs-scroll supply-manager-tabs">
    <div class="configuration-tabs" role="tablist" aria-label="Modalidades de categorías" :style="{'--selected-tab':Math.max(0,categoryModes.findIndex(mode=>mode.id===categoryManagerMode?.id)),'--tab-count':categoryModes.length}" @keydown="navigateManagerModes">
+    <!-- Botón de esta sección. Prepara los datos de categoría, modo que usa esta operación. -->
     <button v-for="mode in categoryModes" :id="`category-manager-tab-${mode.id}`" :key="mode.id" type="button" role="tab" aria-controls="category-manager-panel" :aria-selected="categoryManagerMode?.id===mode.id" :tabindex="categoryManagerMode?.id===mode.id?0:-1" @click="switchCategoryManagerMode(mode)">{{ mode.name }}</button>
    </div>
   </div>
+  <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
   <form v-if="categoryCreating" class="supply-form" @submit.prevent="savePreviewCategory">
    <p v-if="categoryNotice" class="supply-wide" role="alert">{{ categoryNotice }}</p>
    <label>Código de la categoría<input :value="categoryEditing?.code || nextCategoryCode" readonly tabindex="-1"></label>
@@ -693,7 +770,9 @@ await initialRead
     <select v-model="categoryDraft.unit" required><option value="" disabled>Selecciona una unidad…</option><option v-for="[value,label] in categoryUnits" :key="value" :value="value">{{ label }}</option></select>
    </label>
    <label>Comentarios<textarea v-model="categoryDraft.comments" rows="3" maxlength="150"></textarea></label>
+   <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
    <footer class="supply-actions">
+    <!-- Botón «Cancelar». Muestra los datos que corresponden a categoría, lista. -->
     <button type="button" class="inventory-secondary-button" @click="showCategoryList">Cancelar</button>
     <button type="submit" class="inventory-primary-button" :disabled="!categoryReady">{{ categoryEditing ? 'Guardar cambios' : 'Crear categoría' }}</button>
    </footer>
@@ -708,19 +787,23 @@ await initialRead
     <dt>Comentarios</dt><dd>{{ categoryDetails.comments || '—' }}</dd>
     <dt>Estado</dt><dd>{{ categoryDetails.inactive ? 'Inactiva' : 'Activa' }}</dd>
    </dl>
+   <!-- Usa el componente BotonRegresarInventario para el funcionamiento de insumos. -->
    <BotonRegresarInventario ref="categoryBackButton"  @click="showCategoryList">Volver al listado</BotonRegresarInventario>
   </section>
   <section v-else id="category-manager-panel" ref="categoryManagerPanel" role="tabpanel" :aria-labelledby="`category-manager-tab-${categoryManagerMode?.id}`" class="inventory-list-panel inventory-detail-list supply-catalog-table supply-manager-list">
    <div class="supply-list-heading">
     <h3 id="supply-category-list-title" class="inventory-list-title">Listado de categorías</h3>
+    <!-- Botón «Nueva categoría». Muestra los datos que corresponden a categoría, formulario. -->
     <button ref="categoryCreateButton" type="button" class="inventory-primary-button" @click="showCategoryForm()">Nueva categoría</button>
    </div>
    <p v-if="categoryNotice" class="supply-list-notice" role="status">{{ categoryNotice }}</p>
    <div class="supply-list-tools"><input v-model="categorySearch" type="search" aria-label="Buscar categoría" placeholder="Buscar por código o nombre…"></div>
    <div class="supply-table-scroll" role="region" aria-label="Tabla de categorías" tabindex="0">
+    <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
     <table class="inventory-list-table">
      <thead><tr><th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Modalidad de almacenamiento</th><th scope="col">Conservación permitida</th><th scope="col">Unidad de medida</th><th scope="col">Comentarios</th><th scope="col">Acciones</th></tr></thead>
      <tbody>
+      <!-- Repite esta fila una vez por cada registro disponible. -->
       <tr v-for="category in categoryRows" :key="category.id">
        <td class="supply-code">{{ category.code }}</td><td><strong>{{ category.name }}</strong><small v-if="category.inactive" class="supply-row-status">Inactiva</small></td>
        <td>{{ categoryModeLabel(category.mode) }}</td>
@@ -728,8 +811,11 @@ await initialRead
        <td>{{ categoryUnitLabel(category) }}</td>
        <td>{{ category.comments || '—' }}</td>
        <td><div class="supply-row-actions">
+        <!-- Botón «Ver detalles». Muestra los datos que corresponden a categoría. -->
         <button type="button" class="inventory-secondary-button" :aria-label="`Ver detalles de ${category.name}`" title="Ver detalles" @click="showCategoryDetails(category,$event)"><IconoAplicacion name="eye"/></button>
+        <!-- Botón «Editar». Muestra los datos que corresponden a categoría, formulario. -->
         <button type="button" class="inventory-secondary-button" :aria-label="`Editar ${category.name}`" title="Editar" @click="showCategoryForm(category,$event)"><IconoAplicacion name="edit"/></button>
+        <!-- Botón de esta sección. Alterna los datos que corresponden a vista previa, categoría. -->
         <button type="button" class="inventory-secondary-button" :class="{'supply-inactivate':!category.inactive}" :aria-label="`${category.inactive?'Reactivar':'Inactivar'} ${category.name}`" :title="category.inactive?'Reactivar':'Inactivar'" @click="togglePreviewCategory(category)"><IconoAplicacion :name="category.inactive?'refresh':'ban'"/></button>
        </div></td>
       </tr>
@@ -741,13 +827,16 @@ await initialRead
   </section>
  </dialog>
 
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="dialog" class="supply-dialog" :class="{ 'supply-dialog-editing': creating, 'supply-dialog-registering': creating && !editing, 'supply-dialog-list': !creating }" @cancel="cancelDialog" @close="finishEditor" aria-labelledby="supply-dialog-title"><header class="supply-heading"><div><span class="supply-eyebrow">CATÁLOGO</span><h2 id="supply-dialog-title">{{ creating?(editing?'Editar insumo':'Registrar nuevo insumo'):title }}</h2><p>{{ creating?(editing?'Edita el nombre, la modalidad, las observaciones y el stock mínimo de la ficha.':'Registra la ficha para seleccionarla en una recepción de inventario.') :listDescription }}</p>
   <p v-if="!creating && selectedStockMode">Modalidad: {{ stockModeLabel(selectedStockMode) }}</p>
  </div><button class="inventory-status-close" aria-label="Cerrar catálogo" :disabled="saving" @click="closeCatalog">×</button></header>
+ <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
  <form v-if="creating" class="supply-form" @submit.prevent="save">
   <fieldset :disabled="saving" class="supply-form-fields">
   <p v-if="creatingPreviewSupply" class="supply-mode-note">Vista previa. La ficha se conserva en esta pestaña del navegador.</p>
   <div class="supply-form-category" :style="{'--category-color':formCategory?.tone}">
+   <!-- Usa el componente IlustracionCategoriaInsumo para el funcionamiento de insumos. -->
    <IlustracionCategoriaInsumo :kind="formCategory?.id"/>
    <strong>{{ formCategory?.name || editing?.categoryName || 'Selecciona una categoría' }}</strong>
   </div>
@@ -781,6 +870,7 @@ await initialRead
   </div>
    <label>Observaciones<textarea v-model="form.description" rows="4" maxlength="150" placeholder="Comentarios sobre el producto…"/></label>
    <div class="supply-form-actions">
+    <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
     <footer><button type="submit" class="inventory-primary-button" :disabled="saving || duplicateName">{{ saving ? 'Registrando…' : editing ? 'Guardar cambios' : 'Crear insumo' }}</button><button type="button" class="inventory-secondary-button" @click="cancelEditor">Cancelar</button></footer>
     <small v-if="!creatingPreviewSupply">El lote, el vencimiento y el estado del producto se registran al recibir inventario.</small>
    </div>
@@ -793,20 +883,24 @@ await initialRead
  </form>
  <section v-else class="supply-list-content">
   <p v-if="notice" class="supply-list-notice" role="status">{{ notice }}</p>
+  <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
   <section class="inventory-list-panel inventory-detail-list supply-catalog-table" aria-labelledby="supply-list-title">
    <div class="supply-list-heading">
     <h3 id="supply-list-title" class="inventory-list-title">Listado de insumos</h3>
     <button v-if="canCreateInList" type="button" class="inventory-primary-button" :disabled="registeringCategory" @click="create">{{ registeringCategory ? 'Preparando categoría…' : 'Registrar nuevo insumo' }}</button>
    </div>
   <div class="supply-list-tools">
+   <!-- Campo «Buscar insumo». Recibe el dato que se usa en esta sección. -->
    <input v-model="listSearch" type="search" aria-label="Buscar insumo" placeholder="Buscar por código, nombre, categoría o proveedor…"/>
   </div>
    <div class="supply-table-scroll" role="region" :aria-label="`Insumos de ${title}`" tabindex="0">
+   <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
    <table class="inventory-list-table">
     <thead>
      <tr><th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Categoría</th><th scope="col">Modalidad</th><th scope="col">Unidad</th><th scope="col">Stock mínimo</th><th scope="col">Proveedor de referencia</th><th scope="col">Perecedero</th><th v-if="canCreate || canEdit" scope="col">Acciones</th></tr>
     </thead>
     <tbody>
+     <!-- Repite esta fila una vez por cada registro disponible. -->
      <tr v-for="p in visibleRows" :key="p.id">
       <td class="supply-code">{{ p.code }}</td>
       <td><strong>{{ p.name }}</strong><small v-if="p.inactive || p.preview" class="supply-row-status">{{ p.inactive ? 'Inactivo · vista previa' : 'Vista previa' }}</small></td>
@@ -816,9 +910,11 @@ await initialRead
       <td class="supply-cell-centered">{{ p.perishable ? 'Sí' : 'No' }}</td>
       <td v-if="canCreate || canEdit">
        <div v-if="!p.inactive" class="supply-row-actions">
+        <!-- Botón «Editar insumo». Permite usar esta acción con el ratón o el teclado. -->
         <button v-if="p.preview ? canCreate : canEdit" type="button" class="inventory-secondary-button" :aria-label="`Editar ${p.name}`" title="Editar insumo" @click="openEditor(p)">
          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M7 8h3M7 12h1M11 15l1-4 7-7a2 2 0 0 1 3 3l-7 7-4 1zM18 5l3 3"/></svg>
         </button>
+        <!-- Botón «Inactivar insumo». Prepara los datos de vista previa que usa esta operación. -->
         <button v-if="canEdit" type="button" class="inventory-secondary-button supply-inactivate" :aria-label="`Inactivar ${p.name}`" title="Inactivar insumo" @click="inactivatePreview(p)">
          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>
         </button>
@@ -830,22 +926,28 @@ await initialRead
    </table>
    </div>
   </section>
+  <!-- Usa el componente PaginacionSistema para el funcionamiento de insumos. -->
   <PaginacionSistema v-model="page" :pages="pages" label="Paginación de insumos">
    <span aria-live="polite">{{ selectedRows.length ? (page-1)*pageSize+1 : 0 }}–{{ Math.min(page*pageSize,selectedRows.length) }} de {{ selectedRows.length }}</span>
   </PaginacionSistema>
  </section>
  </dialog>
+ <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="confirmationDialog" class="supply-dialog supply-confirmation" aria-labelledby="supply-confirmation-title" aria-describedby="supply-confirmation-message" @close="confirmation=null">
   <h2 id="supply-confirmation-title" tabindex="-1" autofocus>{{ confirmation?.title }}</h2>
   <p id="supply-confirmation-message">{{ confirmation?.message }}</p>
+  <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
   <footer>
+   <!-- Botón «Cancelar». Prepara los datos de ventana que usa esta operación. -->
    <button type="button" class="inventory-secondary-button" @click="confirmationDialog.close()">Cancelar</button>
+   <!-- Botón de esta sección. Confirma los datos que corresponden a acción. -->
    <button type="button" class="inventory-primary-button" @click="confirmAction">{{ confirmation?.label }}</button>
   </footer>
  </dialog>
  </EstructuraSistema>
 </template>
 <style scoped>
+/* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · opciones». */
 .supply-conservation-options {
   min-width: 0;
   margin: 0;
@@ -868,10 +970,13 @@ await initialRead
   accent-color: var(--primary, #d41432);
 }
 
+/* Ajusta los colores y bordes de «insumo». */
 .supply-catalog,.supply-dialog{--supply-panel:#fff;--supply-soft:#f5f7fb;--supply-line:#e0e6ef;--supply-ink:#24344b;--supply-muted:#7c8ba2;color:var(--supply-ink)}
 :global(html[data-theme=dark] .supply-catalog),:global(html[data-theme=dark] .supply-dialog){--supply-panel:#22232e;--supply-soft:#2b2e3e;--supply-line:#ffffff20;--supply-ink:#e4e8f0;--supply-muted:#b0b8c8}
 .supply-actions{display:flex;flex-wrap:wrap;gap:10px}
-.supply-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:22px}.supply-heading h1{font-size:clamp(26px,3vw,36px);margin:7px 0}.supply-heading h2{font-size:25px;margin:7px 0}.supply-heading p{font-size:13px;color:var(--supply-muted);line-height:1.6;margin:6px 0}.supply-eyebrow{font-size:10px;letter-spacing:2px;font-weight:700;color:#ed142c}.supply-preview{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--supply-muted);line-height:1.6;margin:0 0 22px}.supply-preview>span{border:1px solid var(--supply-line);padding:4px 9px;border-radius:7px;white-space:nowrap}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
+.supply-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:22px}.supply-heading h1{font-size:clamp(26px,3vw,36px);margin:7px 0}.supply-heading h2{font-size:25px;margin:7px 0}.supply-heading p{font-size:13px;color:var(--supply-muted);line-height:1.6;margin:6px 0}/* Ajusta los colores y bordes, el tamaño y el espacio de «insumo». */ .supply-eyebrow{font-size:10px;letter-spacing:2px;font-weight:700;color:#ed142c}.supply-preview{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--supply-muted);line-height:1.6;margin:0 0 22px}.supply-preview>span{border:1px solid var(--supply-line);padding:4px 9px;border-radius:7px;white-space:nowrap}
+/* Ajusta el tamaño y el espacio de «insumo · categoría». */
 dialog.supply-category-manager{width:min(68rem, calc(100% - 2rem));box-sizing:border-box}
 dialog.supply-category-manager-form{width:min(38rem, calc(100% - 2rem))}
 .supply-category-manager:not(.supply-category-manager-registering){padding-block-start:16px}
@@ -880,6 +985,7 @@ dialog.supply-category-manager-form{width:min(38rem, calc(100% - 2rem))}
 .supply-category-manager .supply-heading p{font-size:1rem}
 dialog.supply-category-manager-editing:not(.supply-category-manager-registering){width:min(29rem, calc(100% - 2rem));padding:clamp(16px,2.5vw,24px)}
 .supply-category-manager-editing .supply-heading{align-items:flex-start;gap:10px;margin-bottom:14px}
+/* Ajusta el tamaño y el espacio de «insumo · categoría». */
 .supply-category-manager-editing .supply-heading p{margin:4px 0 0;line-height:1.35}
 .supply-category-manager-editing .supply-form{width:100%;box-sizing:border-box;padding:0;border:0;gap:12px}
 .supply-category-manager-editing .supply-form :is(input,select,textarea):focus-visible {
@@ -891,28 +997,36 @@ dialog.supply-category-manager-editing:not(.supply-category-manager-registering)
 .supply-category-manager-editing .supply-manager-options label:has(input:disabled){color:var(--supply-muted)}
 .supply-category-manager .supply-form label{font-size:.875rem}
 .supply-category-manager .supply-form :is(input,select,textarea){box-sizing:border-box}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · categoría». */
 .supply-category-manager .supply-manager-options{display:grid;gap:0}
 .supply-category-manager .supply-manager-options label{min-height:44px}
 .supply-category-details{display:grid;gap:4px;margin:0 0 1rem;overflow-wrap:anywhere}
 .supply-category-details dt{font-weight:700}
 .supply-category-details dd{margin:0 0 8px}
+/* Ajusta el tamaño y el espacio de «insumo · lista». */
 .supply-manager-list th:nth-child(7){width:1%}
 .supply-manager-total{margin:12px 0 0;padding:10px 12px;border-radius:8px;background:var(--supply-soft)}
 .supply-category-manager .supply-heading > button{flex-shrink:0}
+/* Ajusta el aspecto de «insumo · lista». */
 .supply-manager-list td{overflow-wrap:anywhere}
 .supply-manager-options{display:flex;flex-wrap:wrap;gap:4px 16px;min-width:0;margin:0;padding:8px 0 0;border:0}
 .supply-manager-options legend{font-weight:700}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · formulario». */
 .supply-form .supply-manager-options label{flex-direction:row;align-items:center;min-height:44px}
 .supply-form .supply-manager-options input{flex:none;width:18px;height:18px;min-height:0;padding:0;accent-color:#ed142c}
-.supply-dialog{width:min(1080px,95vw);max-height:92dvh;overflow:auto;padding:25px;border:1px solid var(--supply-line);border-radius:16px;background:var(--supply-panel)}.supply-dialog::backdrop{background:#050b18a6;backdrop-filter:blur(4px)}.supply-form{display:grid;grid-template-columns:1fr 1fr;gap:18px}.supply-form label{display:flex;flex-direction:column;gap:8px;font-size:12px}.supply-form :is(input,select,textarea),.supply-list-tools input{width:100%;min-width:0;min-height:40px;padding:10px 12px;background:var(--supply-soft);border:1px solid var(--supply-line);border-radius:8px;font:inherit;color:var(--supply-ink)}.supply-form textarea{resize:vertical}.supply-form .supply-checkbox{flex-direction:row;align-items:center}.supply-checkbox input{width:18px;height:18px;min-height:18px;accent-color:#ed142c}.supply-wide{grid-column:1/-1}.supply-form footer{display:flex;justify-content:flex-end;gap:10px}.supply-list-tools{display:flex;gap:12px;justify-content:space-between;margin-bottom:20px}.supply-list-tools input{max-width:530px;font-size:13px}.supply-list-empty{text-align:center;padding:30px;white-space:normal}.supply-list-empty svg{width:35px;height:35px;color:var(--supply-muted)}.supply-list-empty h3{margin:10px 0}.supply-list-empty p{color:var(--supply-muted);line-height:1.6}
-@media(max-width:1100px){.supply-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.supply-category{padding:13px}}
-@media(max-width:700px){.supply-heading{flex-wrap:wrap}.supply-dialog{padding:18px}.supply-form{grid-template-columns:1fr}.supply-list-tools{flex-wrap:wrap}.supply-preview{align-items:start}}
+.supply-dialog{width:min(1080px,95vw);max-height:92dvh;overflow:auto;padding:25px;border:1px solid var(--supply-line);border-radius:16px;background:var(--supply-panel)}.supply-dialog::backdrop{background:#050b18a6;backdrop-filter:blur(4px)}/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · formulario». */ .supply-form{display:grid;grid-template-columns:1fr 1fr;gap:18px}.supply-form label{display:flex;flex-direction:column;gap:8px;font-size:12px}.supply-form :is(input,select,textarea),.supply-list-tools input{width:100%;min-width:0;min-height:40px;padding:10px 12px;background:var(--supply-soft);border:1px solid var(--supply-line);border-radius:8px;font:inherit;color:var(--supply-ink)}.supply-form textarea{resize:vertical}.supply-form .supply-checkbox{flex-direction:row;align-items:center}/* Ajusta el tamaño y el espacio de «insumo». */ .supply-checkbox input{width:18px;height:18px;min-height:18px;accent-color:#ed142c}.supply-wide{grid-column:1/-1}.supply-form footer{display:flex;justify-content:flex-end;gap:10px}/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · lista». */ .supply-list-tools{display:flex;gap:12px;justify-content:space-between;margin-bottom:20px}.supply-list-tools input{max-width:530px;font-size:13px}.supply-list-empty{text-align:center;padding:30px;white-space:normal}.supply-list-empty svg{width:35px;height:35px;color:var(--supply-muted)}.supply-list-empty h3{margin:10px 0}.supply-list-empty p{color:var(--supply-muted);line-height:1.6}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:1100px){/* Ajusta la posición y la distribución de «insumo · categoría · cuadrícula». */ .supply-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.supply-category{padding:13px}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:700px){/* Ajusta el aspecto de «insumo». */ .supply-heading{flex-wrap:wrap}.supply-dialog{padding:18px}.supply-form{grid-template-columns:1fr}/* Ajusta el aspecto de «insumo · lista». */ .supply-list-tools{flex-wrap:wrap}.supply-preview{align-items:start}}
 .supply-dialog-editing{width:min(500px,94vw)}
 dialog.supply-category-manager-registering,
 .supply-dialog-registering{width:min(550px,94vw)}
+/* Ajusta el tamaño y el espacio de «insumo · ventana». */
 .supply-dialog .supply-eyebrow{font-size:16px}
 .supply-form{grid-template-columns:minmax(0,1fr);padding:clamp(12px,2vw,22px);border:1px solid var(--supply-line);border-radius:12px}
 .supply-dialog .supply-form select{height:40px}
+/* Ajusta los colores y bordes de «insumo · formulario». */
 .supply-form select:disabled{
  background:color-mix(in srgb,var(--supply-panel) 82%,gray);
  color:var(--supply-ink);
@@ -921,17 +1035,20 @@ dialog.supply-category-manager-registering,
 .supply-form-category{display:grid;justify-items:center;gap:8px;text-align:center}
 .supply-form-category strong{font-size:2em;line-height:1.2;overflow-wrap:anywhere}
 .supply-form-category svg{width:144px;height:144px;max-width:100%;padding:20px;border-radius:32px;color:var(--category-color,var(--supply-muted));background:var(--supply-soft)}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
 .supply-perishable{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);align-items:start;gap:12px}
 .supply-perishable .supply-checkbox{min-height:40px}
 .supply-form-actions{display:grid;gap:10px}
 .supply-form-actions footer{flex-wrap:wrap}
 .supply-form-actions small{color:var(--supply-muted)}
-@media(max-width:480px){.supply-perishable{grid-template-columns:minmax(0,1fr)}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(max-width:480px){/* Ajusta la posición y la distribución de «insumo». */ .supply-perishable{grid-template-columns:minmax(0,1fr)}}
 .supply-confirmation{width:min(440px,94vw);box-sizing:border-box;border-top:3px solid #ed142c}
 .supply-confirmation h2{font-size:21px;margin:0}
 .supply-confirmation h2:focus{outline:none}
 .supply-confirmation p{color:var(--supply-muted);line-height:1.5;margin:12px 0 22px}
 .supply-confirmation footer{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · mesa». */
 .supply-catalog-table {
   display: flex;
   flex-direction: column;
@@ -954,20 +1071,24 @@ dialog.supply-category-manager-registering,
 .supply-catalog-table tbody td { font-size: clamp(13px, 1.3cqi, 17px); }
 .supply-catalog-table .supply-list-empty { white-space: normal; }
 .supply-catalog-table th:first-child { width: 10%; }
+/* Ajusta el tamaño y el espacio de «insumo · mesa». */
 .supply-catalog-table th:nth-child(2),
 .supply-catalog-table th:nth-child(7) { width: 16%; }
 .supply-catalog-table th:nth-child(9) { width: 108px; }
 .supply-code { white-space: nowrap; }
+/* Ajusta el aspecto de «insumo · mesa». */
 .supply-table-scroll td.supply-cell-centered{text-align:center}
 .supply-row-status{display:block;color:var(--supply-muted);margin-top:4px}
 .supply-row-actions{display:flex;gap:6px}
 .supply-row-actions button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;padding:0}
 .supply-row-actions svg{width:17px;height:17px}
-@media(pointer:coarse){.supply-row-actions button{width:44px;height:44px}}
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
+@media(pointer:coarse){/* Ajusta el tamaño y el espacio de «insumo · fila». */ .supply-row-actions button{width:44px;height:44px}}
 .supply-row-actions .supply-inactivate{color:#ed142c}
 .supply-list-notice{padding:10px 12px;border-inline-start:3px solid #ed142c;border-radius:6px;background:var(--supply-soft);margin-bottom:14px;font-size:13px}
 
 
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · formulario · campos». */
 .supply-form-fields{display:grid;gap:18px;min-width:0;padding:0;border:0;margin:0}
 .supply-dialog{overscroll-behavior:contain}
 .supply-dialog-list{box-sizing:border-box;height:min(700px,92dvh)}
@@ -977,6 +1098,7 @@ dialog.supply-category-manager-registering,
 .supply-dialog-list .supply-heading p,
 .supply-dialog-editing .supply-heading p { font-size: 16px; margin-block: 4px; }
 .supply-dialog-editing > .supply-heading { flex-wrap: nowrap; align-items: flex-start; }
+/* Ajusta el tamaño y el espacio de «insumo · ventana». */
 .supply-dialog-editing > .supply-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .supply-dialog-editing .supply-heading h2 { font-size: clamp(28px, 5vw, 34px); line-height: 1.2; }
 .supply-dialog > .supply-heading > button {
@@ -997,6 +1119,7 @@ dialog.supply-category-manager-registering,
 }
 .supply-dialog > .supply-heading > button:hover:not(:disabled) { color: #ed142c; border-color: #ed142c; }
 .supply-dialog > .supply-heading > button:focus-visible { outline: 2px solid #ed142c; outline-offset: 3px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · lista». */
 .supply-list-heading {
   display: flex;
   justify-content: space-between;
@@ -1008,6 +1131,7 @@ dialog.supply-category-manager-registering,
 .supply-list-heading .inventory-list-title { margin: 0; }
 .supply-catalog-table .supply-list-tools { margin-bottom: 8px; }
 .supply-catalog-table .supply-list-tools input { padding-inline: 9px; font-size: 15px; }
+/* Ajusta el tamaño y el espacio de «insumo · ventana». */
 .supply-dialog-editing .supply-form-fields {
   width: 100%;
   max-width: 380px;
@@ -1015,24 +1139,29 @@ dialog.supply-category-manager-registering,
 }
 .supply-dialog-editing .supply-form label { font-size: 15px; }
 .supply-dialog-editing .supply-form small { font-size: 13px; }
+/* Ajusta el tamaño y el espacio de «insumo · opciones». */
 .supply-conservation-options legend { font-size: 16px; font-weight: 700; }
 .supply-form .supply-perishable { grid-template-columns: minmax(0, 1fr); }
 .supply-conservation textarea { min-height: 108px; }
+/* Ajusta la posición y la distribución de «insumo · ventana · lista». */
 .supply-dialog-list[open]{display:flex;flex-direction:column}
 .supply-list-content{display:flex;flex-direction:column;flex:1;min-height:0}
 .supply-registration{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0;padding-top:14px;border-top:1px solid var(--supply-line);font-size:13px}
 .supply-registration > div:last-child{text-align:right}
 .supply-registration dt{color:var(--supply-muted)}
 .supply-registration dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
+/* Ajusta los colores y bordes de «insumo · formulario». */
 .supply-form label small{color:var(--supply-muted);line-height:1.5}
 .supply-form label .supply-duplicate-name{color:#bb1633;font-weight:600}
 :global(html[data-theme=dark] .supply-form label .supply-duplicate-name){color:#ff9ba8}
+/* Ajusta el aspecto de «insumo». */
 .supply-catalog { container: supply-catalog / inline-size; }
 .supply-page-heading { margin-bottom:20px; }
 .supply-page-title { display:flex; align-items:center; gap:12px; min-width:0; }
 .supply-page-title > svg { width:36px; height:36px; color:#ed142c; flex:none; }
 .supply-page-title h1 { margin:0; }
 .supply-page-title p { margin:6px 0 0; font-size:14px; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
 .supply-navigation {
  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
  gap:10px 16px; margin-bottom:20px; border-bottom:1px solid var(--supply-line);
@@ -1040,6 +1169,7 @@ dialog.supply-category-manager-registering,
 .supply-navigation .supply-mode-tabs { min-width:0; max-width:100%; margin:0; }
 .supply-navigation .configuration-tabs { border-bottom:0; margin:0; }
 .supply-navigation .configuration-tabs button { font-weight:600; }
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
 .supply-catalog-views { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:6px; }
 .supply-category-list { min-width:0; background:var(--supply-panel); }
 .supply-category-list:focus { outline:none; }
@@ -1050,6 +1180,7 @@ dialog.supply-category-manager-registering,
 .supply-category-actions { margin-inline-start:auto; }
 .supply-category-tools button, .supply-catalog-views button, .supply-category-empty button { min-height:44px; }
 .supply-category-actions svg { width:19px; height:19px; flex:none; }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · categoría · búsqueda». */
 .supply-category-search {
  display:flex; align-items:center; gap:9px; flex:0 1 40%; min-width:0; min-height:44px;
  padding-inline:11px; border:1px solid var(--supply-line); border-radius:9px; background:var(--supply-soft);
@@ -1061,6 +1192,7 @@ dialog.supply-category-manager-registering,
 .supply-category-search input::placeholder { color:var(--supply-muted); }
 .supply-category-search:focus-within { outline:2px solid #ed142c; outline-offset:2px; }
 .supply-category-search input:focus-visible { outline:none; }
+/* Ajusta el tamaño y el espacio de «insumo · pestañas». */
 .supply-manager-tabs { max-width:100%; margin:0 0 20px; }
 .supply-category-cards {
  display:grid;
@@ -1087,7 +1219,9 @@ html[data-theme=dark] .supply-category-card {
  border-color:#364456;
  box-shadow:0 3px 10px #080e1826;
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (hover:hover) and (pointer:fine) {
+ /* Ajusta los colores y bordes de «insumo · categoría». */
  .supply-category-card:hover {
   transform:translateY(-3px) scale(1.012);
   border-color:#ed142c;
@@ -1098,7 +1232,9 @@ html[data-theme=dark] .supply-category-card {
   box-shadow:0 8px 20px #080e184d;
  }
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (prefers-reduced-motion:reduce) {
+ /* Ajusta el aspecto de «insumo · categoría». */
  .supply-category-card { transition:none; }
  .supply-category-card:hover { transform:none; }
 }
@@ -1117,6 +1253,7 @@ html[data-theme=dark] .supply-category-card {
  border:1px solid #ed142c;
  box-shadow:0 1px 3px #24344b0a;
 }
+/* Ajusta los colores y bordes de «insumo · categoría». */
 .supply-category-card > button:hover { background:#fff5f6; border-color:#ed142c; }
 .supply-category-card > button:active { background:#ffe9ed; }
 .supply-category-card > button:focus-visible { outline:2px solid #ed142c; outline-offset:3px; }
@@ -1130,15 +1267,21 @@ html[data-theme=dark] .supply-category-card > button:hover { background:#412e38;
 html[data-theme=dark] .supply-category-card > button:active { background:#4e303c; }
 .supply-category-card:focus-within { border-color:var(--supply-muted); }
 .supply-category-empty { padding:42px 12px; text-align:center; }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · categoría». */
 .supply-category-empty > svg { width:42px; height:42px; color:#ed142c; }
 .supply-category-empty h3 { margin:14px 0 16px; font-size:17px; line-height:1.4; }
 .supply-category-count { margin:16px 0 0; color:var(--supply-muted); font-size:12px; }
+/* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · modo · nota». */
 .supply-mode-note { color:var(--supply-muted); font-size:13px; line-height:1.6; }
+/* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container supply-catalog (max-width:650px) {
+ /* Ajusta la posición y la distribución de «insumo · categoría · búsqueda». */
  .supply-category-search { flex:1 1 100%; }
  .supply-category-actions { margin-inline-start:0; }
 }
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (pointer:coarse) {
+ /* Ajusta el tamaño y el espacio de «insumo · categoría · búsqueda». */
  .supply-category-search input { font-size:16px; }
 }
 .supply-provider-search {

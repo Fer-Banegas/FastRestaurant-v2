@@ -1,3 +1,4 @@
+/* Este archivo reúne la recepción de insumos, su validación y la actualización de existencias. */
 import {validateReceipt,ReceiptError} from '../services/inventory-receipt.validation.js';
 import {receiveInventory} from '../repositories/inventory-receipt.repository.js';
 export async function receive(req,res,next){

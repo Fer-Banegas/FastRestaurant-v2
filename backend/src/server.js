@@ -1,3 +1,4 @@
+/* Este archivo reúne el arranque del servidor, la comprobación de PostgreSQL y el cierre ordenado. */
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import {assertDatabaseDurability} from './services/database-durability.js';

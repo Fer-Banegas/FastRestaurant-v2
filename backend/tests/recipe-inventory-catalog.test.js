@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de receta inventario catalog. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 process.loadEnvFile(new URL('../.env',import.meta.url));
@@ -5,6 +6,7 @@ assert.equal(process.env.DB_NAME,'fastrestaurant_v2_test');
 const {pool}=await import('../src/config/database.js');
 const {inventoryRecipeCatalog}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Recetas solo ofrecen porciones disponibles, con costo de lotes utilizables y ámbito de sucursal',async()=>{
  const c=await pool.connect();
  try{

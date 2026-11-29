@@ -1,4 +1,5 @@
 // Abre hacia la izquierda de la campana y mantiene el panel dentro de la pantalla.
+/* Este archivo reúne el funcionamiento de notificación popover posición. */
 export function notificationPopoverPlacement(rect,viewport,contentBottom){
  const {left=0,top=0,width,height}=viewport
  const panelWidth=Math.min(Math.round(209*1.2),Math.max(0,width-24))

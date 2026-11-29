@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario recepción flow. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -10,6 +11,7 @@ const {receiveInventory}=await import('../src/repositories/inventory-receipt.rep
 const {validateReceipt}=await import('../src/services/inventory-receipt.validation.js');
 const {inventoryReceiptCatalog,inventoryLocation}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Primera carga y reposición usan saldo por ubicación; incompatibles no se reciben',async()=>{
  const c=await pool.connect();
  try{

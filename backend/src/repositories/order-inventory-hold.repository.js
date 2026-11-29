@@ -1,9 +1,11 @@
+/* Este archivo reúne las reservas de insumos necesarias para preparar los pedidos. */
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
 import { pool } from '../config/database.js';
 
 const scope = session => [session.empresa_id, session.sucursal_id, session.usuario_id];
 
 // Las operaciones de apartado y el envío deben compartir esta transacción.
+/* Prepara los datos de pedido, inventario que usa esta operación. */
 export async function lockOrderInventory(client, session) {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
     ['inventario-recepcion:' + session.empresa_id]);
@@ -11,6 +13,7 @@ export async function lockOrderInventory(client, session) {
     WHERE empresa_id=$1 AND cerrado_en IS NULL AND vence_en<=clock_timestamp()`, [session.empresa_id]);
 }
 
+/* Cierra los datos que corresponden a pedido. */
 export async function closeOrderHold(client, session, selectionId, reason = 'liberado') {
   const { rows } = await client.query(`
     UPDATE apartados_insumos_pedido SET cerrado_en=clock_timestamp(), motivo_cierre=$5
@@ -21,6 +24,7 @@ export async function closeOrderHold(client, session, selectionId, reason = 'lib
 }
 
 // demand contiene cantidades canónicas, calculadas por el servidor con la receta y la selección validadas.
+/* Prepara los datos de pedido que usa esta operación. */
 export async function replaceOrderHold(client, session, selectionId, demand) {
   await closeOrderHold(client, session, selectionId, 'reemplazado');
   if (!demand.length) return [];
@@ -66,6 +70,7 @@ export async function replaceOrderHold(client, session, selectionId, demand) {
   return allocations;
 }
 
+/* Prepara los datos de pedido que usa esta operación. */
 export async function renewOrderHolds(client, session, selectionIds) {
   const { rows } = await client.query(`
     UPDATE apartados_insumos_pedido SET vence_en=statement_timestamp()+interval '5 minutes'
@@ -76,10 +81,12 @@ export async function renewOrderHolds(client, session, selectionIds) {
   return [...new Set(rows.map(row => row.seleccion_id))];
 }
 
+/* Libera los datos que corresponden a pedido. */
 export async function releaseExpiredOrderHolds() {
   if(process.env.DB_NAME!=='fastrestaurant_v2_test')return;
   const client=await pool.connect();
   try{
+    /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
     await client.query('BEGIN');
     const {rows:[identity]}=await client.query('SELECT current_database() db,current_user actor');
     if(identity.db!=='fastrestaurant_v2_test'||identity.actor!=='fastrestaurant_v2_app')throw new Error('Destino no autorizado.');
@@ -89,6 +96,7 @@ export async function releaseExpiredOrderHolds() {
     for(const company of companies){
       await lockOrderInventory(client,company);
     }
+    /* Confirma la transacción después de completar las comprobaciones y escrituras. */
     await client.query('COMMIT');
-  }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
+  }catch(error){/* Revierte los cambios pendientes cuando la operación falla. */ await client.query('ROLLBACK');throw error}finally{client.release()}
 }

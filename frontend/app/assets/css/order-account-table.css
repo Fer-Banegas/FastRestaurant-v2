@@ -1,0 +1,10 @@
+/* Base visual compartida por las tablas de Activos e Historial. */
+.account-table-scroll { overflow:auto; border:1px solid var(--border); border-radius:10px; background:var(--account-surface); }
+.account-table { width:100%; min-width:825px; border-collapse:collapse; text-align:start; font-size:13px; }
+.account-table :is(th,td) { padding:10px; border-bottom:1px solid var(--border); text-align:start; }
+.account-table thead { background:var(--account-header); }
+.account-table thead th { font-size:12px; }
+.account-table tbody:last-child tr:last-child > * { border-bottom:0; }
+.account-table tbody tr:hover, .account-row-selected { background:var(--account-header); }
+.account-table tbody th { font-weight:400; }
+.account-table small { display:block; margin-top:4px; color:var(--muted); font-size:12px; }

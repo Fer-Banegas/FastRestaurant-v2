@@ -1,8 +1,10 @@
+/* Este archivo reúne las pruebas de inventario borrador notice. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inventoryDraftScope,inventoryDraftNotice,inventoryDraftCountdown,writeInventoryDraft,removeInventoryDraft,INVENTORY_DRAFT_TTL} from '../../frontend/app/utils/inventoryDraftStore.js';
 const memory=()=>{const data=new Map();return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)}};
 const identity=(user='admin',branch='Centro')=>({empresa:'Restaurante',sucursal:{nombre:branch},usuario:{identificador:user}});
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Aviso identifica ubicación y conserva vencimiento al consultar',()=>{
  const storage=memory(),scope=inventoryDraftScope(identity()),now=1000000;
  writeInventoryDraft(storage,scope,{header:{documento:'ABC'},rows:[{ubicacion:'seco1'},{ubicacion:'seco1'}]},now);

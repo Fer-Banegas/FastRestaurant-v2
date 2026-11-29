@@ -1,4 +1,6 @@
+/* Este archivo reúne la revisión del formato y el contenido de las fotos del menú. */
 import {ReceiptError} from './inventory-receipt.validation.js';
+/* Valida los datos que corresponden a menú. */
 export function validateMenuPhoto(photo){
  if(photo==null)return photo;
  const fail=()=>{throw new ReceiptError(400,'Selecciona una fotografía JPG o PNG válida de hasta 3 MB.');};

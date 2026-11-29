@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario suppliers. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,randomInt} from 'node:crypto';
@@ -8,6 +9,7 @@ const {pool}=await import('../src/config/database.js');
 const {saveSupplier,listSuppliers}=await import('../src/repositories/inventory-supplier.repository.js');
 const {inventoryReceiptCatalog}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Proveedores: persistencia, código, permisos, reintento, concurrencia, auditoría y catálogo de recepción',async()=>{
  const c=await pool.connect();
  try{

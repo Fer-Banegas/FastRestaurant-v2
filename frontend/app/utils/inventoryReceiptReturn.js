@@ -1,3 +1,4 @@
+/* Este archivo reúne el funcionamiento de inventario recepción return. */
 export function inventoryReceiptReturn(query,mode){
  const location=typeof query.ubicacion==='string'?query.ubicacion:''
  const selected=['bruto','porcionado','mixto'].includes(query.modalidad)?query.modalidad:mode

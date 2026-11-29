@@ -1,8 +1,10 @@
+/* Este archivo reúne las comprobaciones de inventario decimal. */
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {parseInventoryDecimal,estimatedStock,estimatedLineCents,inventoryMoney} from '../app/utils/inventoryDecimal.js'
 import {sampleInventoryRows} from '../app/data/inventoryPreview.js'
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Suma cantidades y estima importes sin error binario de Number',()=>{
  assert.equal(estimatedStock('0.1','0.2'),'0.3')
  assert.equal(estimatedLineCents('0.1','0.2'),2n)

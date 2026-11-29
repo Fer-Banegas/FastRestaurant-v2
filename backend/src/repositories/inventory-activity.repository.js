@@ -1,6 +1,8 @@
+/* Este archivo reúne la consulta de movimientos y documentos del historial de inventario. */
 import {pool} from '../config/database.js';
 // Read-only history. All locations and stocks must belong to the active session branch.
 async function read(s,fn,connection){const c=connection??await pool.connect();try{if(!connection)await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');const result=await fn(c,[s.empresa_id,s.sucursal_id]);if(!connection)await c.query('COMMIT');return result}catch(e){if(!connection)await c.query('ROLLBACK');throw e}finally{if(!connection)c.release()}}
+/* Prepara los datos de inventario, historial que usa esta operación. */
 export const inventoryActivityHistory=(s,connection)=>read(s,async(c,scope)=>{
  const outgoing=(await c.query(`SELECT d.id,'salida' AS kind,'transferidos' AS category,d.codigo,d.registrado_en fecha,d.responsable_nombre responsable,d.origen_nombre origen,d.destino_nombre destino,
  count(DISTINCT e.insumo_id)::int productos,round(sum(r.cantidad*r.costo_unitario),2)::text total,'Destino previsto · sin ingreso automático' AS estado
@@ -31,6 +33,7 @@ export const inventoryActivityHistory=(s,connection)=>read(s,async(c,scope)=>{
  AND NOT EXISTS(SELECT 1 FROM salidas_materia_prima_detalle sd WHERE (sd.empresa_id,sd.sucursal_id,sd.movimiento_id)=(m.empresa_id,m.sucursal_id,m.id))`,scope)).rows;
  return {records:[...outgoing,...transfers,...losses].sort((a,b)=>new Date(b.fecha)-new Date(a.fecha)||a.id.localeCompare(b.id))};
 },connection);
+/* Prepara los datos de inventario, detalle que usa esta operación. */
 export const inventoryActivityDetail=(s,kind,id,connection)=>read(s,async(c,scope)=>{
  const history=await inventoryActivityHistory(s,c);const record=history.records.find(r=>r.id===id&&r.kind===kind);if(!record)return null;
  const params=[...scope,id];let rows;

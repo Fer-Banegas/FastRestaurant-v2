@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de inventario notificaciones. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -7,6 +8,7 @@ assert.equal(process.env.DB_USER,'fastrestaurant_v2_app');
 const {pool}=await import('../src/config/database.js');
 const {inventoryNotifications,inventorySummary,inventoryLocation}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Las notificaciones coinciden con el detalle y respetan empresa/sucursal',async()=>{
  const c=await pool.connect();
  try{

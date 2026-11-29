@@ -1,8 +1,10 @@
 // Borradores privados serializados por versión; no confirman operaciones de negocio.
+/* Este archivo reúne el funcionamiento de use recepción borrador sync. */
 export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,clearLocal,onEnded=()=>{},endpoint='/api/inventario/borradores-recepcion',subject='carga'}){
  const article=subject==='pedido'?'El pedido':'La carga'
  const closedMessage=subject==='pedido'?'Este pedido ya terminó. Se cerrará el formulario.':'Esta carga ya terminó en otro dispositivo. Se cerrará el formulario.'
  const loading=ref(true),ready=ref(false),conflict=ref(false),message=ref('Consultando el borrador de esta cuenta…')
+ const saveFailed=ref(false)
  const revision=ref(null),operation=ref(null),ended=ref(false)
  function markEnded(){clearTimeout(expiryTimer);clearTimeout(timer);dirty=false;ended.value=true;ready.value=false;message.value=closedMessage;onEnded()}
  let expiryTimer
@@ -18,13 +20,15 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
  const blocked=computed(()=>loading.value||!ready.value||conflict.value||ended.value)
  function change(){
   if(stopped||!ready.value||loading.value||conflict.value||scope!==toValue(owner))return
-  dirty=true;message.value='Guardando borrador en el servidor…'
+  dirty=true
+  message.value='Guardando borrador en el servidor…'
   clearTimeout(timer);timer=setTimeout(()=>flush().catch(()=>{}),450)
  }
  async function flush(){
   clearTimeout(timer)
   if(inFlight){await inFlight;if(dirty)return flush();return}
   if(blocked.value||stopped||scope!==toValue(owner))throw Error('Borrador pendiente de comprobar.')
+  saveFailed.value=false
   inFlight=(async()=>{
    while(dirty){
     dirty=false
@@ -32,12 +36,14 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
     if(encoded===lastData){message.value=data?'Borrador guardado. Puedes retomarlo en otro dispositivo.':'';continue}
     try{
      const result=await $fetch(path(),{method:'PUT',headers:{'X-FastRestaurant-Request':'1'},body:{revision:revision.value,operation:operation.value,data}})
-     revision.value=result.revision;operation.value=result.operation;lastData=encoded;planExpiry(result)
+     revision.value=result.revision;operation.value=result.draft?result.operation:null;lastData=encoded;planExpiry(result)
      message.value=dirty?'Guardando borrador en el servidor…':result.draft?'Borrador guardado. Puedes retomarlo en otro dispositivo.':''
     }catch(e){
      dirty=true
+     saveFailed.value=true
      if(e.data?.code==='DRAFT_COMPLETED'){markEnded()}
      else if(e.statusCode===409){conflict.value=true;message.value=`${article} cambió en otro dispositivo. Carga la versión del servidor para continuar; tus cambios locales no se han sobrescrito.`}
+     else if(subject==='pedido')message.value=e.data?.message || 'No se pudo guardar el pedido. Reintenta cuando se restablezca la conexión.'
      else message.value='No se pudo guardar en el servidor. Conserva esta pantalla y reintenta antes de continuar en otro dispositivo.'
      throw e
     }
@@ -46,14 +52,19 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
   try{await inFlight}finally{inFlight=null}
  }
  async function load(){
-  clearTimeout(expiryTimer);clearTimeout(timer);loading.value=true;ready.value=false;conflict.value=false;ended.value=false
+  clearTimeout(expiryTimer);clearTimeout(timer);saveFailed.value=false;loading.value=true;ready.value=false;conflict.value=false;ended.value=false
   try{
    if(inFlight)await inFlight.catch(()=>{})
    scope=toValue(owner)
    const result=await $fetch(path())
    if(stopped||scope!==toValue(owner))return
    revision.value=result.revision;operation.value=result.draft?result.operation:null
-   if(result.draft){await restore(result.draft);message.value=subject==='pedido'?'Pedido recuperado del servidor para esta cuenta.':'Carga recuperada del servidor para esta cuenta.';lastData=JSON.stringify(getData());dirty=false}
+   if(result.draft){
+    const adjusted=await restore(result.draft)
+    lastData=JSON.stringify(adjusted ? result.draft.data : getData())
+    dirty=adjusted===true
+    message.value=subject==='pedido'?'Pedido recuperado del servidor para esta cuenta.':'Carga recuperada del servidor para esta cuenta.'
+   }
    else if(result.revision||!hasLocal()){
     await clearLocal(result);lastData=JSON.stringify(getData());dirty=false;message.value=result.expired?'El borrador venció tras dos horas sin editar. Solo se descartó el formulario pendiente.':''
    }else{lastData='';dirty=true;message.value=`Guardando ${subject==='pedido'?'el pedido iniciado':'la carga iniciada'} en este dispositivo…`}
@@ -79,5 +90,5 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
  onMounted(()=>{window.addEventListener('beforeunload',warnUnsaved);document.addEventListener('visibilitychange',saveWhenHidden)})
  onBeforeUnmount(()=>{window.removeEventListener('beforeunload',warnUnsaved);document.removeEventListener('visibilitychange',saveWhenHidden)})
  onBeforeUnmount(()=>{clearTimeout(expiryTimer);clearTimeout(timer);if(ready.value&&!conflict.value&&dirty)void flush().catch(()=>{});stopped=true})
- return {loading,ready,conflict,message,revision,operation,ended,blocked,load,change,flush,checkCurrent,markEnded,completed}
+ return {saveFailed,loading,ready,conflict,message,revision,operation,ended,blocked,load,change,flush,checkCurrent,markEnded,completed}
 }

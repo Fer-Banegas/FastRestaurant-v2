@@ -1,3 +1,4 @@
+/* Este archivo reúne las operaciones sobre las fichas de insumos. */
 import {pool} from '../config/database.js';
 import { validateSupplyConservation } from '../services/inventory-conservation.js';
 import {supplyUnitDefinitions} from '../services/inventory-supply-units.js';
@@ -10,6 +11,7 @@ const categories=new Map(Object.entries({
  condimentos:'Condimentos',panificacion:'Panes y horneados',limpieza:'Limpieza','alimentos-porcionados':portionedFoodsCategory
 }));
 
+/* Registra los datos que corresponden a categoría. */
 export async function registerPortionedCategory(req,res,next){
  try{
   return res.json(await registerPortionedFoodsCategory(req.session));
@@ -19,6 +21,7 @@ export async function registerPortionedCategory(req,res,next){
  }
 }
 
+/* Registra los datos que corresponden a insumo. */
 export async function registerSupply(req,res,next){
  const body=req.body??{};
  const {operation,perishable}=body;
@@ -47,6 +50,7 @@ export async function registerSupply(req,res,next){
  }
 }
 
+/* Actualiza los datos que corresponden a insumo. */
 export async function updateSupply(req,res,next){
  const {id}=req.params;
  const {name,description,version,minimum,stockVersion,stockMode,provider,category,perishable,softDrinkVolume,conservationTypes,conservation}=req.body??{};

@@ -1,6 +1,8 @@
+/* Este archivo reúne las comprobaciones de inventario salida reporte. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {outgoingReport,outgoingPrintHtml,outgoingMoney} from '../app/utils/inventoryOutgoingReport.js';
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('costo decimal se expresa correctamente en lempiras',()=>{
  assert.equal(outgoingMoney('1500.00'),'L 1,500.00');assert.equal(outgoingMoney('0.105000'),'L 0.11');assert.equal(outgoingMoney(null),'—');
 });
@@ -16,6 +18,7 @@ test('totaliza cantidades exactamente por unidad sin mezclar pesos y volúmenes'
  assert.deepEqual(outgoingQuantityTotals([]),[]);
 });
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('revisión FEFO distribuye lotes y calcula costo sin registrar ni mutar datos',async()=>{
  const {outgoingReviewLines}=await import('../app/utils/inventoryOutgoingReport.js');
  const lots=[{insumo_id:'res',codigo:'C1',nombre:'Res',unidad:'LB',lote:'A',disponible:'10',costo_unitario:'90'},{insumo_id:'res',codigo:'C1',nombre:'Res',unidad:'LB',lote:'B',disponible:'20',costo_unitario:'100'}];

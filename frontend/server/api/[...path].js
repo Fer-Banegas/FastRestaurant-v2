@@ -1,3 +1,4 @@
+/* Este archivo reúne el paso de solicitudes de la web hacia la API del servidor. */
 export default defineEventHandler(async event => {
   const config=useRuntimeConfig(event)
   const path=event.path

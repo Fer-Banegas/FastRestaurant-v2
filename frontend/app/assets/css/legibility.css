@@ -1,6 +1,8 @@
 /* Keep the compact phone layout and raise text sizes only in the wider web layout. */
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media screen and (min-width: 601px) and (min-height: 501px),
        screen and (min-width: 901px) and (hover: hover) and (pointer: fine) {
+  /* Define los estilos base de los tamaños mínimos de lectura y de los controles. */
   :root {
     --readable-copy: 15px;
     --readable-secondary: 14px;
@@ -19,6 +21,7 @@
     font-size: var(--readable-copy);
   }
 
+  /* Ajusta el tamaño y el espacio de «marca». */
   .sidebar-brand small,
   .profile-copy small,
   .branch-status :is(strong, small) {
@@ -57,7 +60,9 @@
 /* Tabletas táctiles: el menú desplegable también necesita tipografía legible.
    El lado corto de 600 px deja fuera teléfonos, incluso en horizontal;
    pointer:coarse conserva la presentación de escritorio con ratón. */
+/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
+  /* Ajusta el tamaño y el espacio de los elementos que coinciden con dashboard-sidebar. */
   :is(.dashboard-sidebar,.mobile-navigation) .dashboard-nav .nav-item {
     font-size:17px;
     line-height:1.4;
@@ -82,5 +87,21 @@
   :is(.dashboard-sidebar,.mobile-navigation) .branch-status :is(strong,small) {
     font-size:14px;
     line-height:1.5;
+  }
+}
+
+/* Indica la fila o pestaña bajo el cursor y acompaña el foco del teclado. */
+:root { --navigation-hover-tint: rgb(41 74 119 / 9%); }
+html[data-theme="dark"] { --navigation-hover-tint: rgb(208 226 255 / 12%); }
+
+:where(table > tbody > tr):focus-within > :is(th, td),
+:is([role="tab"], .cashier-tabs > button, .management-tabs > button, .menu-categories > button):focus-visible {
+  background-image: linear-gradient(var(--navigation-hover-tint), var(--navigation-hover-tint));
+}
+
+@media (hover: hover) {
+  :where(table > tbody > tr):hover > :is(th, td),
+  :is([role="tab"], .cashier-tabs > button, .management-tabs > button, .menu-categories > button):hover:not(:disabled) {
+    background-image: linear-gradient(var(--navigation-hover-tint), var(--navigation-hover-tint));
   }
 }

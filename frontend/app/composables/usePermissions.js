@@ -1,3 +1,4 @@
+/* Este archivo reúne la visibilidad de las funciones según los permisos de la sesión. */
 export function usePermissions() {
   const { session } = useAuth()
   const hasPermission = code => Boolean(session.value?.permisos.includes(code))
@@ -7,5 +8,9 @@ export function usePermissions() {
   // Maqueta con ejemplos públicos del prototipo; no concede permisos de inventario real.
   const canPreviewInventory=computed(()=>hasPermission('dashboard.ver'))
   const canReadInventory=computed(()=>hasPermission('inventario.ver'))
-  return { hasPermission, canPreviewOrder, canPreviewInventory, canReadInventory }
+  const canViewCashier = computed(() => hasPermission('dashboard.ver') &&
+    hasPermission('dashboard.finanzas.ver') && hasPermission('pedidos.ver_sucursal'))
+  const canManageMenu = computed(() => canPreviewOrder.value &&
+    (hasPermission('menu.gestionar') || hasPermission('inventario.insumos.editar')))
+  return { canManageMenu, hasPermission, canPreviewOrder, canPreviewInventory, canReadInventory, canViewCashier }
 }

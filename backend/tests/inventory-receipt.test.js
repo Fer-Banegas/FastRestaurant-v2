@@ -1,3 +1,4 @@
+/* Este archivo reúne las pruebas de la recepción de insumos, su validación y la actualización de existencias. */
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -8,11 +9,13 @@ const {pool}=await import('../src/config/database.js');
 const {receiveInventory}=await import('../src/repositories/inventory-receipt.repository.js');
 const {validateReceipt}=await import('../src/services/inventory-receipt.validation.js');
 after(()=>pool.end());
-async function fixture(fn){const c=await pool.connect();try{await c.query('BEGIN');const identity=(await c.query('select current_database() as db')).rows[0];assert.equal(identity.db,'fastrestaurant_v2_test');const session=(await c.query(`select u.id as usuario_id,u.empresa_id,a.sucursal_id from usuarios u join usuarios_sucursales_roles a on a.usuario_id=u.id and a.empresa_id=u.empresa_id where u.nombre_usuario='admin.prueba' and a.activo limit 1`)).rows[0];const location=(await c.query('select id from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and activa and es_hoja limit 1',[session.empresa_id,session.sucursal_id])).rows[0];const row={codigo:'QA-'+randomUUID().slice(0,8),nombre:'Arroz QA',categoria:'Granos',tipo:'materia_prima',presentacion:'arroba',contenido:'25',unidad:'lb',cantidad:'2',costo:'500',minimo:'',ubicacion:location.id,proveedor:'Proveedor QA '+randomUUID().slice(0,8),lote:'QA-'+randomUUID(),perecedero:false,fabricacion:'',vencimiento:'2099-12-31',sinVencimiento:false,motivoVencimiento:'',temperatura:'',condicion:'integro',observaciones:'Prueba con rollback'};const body={operation:randomUUID(),header:{fecha:(await c.query("select (clock_timestamp() at time zone 'America/Tegucigalpa')::date::text fecha")).rows[0].fecha,documento:'QA',observaciones:''},rows:[row]};await fn(c,session,body)}finally{await c.query('ROLLBACK');c.release()}}
+async function fixture(fn){const c=await pool.connect();try{/* Inicia una transacción para que los cambios de esta operación se guarden juntos. */ await c.query('BEGIN');const identity=(await c.query('select current_database() as db')).rows[0];assert.equal(identity.db,'fastrestaurant_v2_test');const session=(await c.query(`select u.id as usuario_id,u.empresa_id,a.sucursal_id from usuarios u join usuarios_sucursales_roles a on a.usuario_id=u.id and a.empresa_id=u.empresa_id where u.nombre_usuario='admin.prueba' and a.activo limit 1`)).rows[0];const location=(await c.query('select id from ubicaciones_inventario where empresa_id=$1 and sucursal_id=$2 and activa and es_hoja limit 1',[session.empresa_id,session.sucursal_id])).rows[0];const row={codigo:'QA-'+randomUUID().slice(0,8),nombre:'Arroz QA',categoria:'Granos',tipo:'materia_prima',presentacion:'arroba',contenido:'25',unidad:'lb',cantidad:'2',costo:'500',minimo:'',ubicacion:location.id,proveedor:'Proveedor QA '+randomUUID().slice(0,8),lote:'QA-'+randomUUID(),perecedero:false,fabricacion:'',vencimiento:'2099-12-31',sinVencimiento:false,motivoVencimiento:'',temperatura:'',condicion:'integro',observaciones:'Prueba con rollback'};const body={operation:randomUUID(),header:{fecha:(await c.query("select (clock_timestamp() at time zone 'America/Tegucigalpa')::date::text fecha")).rows[0].fecha,documento:'QA',observaciones:''},rows:[row]};await fn(c,session,body)}finally{await c.query('ROLLBACK');c.release()}}
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Recepción: lote, costo, vencimiento, movimiento sin crear mínimos y reintento idempotente',()=>fixture(async(c,s,body)=>{const input=validateReceipt(body),result=await receiveInventory(s,input,c);assert.match(result.codigo,/^ENT-[A-Z0-9]{8}-[A-Z0-9]{4}$/);assert.equal(result.productos,1);const r=(await c.query(`select e.cantidad::text,l.costo_unitario_base::text,l.fecha_vencimiento::text,i.contenido_presentacion::text,i.presentacion_tipo,p.stock_minimo::text from recepciones_detalle d join existencias e on e.id=d.existencia_id join lotes_insumos l on l.id=e.lote_id join insumos i on i.id=e.insumo_id left join politicas_stock p on p.insumo_id=i.id and p.ubicacion_id=e.ubicacion_id where d.recepcion_id=$1`,[result.id])).rows[0];assert.equal(r.cantidad,'2.000000');assert.equal(r.stock_minimo,null);assert.equal(r.costo_unitario_base,'500.000000');assert.equal(r.fecha_vencimiento,'2099-12-31');assert.equal(r.presentacion_tipo,'arroba');assert.equal((await receiveInventory(s,input,c)).repetida,true);assert.equal((await c.query('select count(*)::int as n from movimientos_inventario where recepcion_detalle_id in(select id from recepciones_detalle where recepcion_id=$1)',[result.id])).rows[0].n,1);await assert.rejects(receiveInventory(s,{...input,header:{...input.header,documento:'Diferente'}},c),e=>e.status===409)}));
 test('Sin permiso y ubicaciones ajenas se rechazan; fallo posterior revierte toda la recepción',()=>fixture(async(c,s,body)=>{await assert.rejects(receiveInventory({...s,usuario_id:randomUUID()},validateReceipt(body),c),e=>e.status===403);await c.query('SAVEPOINT fallo');const before=(await c.query('select count(*)::int n from recepciones')).rows[0].n;body.rows.push({...body.rows[0],codigo:'QA-'+randomUUID().slice(0,8),ubicacion:randomUUID()});await assert.rejects(receiveInventory(s,validateReceipt(body),c),e=>e.status===400);await c.query('ROLLBACK TO SAVEPOINT fallo');assert.equal((await c.query('select count(*)::int n from recepciones')).rows[0].n,before)}));
 test('Validación: empaques fraccionados, caducidad, contenidos y cantidades inválidos',()=>fixture(async(c,s,body)=>{for(const patch of [{cantidad:'0'},{cantidad:'1.5'},{contenido:'30'},{costo:'-1'},{vencimiento:'2020-01-01'},{condicion:'danado'},{vencimiento:'2027-02-30'}])assert.throws(()=>validateReceipt({...body,rows:[{...body.rows[0],...patch}]}));}));
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('La transacción propia revierte altas si una fila posterior apunta fuera del ámbito',()=>fixture(async(c,s,body)=>{const before=(await c.query('select count(*)::int n from insumos')).rows[0].n;body.rows.push({...body.rows[0],codigo:'QA-'+randomUUID().slice(0,8),ubicacion:randomUUID()});await assert.rejects(receiveInventory(s,validateReceipt(body)),e=>e.status===400);assert.equal((await c.query('select count(*)::int n from insumos')).rows[0].n,before)}));
 
 test('Reabastece un producto existente sin duplicar ficha ni cambiar su unidad; nuevo lote y saldo agregado',()=>fixture(async(c,s,body)=>{
@@ -40,6 +43,7 @@ test('Precio por libra se convierte a costo base KG sin cambiar cantidades hist�
  const result=await receiveInventory(s,validateReceipt(body),c);const row=(await c.query('select cantidad::text,costo_unitario::text,presentacion_snapshot from recepciones_detalle where recepcion_id=$1',[result.id])).rows[0];assert.equal(row.cantidad,'2.000000');assert.equal(row.costo_unitario,'220.462262');assert.equal(row.presentacion_snapshot.unidad_costo,'lb');assert.equal(row.presentacion_snapshot.costo_ingresado,'100');
 }));
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Historial de recepciones: datos reales, importe y aislamiento por sucursal/empresa',()=>fixture(async(c,s,body)=>{
  const {inventoryReceiptHistory}=await import('../src/repositories/inventory.repository.js');
  const receipt=await receiveInventory(s,validateReceipt(body),c);const history=await inventoryReceiptHistory(s,c);const row=history.receipts.find(r=>r.id===receipt.id);assert.ok(row);assert.equal(row.productos,1);assert.equal(row.total,'1000.00');assert.equal(row.estado,'confirmada');assert.ok(history.receipts.length<=20);
@@ -70,6 +74,7 @@ test('Factura opcional: valida contenido, conserva adjunto y reintento; rechaza 
 }));
 
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Recepción rechaza mínimos enviados por clientes anteriores o peticiones manipuladas',()=>fixture(async(c,s,body)=>{
  for(const minimo of ['0','12.5']){
   assert.throws(()=>validateReceipt({...body,rows:[{...body.rows[0],minimo}]}),e=>e.status===400);
@@ -98,6 +103,7 @@ test('Una recepción antigua no puede crear otra ficha con el mismo nombre y dis
   error=>error.status===409&&error.message==='Ya existe un insumo creado con este nombre.');
 }));
 
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('La recepción valida conservación antes de cambiar el saldo',()=>fixture(async(c,s,body)=>{
  const initial=await receiveInventory(s,validateReceipt({...body,operation:randomUUID()}),c);
  await c.query('SET CONSTRAINTS ALL DEFERRED');

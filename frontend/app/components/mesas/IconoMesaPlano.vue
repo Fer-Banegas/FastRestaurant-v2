@@ -1,6 +1,8 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de icono mesa plano. */
 defineProps({number:{type:[Number,String],required:true}})
 </script>
+<!-- Esta plantilla muestra el funcionamiento de icono mesa plano. -->
 <template>
   <svg class="floor-table-icon" viewBox="0 0 180 150" fill="none" aria-hidden="true">
     <g class="floor-table-chairs" stroke-width="1.8">

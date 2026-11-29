@@ -1,3 +1,4 @@
+/* Este archivo reúne las consultas y cambios del catálogo de inventario. */
 import {createHash,randomUUID} from 'node:crypto';
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
@@ -9,15 +10,17 @@ export async function catalogTransaction(session,permission,work){
  if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Catálogo operativo habilitado solo en test.');
  const c=await pool.connect();
  try{
+  /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
   await c.query('BEGIN');
   const {rows:[identity]}=await c.query('select current_database() as db,current_user as usuario');
   if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
   await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+session.empresa_id]);
   if(!await hasSupplyPermission(async(sql,args)=>(await c.query(sql,args)).rows,session,permission))throw new ReceiptError(403,'Sin permiso para administrar el catálogo.');
   await c.query("select set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo','Administración de catálogo persistente',true)",[session.usuario_id,session.id||'']);
-  const result=await work(c);await c.query('COMMIT');return result;
- }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+  const result=await work(c);/* Confirma la transacción después de completar las comprobaciones y escrituras. */ await c.query('COMMIT');return result;
+ }catch(e){/* Revierte los cambios pendientes cuando la operación falla. */ await c.query('ROLLBACK');throw e}finally{c.release()}
 }
+/* Guarda los datos que corresponden a categoría. */
 export async function saveCategory(c,session,input,{importing=false}={}){
  const name=String(input.name||'').trim().replace(/\s+/g,' '),mode=input.mode;
  const unit=String(input.unit||'').toUpperCase(),comments=String(input.comments||'');
@@ -43,6 +46,7 @@ export async function saveCategory(c,session,input,{importing=false}={}){
  const code=input.code||'CAT-'+randomUUID().slice(0,8).toUpperCase();
  return (await c.query('insert into configuracion_categorias_insumos(empresa_id,categoria_id,modalidad_stock,codigo,unidad,tipos_conservacion,comentarios,activa) values($1,$2,$3,$4,$5,$6,$7,$8) returning *',[company,category.id,mode,code,unit,conservation,comments,input.active!==false])).rows[0];
 }
+/* Importa los datos que corresponden a vista previa. */
 export async function importPreview(session,payload){
  if(!payload||!Array.isArray(payload.categories)||!Array.isArray(payload.supplies)||payload.categories.length>500||payload.supplies.length>5000)fail('Respaldo de vista previa inválido.');
  const fingerprint=createHash('sha256').update(JSON.stringify(payload)).digest('hex');
@@ -57,6 +61,7 @@ export async function importPreview(session,payload){
  });
 }
 
+/* Importa los datos que corresponden a filas. */
 export async function importCatalogRows(c,session,payload){
   const categoryMap={};
   for(const source of payload.categories){

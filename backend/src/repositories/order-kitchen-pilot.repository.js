@@ -1,18 +1,24 @@
+/* Este archivo reúne el envío de comandas del piloto de cocina. */
+import {tableHeldByOtherDraft,tableReservationBlocked} from './table-reservation-window.js';
 import {nextKitchenFolio} from './kitchen-folio.repository.js';
 import {lockOrderDraft,completeOrderDraft} from './order-draft.repository.js';
 import {createHash} from 'node:crypto';
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 
+/* Define las opciones de producto que se usan en esta sección. */
 export const pilotProduct={id:'pollo-guisado-piloto',name:'Pollo guisado',price:12000};
+/* Define las opciones de ingrediente que se usan en esta sección. */
 const ingredientCodes=['VALI-001','VALI-002','VALI-003'];
 const productCode='PILOTO-POLLO-GUISADO';
 
+/* Comprueba si se permite los datos que corresponden a cocina. */
 export function canDispatchKitchenPilot(session){
  return process.env.DB_NAME==='fastrestaurant_v2_test' && session.nombre_usuario==='admin.prueba' &&
   ['pedidos.ver_sucursal','inventario.ver','inventario.insumos.editar'].every(code=>session.branch.permisos.includes(code));
 }
 
+/* Prepara los datos de menú que usa esta operación. */
 async function setupMenu(rows,company,branch,actor,ingredients){
  const [configured]=await rows(`SELECT ps.id,ps.receta_id,ps.precio::text FROM productos_sucursales ps
   JOIN productos_menu pm ON (pm.empresa_id,pm.id)=(ps.empresa_id,ps.producto_id)
@@ -44,6 +50,7 @@ async function setupMenu(rows,company,branch,actor,ingredients){
  return result;
 }
 
+/* Prepara los datos de mesa, sesión que usa esta operación. */
 async function tableSession(rows,company,branch,actor,people){
  let [table]=await rows("SELECT id,capacidad,activa FROM mesas WHERE empresa_id=$1 AND sucursal_id=$2 AND numero='1' FOR UPDATE",[company,branch]);
  if(!table){
@@ -51,6 +58,9 @@ async function tableSession(rows,company,branch,actor,people){
   [table]=await rows("INSERT INTO mesas(empresa_id,sucursal_id,area_id,numero,capacidad) VALUES($1,$2,$3,'1',$4) RETURNING id,capacidad,activa",[company,branch,area.id,people]);
  }
  if(!table.activa||table.capacidad<people)throw new ReceiptError(409,'Mesa 1 no está habilitada para esta cantidad de personas.');
+ const [reservation]=await rows(`SELECT (${tableReservationBlocked} OR ${tableHeldByOtherDraft}) AS blocked FROM mesas m
+  WHERE m.empresa_id=$1 AND m.sucursal_id=$2 AND m.id=$4`,[company,branch,actor,table.id]);
+ if(reservation.blocked)throw new ReceiptError(409,'La Mesa 1 está reservada o apartada.');
  const [linked]=await rows(`SELECT s.id,s.abierta_por,s.personas,s.cerrada_en, EXISTS(
   SELECT 1 FROM pedidos p WHERE (p.empresa_id,p.sucursal_id,p.sesion_mesa_id)=(s.empresa_id,s.sucursal_id,s.id)
    AND p.codigo LIKE 'COC-PILOTO-%') AS pilot
@@ -65,6 +75,7 @@ async function tableSession(rows,company,branch,actor,people){
  return created.id;
 }
 
+/* Prepara los datos de cocina que usa esta operación. */
 export async function dispatchKitchenPilot(session,body,connection){
  if(!canDispatchKitchenPilot(session))throw new ReceiptError(403,'El envío real está limitado a admin.prueba en test.');
  const {operation,quantity,people,table,product,customer='',notes=''}=body??{};

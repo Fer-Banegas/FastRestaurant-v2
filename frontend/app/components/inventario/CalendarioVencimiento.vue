@@ -1,5 +1,7 @@
 <script setup>
+/* Este archivo reúne el funcionamiento de calendario vencimiento. */
 import { vInventoryNumber } from '~/utils/inventoryNumericInput'
+/* Recibe los datos que el componente padre le pasa a esta pieza. */
 const props = defineProps({
   min: { type: String, default: '' },
   max: { type: String, default: '' },
@@ -13,14 +15,17 @@ const props = defineProps({
 const emit = defineEmits(['opening'])
 const fecha = defineModel({ type: String, default: '' })
 const hora = defineModel('hora', { type: String })
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const incluyeHora = computed(() => hora.value !== undefined)
 const fechaPendiente = ref('')
 const horas = ref('')
 const minutos = ref('')
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const periodo = ref('AM')
 const dosDigitos = valor => String(valor).padStart(2, '0')
 const horasValidas = computed(() => /^(?:[01]?\d|2[0-3])$/.test(horas.value))
 const minutosValidos = computed(() => /^[0-5]?\d$/.test(minutos.value))
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const horaValida = computed(() => horasValidas.value && minutosValidos.value)
 
 function normalizarHoras() {
@@ -40,16 +45,19 @@ const valorVisible = computed(() => {
   const fechaVisible = fecha.value.split('-').reverse().join('/')
   return hora.value ? fechaVisible + ' · ' + hora.value : fechaVisible
 })
+/* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const dialogo = ref(null)
 const mes = ref(null)
 const hoy = ref(props.min)
 const tituloId = useId()
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const fechaMinima = computed(() => !props.permiteFechasPasadas && !props.max && hoy.value > props.min ? hoy.value : props.min)
 const fechaMaxima = computed(() => props.hastaHoy && (!props.max || hoy.value < props.max) ? hoy.value : props.max)
 const formatoMes = new Intl.DateTimeFormat('es-HN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const formatoDia = new Intl.DateTimeFormat('es-HN', { dateStyle: 'full', timeZone: 'UTC' })
 const diasSemana = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
 
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const mesVisible = computed(() => mes.value?.toISOString().slice(0, 7))
 const fechaInicial = computed(() => {
   if (fecha.value && !fueraDeRango(fecha.value)) return fecha.value
@@ -92,6 +100,7 @@ function moverMes(paso) {
   mes.value = siguiente
 }
 
+/* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const dias = computed(() => {
   if (!mes.value) return []
   const fin = new Date(mes.value)
@@ -140,12 +149,18 @@ function aplicarFechaYHora() {
       <IconoAplicacion name="calendar" class="calendario-icono" aria-hidden="true" />
     </button>
     <slot />
+    <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
     <dialog ref="dialogo" class="calendario-dialogo" :aria-labelledby="tituloId">
+      <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
       <template v-if="mes">
+        <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header>
           <h4 :id="tituloId" aria-live="polite">{{ formatoMes.format(mes) }}</h4>
+          <!-- Botón «Mes anterior». Permite usar esta acción con el ratón o el teclado. -->
           <button type="button" aria-label="Mes anterior" :disabled="mesVisible <= fechaMinima.slice(0, 7)" @click="moverMes(-1)">‹</button>
+          <!-- Botón «Volver al mes actual». Permite usar esta acción con el ratón o el teclado. -->
           <button type="button" aria-label="Volver al mes actual" @click="volverAlMesActual">•</button>
+          <!-- Botón «Mes siguiente». Permite usar esta acción con el ratón o el teclado. -->
           <button type="button" aria-label="Mes siguiente" :disabled="mesVisible >= (fechaMaxima ? fechaMaxima.slice(0, 7) : '9999-12')" @click="moverMes(1)">›</button>
         </header>
         <div class="calendario-cuadricula">
@@ -158,9 +173,11 @@ function aplicarFechaYHora() {
         <fieldset v-if="incluyeHora" class="calendario-hora" @change.stop @keydown.enter="manejarEnterHora">
           <legend>Hora de recepción</legend>
           <div class="calendario-control-hora">
+            <!-- Campo «Horas». Recibe el dato que se usa en esta sección. -->
             <input v-inventory-number v-model="horas" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
               aria-label="Horas" :aria-invalid="!horasValidas" @blur="normalizarHoras" />
             <span aria-hidden="true">:</span>
+            <!-- Campo «Minutos». Recibe el dato que se usa en esta sección. -->
             <input v-inventory-number v-model="minutos" class="calendario-numero" type="text" inputmode="numeric" maxlength="2"
               aria-label="Minutos" :aria-invalid="!minutosValidos" @blur="normalizarMinutos" />
             <div class="calendario-periodos" role="group" aria-label="Periodo de la hora">
@@ -172,9 +189,12 @@ function aplicarFechaYHora() {
             Escribe una hora de 00 a 23 y minutos de 00 a 59.
           </small>
         </fieldset>
+        <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
         <footer>
+          <!-- Botón «Borrar». Permite usar esta acción con el ratón o el teclado. -->
           <button v-if="fecha && (!max || permiteFechasPasadas) && !incluyeHora" type="button" @click="seleccionar('')">Borrar</button>
           <button type="button" @click="dialogo.close()">{{ incluyeHora ? 'Cancelar' : 'Cerrar' }}</button>
+          <!-- Botón «Aceptar». Permite usar esta acción con el ratón o el teclado. -->
           <button v-if="incluyeHora" type="button" :disabled="!horaValida" @click="aplicarFechaYHora">Aceptar</button>
         </footer>
       </template>
@@ -183,6 +203,7 @@ function aplicarFechaYHora() {
 </template>
 
 <style scoped>
+/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con calendario-campo. */
 .calendario-campo{display:grid;gap:8px;min-width:0;font-weight:600}
 .calendario-campo .calendario-entrada{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
@@ -190,6 +211,7 @@ function aplicarFechaYHora() {
   background:var(--entry-control,transparent);color:inherit;font:inherit;text-align:start
 }
 .calendario-entrada svg{width:18px;height:18px;flex:none}
+/* Ajusta el tamaño y el espacio de los elementos que coinciden con calendario-icono. */
 .calendario-icono{margin-inline-start:auto}
 .calendario-dialogo{
   box-sizing:border-box;width:min(360px,calc(100% - 20px));max-height:calc(100dvh - 24px);
@@ -199,6 +221,7 @@ function aplicarFechaYHora() {
 .calendario-dialogo::backdrop{background:#0009}
 .calendario-dialogo header,.calendario-dialogo footer{display:flex;align-items:center;gap:4px}
 .calendario-dialogo h4{flex:1;margin:0;font-size:18px;text-transform:capitalize}
+/* Ajusta la posición y la distribución de los elementos que coinciden con calendario-cuadricula. */
 .calendario-cuadricula{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .calendario-cuadricula span{padding:6px 0;border-bottom:1px solid var(--entry-lines,#667085);font-size:12px}
 .calendario-dialogo button{
@@ -210,6 +233,7 @@ function aplicarFechaYHora() {
 .calendario-dialogo button:focus-visible{outline:2px solid #538dff;outline-offset:-2px}
 .calendario-dialogo button.dia-actual{box-shadow:inset 0 0 0 1px #538dff}
 .calendario-dialogo button[aria-pressed=true]{background:#2563cf;color:#fff}
+/* Ajusta los colores y bordes, el tamaño y el espacio de los elementos que coinciden con calendario-hora. */
 .calendario-hora{
   min-width:0;
   border:0;
@@ -236,6 +260,7 @@ function aplicarFechaYHora() {
   --hora-texto-foco:#f0eafa;
   --hora-periodo:#624269;
 }
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de los elementos que coinciden con calendario-dialogo. */
 .calendario-dialogo .calendario-control-hora .calendario-numero{
   box-sizing:border-box;
   flex:0 1 56px;
@@ -258,6 +283,7 @@ function aplicarFechaYHora() {
   color:var(--hora-texto-foco);
 }
 .calendario-control-hora > span{font-size:20px}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de los elementos que coinciden con calendario-periodos. */
 .calendario-periodos{
   display:grid;
   flex:none;
@@ -274,6 +300,7 @@ function aplicarFechaYHora() {
   font-size:13px;
 }
 .calendario-periodos button + button{border-top:1px solid var(--entry-lines,#667085)}
+/* Ajusta los colores y bordes de los elementos que coinciden con calendario-dialogo. */
 .calendario-dialogo .calendario-periodos button[aria-pressed=true]{
   background:var(--hora-periodo);
   color:var(--hora-texto);

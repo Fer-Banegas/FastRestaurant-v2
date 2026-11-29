@@ -1,6 +1,8 @@
+/* Este archivo reúne las consultas y los cambios de las políticas de existencias. */
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 
 // Los identificadores de parámetro los proporciona exclusivamente el repositorio.
+/* Prepara los datos de insumo, existencias que usa esta operación. */
 export const supplyStockStateSql=(product='$3')=>`SELECT count(*)::int AS ubicaciones,
  coalesce((SELECT minimo::text FROM minimos_catalogo_insumos WHERE empresa_id=$1 AND sucursal_id=$2 AND insumo_id=${product}),CASE WHEN count(p.id) FILTER (WHERE p.activa)=count(*) AND count(DISTINCT p.stock_minimo) FILTER (WHERE p.activa)=1
  THEN min(p.stock_minimo) FILTER (WHERE p.activa)::text END) AS stock_minimo,
@@ -9,6 +11,7 @@ export const supplyStockStateSql=(product='$3')=>`SELECT count(*)::int AS ubicac
  ON p.empresa_id=u.empresa_id AND p.sucursal_id=u.sucursal_id AND p.ubicacion_id=u.id AND p.insumo_id=${product}
  WHERE u.empresa_id=$1 AND u.sucursal_id=$2 AND u.activa AND u.es_hoja AND u.tipo<>'transito'`;
 
+/* Valida los datos que corresponden a insumo. */
 export function validateSupplyMinimum(value){
  if(value===undefined||value===null||value==='')return null;
  if(typeof value!=='string'||!/^\d{1,14}(?:\.\d{1,6})?$/.test(value))
@@ -16,6 +19,7 @@ export function validateSupplyMinimum(value){
  return value;
 }
 
+/* Guarda los datos que corresponden a insumo. */
 export async function saveSupplyMinimum(client,session,product,minimum,expectedVersion){
  if(minimum===null)return false;
  const scope=[session.empresa_id,session.sucursal_id,product];

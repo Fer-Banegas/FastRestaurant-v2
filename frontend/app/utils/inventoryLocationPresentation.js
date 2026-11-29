@@ -1,3 +1,4 @@
+/* Este archivo reúne el funcionamiento de inventario ubicación presentation. */
 export function inventoryLocationPresentation(location){
  // La modalidad (bruto/porcionado/mixto) no determina el equipo ni su ícono.
  // Conservación explícita tiene prioridad sobre clases históricas genéricas.

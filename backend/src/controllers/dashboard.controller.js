@@ -1,3 +1,4 @@
+/* Este archivo reúne la información del panel principal según los permisos del usuario. */
 import { dashboard } from '../repositories/dashboard.repository.js';
 const statuses=new Set(['todos','activos','historial','borrador','confirmado','en_preparacion','listo','servido','finalizado','cancelado']);
 const types=new Set(['todos','local','delivery','pickup']);

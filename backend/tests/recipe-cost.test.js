@@ -1,7 +1,9 @@
+/* Este archivo reúne las pruebas de receta costo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {calculateRecipeCost} from '../../frontend/app/data/menuRecipePreview.js';
 const supplies=new Map([['camaron',{nombre:'Camarones',cost:1200}],['arroz',{nombre:'Arroz',cost:500}],['ensalada',{nombre:'Ensalada',cost:null}],['gratis',{nombre:'Sin cargo',cost:0}]]);
+/* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('El costo suma insumos y cambia al modificar porciones o quitar filas',()=>{
  const rows=[{supplyId:'camaron',portions:1},{supplyId:'arroz',portions:2}];
  assert.equal(calculateRecipeCost(rows,supplies).cost,2200);

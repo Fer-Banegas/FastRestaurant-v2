@@ -1,7 +1,10 @@
+/* Este archivo reúne el acceso de usuarios, las sesiones y los permisos. */
 import { randomBytes, createHash } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../security/password.js';
 import * as repository from '../repositories/auth.repository.js';
+/* Calcula el hash de la credencial para poder reconocer la sesión sin guardar el valor original. */
 export const tokenHash = token => createHash('sha256').update(token).digest('hex');
+/* Lee la duración de la sesión y aplica los valores admitidos. */
 export const sessionHours = () => {
   const value=Number(process.env.SESSION_HOURS ?? 8);
   if(!Number.isInteger(value)||value<1||value>24) throw new Error('SESSION_HOURS debe ser un entero entre 1 y 24.');
@@ -10,6 +13,7 @@ export const sessionHours = () => {
 // Trabajo equivalente para identificadores inexistentes; nunca es una contraseña de acceso.
 const dummyHash = hashPassword(randomBytes(32).toString('hex'));
 let verifying=0;
+/* Verifica la contraseña y la sucursal, y crea una sesión para el usuario. */
 export async function login(identifier,password,branchId,ip,device) {
   if(verifying>=2) return {status:429,message:'Hay varios accesos en curso. Intenta nuevamente en unos segundos.'};
   verifying++;
@@ -28,6 +32,7 @@ export async function login(identifier,password,branchId,ip,device) {
     return {status:200,token};
   }finally{verifying--;}
 }
+/* Comprueba que la sesión siga vigente y recupera los permisos actuales de la sucursal. */
 export async function authenticate(token) {
   if(!/^[0-9a-f]{64}$/.test(token||''))return null;
   const session=await repository.findSession(tokenHash(token));
@@ -37,9 +42,11 @@ export async function authenticate(token) {
   if(!branch)return null;
   return {...session,branch};
 }
+/* Prepara los datos de sesión que puede recibir la interfaz. */
 export function publicSession(session) {
   return {usuario:{nombre:session.nombre_completo,identificador:session.nombre_usuario,roles:session.branch.roles},
     sucursal:{nombre:session.branch.nombre,zonaHoraria:session.branch.zona_horaria},empresa:session.branch.empresa,
     moneda:session.branch.moneda,permisos:session.branch.permisos,expiraEn:session.expira_en};
 }
+/* Revoca la sesión para que su credencial deje de dar acceso. */
 export const logout = repository.revokeSession;

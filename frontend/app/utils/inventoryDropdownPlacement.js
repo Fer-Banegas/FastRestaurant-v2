@@ -1,4 +1,5 @@
 // Coordinates stay relative to the field, avoiding viewport/ancestor offsets.
+/* Este archivo reúne el funcionamiento de inventario selector posición. */
 export function inventoryDropdownPlacement(rect, viewport, contentHeight = 320) {
  const gap=4, gutter=8;
  const top=viewport.top+gutter, bottom=viewport.top+viewport.height-gutter;
@@ -19,6 +20,7 @@ export function inventoryDropdownPlacement(rect, viewport, contentHeight = 320) 
  x=Math.max(viewport.left+gutter-rect.left,Math.min(x,right-width-rect.left));
  return {position:'absolute',left:`${x}px`,top:`${y}px`,bottom:'auto',width:`${width}px`,maxHeight:`${height}px`};
 }
+/* Prepara los datos de selector que usa esta operación. */
 export function dropdownViewport(){
  const v=window.visualViewport;
  return {top:v?.offsetTop||0,left:v?.offsetLeft||0,width:v?.width||window.innerWidth,height:v?.height||window.innerHeight};

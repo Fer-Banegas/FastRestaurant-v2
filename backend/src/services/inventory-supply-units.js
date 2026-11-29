@@ -1,3 +1,4 @@
+/* Este archivo reúne las unidades admitidas por modalidad y categoría de insumo. */
 export const supplyUnitDefinitions={
  LB:{dimension:'masa',modes:['bruto','mixto']},KG:{dimension:'masa',modes:['bruto','mixto']},
  L:{dimension:'volumen',modes:['bruto','porcionado','mixto']},CAJA:{dimension:'conteo',modes:['bruto','mixto']},

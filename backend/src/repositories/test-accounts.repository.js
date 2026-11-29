@@ -1,3 +1,4 @@
+/* Este archivo reúne las cuentas de prueba y sus acciones de vista previa. */
 import { createHash } from 'node:crypto';
 import { queuePrebill } from './kitchen-print.repository.js';
 import { pool } from '../config/database.js';
@@ -10,6 +11,7 @@ const allowed = s => process.env.DB_NAME === 'fastrestaurant_v2_test' &&
   s.branch.permisos.includes('pedidos.ver_sucursal') && s.branch.permisos.includes('pedidos.enviar_cocina');
 const fail = (status,message) => { throw new ReceiptError(status,message); };
 
+/* Prepara los datos de lista que usa esta operación. */
 export async function listTestAccounts(s) {
   if (!allowed(s)) return [];
   const { rows } = await pool.query(`SELECT operacion AS id, resultado->>'folio' AS folio,
@@ -21,6 +23,7 @@ export async function listTestAccounts(s) {
   return rows.map(({items,...row})=>({...row,test:true,total:money(items.reduce((sum,item)=>sum+item.cents*item.quantity,0))}));
 }
 
+/* Lee los datos que corresponden a cuenta. */
 async function readTestAccount(db,s,id,lock=false) {
   if (!allowed(s)) fail(403,'No tienes acceso a esta cuenta de prueba.');
   if (!draftUuid(id)) fail(400,'Cuenta de prueba inválida.');
@@ -43,6 +46,7 @@ function view(id,result) {
     total:money(result.cuentaPrueba.reduce((sum,item)=>sum+item.cents*item.quantity,0))};
 }
 
+/* Obtiene los datos que corresponden a cuenta. */
 export async function getTestAccount(s,id) {
   return view(id,await readTestAccount(pool,s,id));
 }
@@ -71,15 +75,18 @@ export async function addTestConsumption(s,id,{product,quantity,key}={},connecti
   }catch(error){if(!connection)await db.query('ROLLBACK');throw error}finally{if(!connection)db.release()}
 }
 
+/* Prepara para imprimir los datos que corresponden a cuenta. */
 export async function printTestAccount(s,id,{key,revision}={}) {
   if(!draftUuid(key)||typeof revision!=='string')fail(400,'Solicitud de precuenta inválida.');
   const db=await pool.connect();
   try {
+    /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
     await db.query('BEGIN');
     const account=view(id,await readTestAccount(db,s,id,true));
     if(account.revision!==revision)fail(409,'La cuenta cambió. Abre de nuevo la precuenta antes de imprimir.');
     await queuePrebill(db,s,id,key,account);
+    /* Confirma la transacción después de completar las comprobaciones y escrituras. */
     await db.query('COMMIT');
     return {queued:true};
-  }catch(error){await db.query('ROLLBACK');throw error}finally{db.release()}
+  }catch(error){/* Revierte los cambios pendientes cuando la operación falla. */ await db.query('ROLLBACK');throw error}finally{db.release()}
 }
