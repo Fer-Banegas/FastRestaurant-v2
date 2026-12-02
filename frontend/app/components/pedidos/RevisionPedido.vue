@@ -2,7 +2,7 @@
 /* Este archivo reúne el funcionamiento de revision pedido. */
 import { formatPreviewMoney as money } from '~/data/menuPreview'
 /* Recibe los datos que el componente padre le pasa a esta pieza. */
-const props=defineProps({groups:{type:Array,required:true},channel:{type:String,required:true},details:{type:Object,required:true},total:{type:Number,required:true},count:{type:Number,required:true},attendedBy:{type:String,required:true},timezone:{type:String,required:true},tables:{type:Array,required:true},accountLinked:Boolean})
+const props=defineProps({canDeclarePaid:Boolean,groups:{type:Array,required:true},channel:{type:String,required:true},details:{type:Object,required:true},total:{type:Number,required:true},count:{type:Number,required:true},attendedBy:{type:String,required:true},timezone:{type:String,required:true},tables:{type:Array,required:true},accountLinked:Boolean})
 const emit=defineEmits(['edit','menu'])
 const showDetails=ref(false)
 const data=computed(()=>props.details[props.channel])
@@ -20,6 +20,9 @@ const rows = computed(() => props.groups.map(group => {
 /* Prepara los datos de precio que usa esta operación. */
 const basePrice = (line, product) => line.basePrice ?? product.price
 const schedule=computed(()=>data.value.timing==='scheduled'?`${data.value.scheduledAt.replace('T',' · ')} (${props.timezone})`:'Lo antes posible')
+const hasDishDetails = group => showDetails.value || group.unitPrice === null ||
+  group.units.some(unit => unit.changeRows.length || unit.line.notes)
+const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedList(rows)
 </script>
 <template>
   <div class="order-review-grid">
@@ -72,51 +75,64 @@ const schedule=computed(()=>data.value.timing==='scheduled'?`${data.value.schedu
           <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
           <table class="review-order-table">
             <thead><tr><th>Platillo</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead>
-            <tbody>
-              <!-- Repite esta fila una vez por cada registro disponible. -->
-              <tr
-                v-for="(group, dishIndex) in rows"
-                :key="group.product.id"
-                :style="{ '--composition-delay': `${dishIndex * Math.min(55, 450 / rows.length)}ms` }"
-              >
-                <td data-label="Platillo">
-                  <strong>{{ group.product.name }}</strong>
-                  <Transition name="review-composition">
-                    <div v-show="showDetails && group.product.description" class="review-composition">
-                      <div><p class="review-line-description">{{ group.product.description }}</p></div>
-                    </div>
-                  </Transition>
-                  <template v-for="(unit, index) in group.units" :key="unit.line.id + '-' + unit.index">
+            <tbody v-preserve-table-scroll="reviewPage">
+              <template v-for="(group, dishIndex) in reviewRows" :key="group.product.id">
+                <tr class="review-dish-row" :class="{ 'has-detail': hasDishDetails(group) }">
+                  <td data-label="Platillo"><strong>{{ group.product.name }}</strong></td>
+                  <td data-label="Cantidad">{{ group.units.length }}</td>
+                  <td data-label="Precio unitario">{{ group.unitPrice === null ? 'Varios precios' : money(group.unitPrice) }}</td>
+                  <td data-label="Importe"><strong>{{ money(group.subtotal) }}</strong></td>
+                </tr>
+                <tr v-show="hasDishDetails(group)" class="review-dish-details"
+                  :style="{ '--composition-delay': `${dishIndex * Math.min(55, 450 / rows.length)}ms` }">
+                  <td>
                     <Transition name="review-composition">
-                      <div v-show="showDetails || group.unitPrice === null || unit.options || unit.line.notes" class="review-composition">
-                        <div>
-                          <div class="review-unit-detail">
-                            <small>
-                              <strong>Unidad {{ index + 1 }}</strong>
-                              <template v-if="group.unitPrice === null"> · {{ money(unit.line.unitPrice) }}</template>
-                            </small>
-                            <small v-if="unit.options">{{ unit.options }}</small>
-                            <small v-if="unit.line.notes">{{ unit.line.notes }}</small>
-                            <Transition name="review-composition">
-                              <div v-show="showDetails && unit.line.unitPrice !== basePrice(unit.line, group.product)" class="review-composition">
-                                <div>
-                                  <small>Base {{ money(basePrice(unit.line, group.product)) }} + extras {{ money(unit.line.unitPrice - basePrice(unit.line, group.product)) }}</small>
-                                </div>
-                              </div>
-                            </Transition>
-                          </div>
-                        </div>
+                      <div v-show="showDetails && group.product.description" class="review-composition">
+                        <div><p class="review-line-description">{{ group.product.description }}</p></div>
                       </div>
                     </Transition>
-                  </template>
-                </td>
-                <td data-label="Cantidad">{{ group.units.length }}</td>
-                <td data-label="Precio unitario">{{ group.unitPrice === null ? 'Varios precios' : money(group.unitPrice) }}</td>
-                <td data-label="Importe"><strong>{{ money(group.subtotal) }}</strong></td>
-              </tr>
+                    <p v-if="group.units.some(unit => unit.changeRows.length)" class="review-changes-title">Cambios</p>
+                    <template v-for="(unit, index) in group.units" :key="unit.line.id + '-' + unit.index">
+                      <Transition name="review-composition">
+                        <div v-show="showDetails || group.unitPrice === null || unit.changeRows.length || unit.line.notes" class="review-composition">
+                          <div>
+                            <div class="review-unit-detail">
+                              <small>
+                                <strong>Unidad {{ index + 1 }}</strong>
+                                <template v-if="group.unitPrice === null"> · {{ money(unit.line.unitPrice) }}</template>
+                              </small>
+                              <ul v-if="unit.changeRows.length" class="review-unit-changes" aria-label="Cambios">
+                                <li v-for="(change, changeIndex) in unit.changeRows" :key="changeIndex">
+                                  <small v-if="change.label">{{ change.label }}</small>
+                                  <div v-else class="review-substitution">
+                                    <small>{{ change.from }}</small>
+                                    <span class="review-substitution-arrow" aria-hidden="true">⟶</span>
+                                    <span class="sr-only">se reemplaza por</span>
+                                    <strong>{{ change.to }}<template v-if="change.quantity > 1"> ({{ change.quantity }} porciones)</template></strong>
+                                  </div>
+                                </li>
+                              </ul>
+                              <small v-if="unit.line.notes">{{ unit.line.notes }}</small>
+                              <Transition name="review-composition">
+                                <div v-show="showDetails && unit.line.unitPrice !== basePrice(unit.line, group.product)" class="review-composition">
+                                  <div>
+                                    <small>Base {{ money(basePrice(unit.line, group.product)) }} + extras {{ money(unit.line.unitPrice - basePrice(unit.line, group.product)) }}</small>
+                                  </div>
+                                </div>
+                              </Transition>
+                            </div>
+                          </div>
+                        </div>
+                      </Transition>
+                    </template>
+                  </td>
+                  <td colspan="3" class="review-dish-detail-spacer" aria-hidden="true"></td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
+        <PaginacionSistema v-if="reviewPages > 1" v-model="reviewPage" :pages="reviewPages" label="Paginación de platillos del pedido" />
         <div class="review-totals">
           <div><span>Total de unidades</span><strong>{{ count }}</strong></div>
           <div><span>Subtotal</span><strong>{{ money(total) }}</strong></div>
@@ -125,7 +141,7 @@ const schedule=computed(()=>data.value.timing==='scheduled'?`${data.value.schedu
         <p class="flow-footnote">Vista previa sin impuestos, descuentos ni cobros aplicados.</p>
       </section>
       <!-- Usa el componente VistaPreviaPagoPedido para el funcionamiento de revision pedido. -->
-      <VistaPreviaPagoPedido v-if="channel !== 'local' && !accountLinked" />
+      <VistaPreviaPagoPedido v-model="data.paymentStatus" :can-declare-paid="canDeclarePaid" v-if="channel !== 'local' && !accountLinked" />
     </div>
   </div>
 </template>
@@ -163,7 +179,36 @@ const schedule=computed(()=>data.value.timing==='scheduled'?`${data.value.schedu
   font-size: clamp(13px, 1.1vw, 15px);
 }
 /* Ajusta el tamaño y el espacio de «unidad · detalle». */
+.review-order-table .review-dish-row td { vertical-align: top; }
+.review-order-table .review-dish-row.has-detail td { border-bottom: 0; }
+.review-order-table .review-dish-details td { padding-block-start: 0; text-align: start; }
+.review-dish-details { border-top: 0; padding-block-start: 0; }
+@media (max-width: 430px) {
+  .review-order-table .review-dish-detail-spacer { display: none; }
+}
 .review-unit-detail { margin-block-start: 0.35rem; }
+.review-changes-title { margin: 8px 0 0; font-weight: 700; }
+.review-unit-changes {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.review-substitution {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(13px, 1.1vw, 15px);
+}
+.review-substitution-arrow {
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 600;
+  -webkit-text-stroke: 0.4px currentColor;
+}
 .order-review-grid .review-grand-total { font-size: 18px; }
 .order-review-grid .review-grand-total strong { font-size: clamp(21px, 2vw, 26px); }
 </style>

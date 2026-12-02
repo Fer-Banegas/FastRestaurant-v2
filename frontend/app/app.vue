@@ -18,3 +18,21 @@ onMounted(()=>{
   <!-- Usa el componente NuxtPage para el punto de entrada de Nuxt y la pantalla correspondiente a cada ruta. -->
   <NuxtPage />
 </template>
+
+<style>
+html.changing-color-theme::view-transition-old(root),
+html.changing-color-theme::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: ease-in-out;
+}
+html.changing-color-theme .theme-toggle {
+  view-transition-name: color-theme-toggle;
+}
+html.changing-color-theme::view-transition-old(color-theme-toggle) {
+  display: none;
+}
+html.changing-color-theme::view-transition-group(color-theme-toggle),
+html.changing-color-theme::view-transition-new(color-theme-toggle) {
+  animation: none;
+}
+</style>

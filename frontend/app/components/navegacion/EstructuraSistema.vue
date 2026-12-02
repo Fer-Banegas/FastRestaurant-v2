@@ -78,7 +78,12 @@ watch(topbar, (element, _, onCleanup) => {
 }, { flush: 'post' })
 const compactNavigation=ref(false)
 const sidebarHidden=useState('sidebar-hidden',()=>false)
-function toggleSidebar(){sidebarHidden.value=!sidebarHidden.value;try{localStorage.setItem('fastrestaurant.sidebar-hidden',String(sidebarHidden.value))}catch{/* La navegación sigue disponible sin almacenamiento. */}}
+const animateSidebar=ref(false)
+function toggleSidebar(){
+ animateSidebar.value=true
+ sidebarHidden.value=!sidebarHidden.value
+ try{localStorage.setItem('fastrestaurant.sidebar-hidden',String(sidebarHidden.value))}catch{/* La navegación sigue disponible sin almacenamiento. */}
+}
 /* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{
  try{sidebarHidden.value=localStorage.getItem('fastrestaurant.sidebar-hidden')==='true'}catch{}
@@ -115,7 +120,7 @@ async function signOut(){
 }
 </script>
 <template>
-  <div v-if="session" :class="['dashboard-shell',{'sidebar-hidden':sidebarHidden,'compact-navigation':compactNavigation}]">
+  <div v-if="session" :class="['dashboard-shell',{'sidebar-hidden':sidebarHidden,'animate-sidebar':animateSidebar,'compact-navigation':compactNavigation}]">
     <!-- Ventana de «Menú principal». Mantiene el foco mientras está abierta. -->
     <dialog id="mobile-sidebar" ref="menu" class="mobile-navigation" aria-label="Menú principal" :class="{ 'is-closing': mobileMenuClosing }"
       @cancel.prevent="closeMobileMenu" @click.self="closeMobileMenu">
@@ -132,7 +137,13 @@ async function signOut(){
     <div class="dashboard-workspace">
       <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
       <header ref="topbar" class="dashboard-topbar">
-        <button type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @click="toggleSidebar"><IconoAplicacion name="menu" /></button>
+        <button type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @click="toggleSidebar">
+          <svg class="sidebar-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path class="sidebar-toggle-line sidebar-toggle-line-top" d="M4 6h16" />
+            <path class="sidebar-toggle-line sidebar-toggle-line-middle" d="M4 12h16" />
+            <path class="sidebar-toggle-line sidebar-toggle-line-bottom" d="M4 18h16" />
+          </svg>
+        </button>
         <!-- Botón «Abrir menú». Prepara los datos de menú que usa esta operación. -->
         <button class="icon-button mobile-menu-button" aria-label="Abrir menú" aria-haspopup="dialog" aria-controls="mobile-sidebar" @click="menu.showModal()"><IconoAplicacion name="menu" /></button>
         <label v-if="showSearch" class="dashboard-search"><IconoAplicacion name="search" /><span class="sr-only">{{ searchLabel }}</span><input :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)"></label>

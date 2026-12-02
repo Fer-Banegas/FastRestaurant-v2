@@ -6,7 +6,7 @@ process.loadEnvFile(new URL('../.env',import.meta.url));
 assert.equal(process.env.DB_NAME,'fastrestaurant_v2_test');
 assert.equal(process.env.DB_USER,'fastrestaurant_v2_app');
 const {pool}=await import('../src/config/database.js');
-const {inventoryNotifications,inventorySummary,inventoryLocation}=await import('../src/repositories/inventory.repository.js');
+const {inventoryNotifications,inventorySummary,inventoryLocation,inventoryExpiringSupplies}=await import('../src/repositories/inventory.repository.js');
 after(()=>pool.end());
 /* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('Las notificaciones coinciden con el detalle y respetan empresa/sucursal',async()=>{
@@ -18,11 +18,16 @@ test('Las notificaciones coinciden con el detalle y respetan empresa/sucursal',a
   assert.ok(session);
   const {notifications}=await inventoryNotifications(session,c);
   const summary=await inventorySummary(session,c);
-  assert.equal(notifications.length,summary.summary.bajo);
-  for(const notice of notifications){
+  const {lots,expiredLots}=await inventoryExpiringSupplies(session,c);
+  assert.equal(notifications.filter(notice=>notice.tipo==='por_vencer').length,lots.length);
+  assert.equal(notifications.filter(notice=>notice.tipo==='vencido').length,expiredLots.length);
+  assert.equal(new Set(notifications.map(notice=>notice.id)).size,notifications.length);
+  assert.equal(notifications.filter(notice=>notice.tipo==='bajo').length,summary.summary.bajo);
+  assert.equal(notifications.filter(notice=>notice.tipo==='sin_stock').length,summary.summary.sin_stock);
+  for(const notice of notifications.filter(notice=>notice.insumo_id)){
    const detail=await inventoryLocation(session,notice.ubicacion_id,c);
    const product=detail.products.find(item=>item.id===notice.insumo_id);
-   assert.equal(product.estado,'bajo');
+   assert.equal(product.estado,notice.tipo);
    assert.equal(product.disponible,notice.disponible);
    assert.equal(product.minimo,notice.minimo);
    assert.equal(product.nombre,notice.nombre);

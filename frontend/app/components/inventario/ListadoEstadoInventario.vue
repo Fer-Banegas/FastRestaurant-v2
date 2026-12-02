@@ -121,7 +121,7 @@ defineExpose({open})
         <th>Estado</th>
        </tr>
       </thead>
-      <tbody>
+      <tbody v-preserve-table-scroll="page">
        <!-- Repite esta fila una vez por cada registro disponible. -->
        <tr v-for="p in visible" :key="p.id+'-'+p.zonaId">
         <td>{{ p.codigo }}</td>

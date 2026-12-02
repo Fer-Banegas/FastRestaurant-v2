@@ -3,16 +3,18 @@ import {validateMenuPhoto} from '../services/menu-photo.validation.js';
 import {pool} from '../config/database.js';
 import {hasSupplyPermission} from './inventory-supply.repository.js';
 import {inventoryRecipeCatalog} from './inventory.repository.js';
+import {menuStockStatus} from '../services/menu-stock.js';
+import {isControlledMenuIngredient,menuIngredientName} from '../services/menu-ingredients.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 /* Define las opciones de categorías que se usan en esta sección. */
 const categories={entradas:'Entradas',alimentos:'Platos fuertes',bebidas:'Bebidas',postres:'Postres',extras:'Extras'};
 /* Prepara los datos de identificador único que usa esta operación. */
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 /* Valida los datos que corresponden a menú, producto. */
-export function validateMenuProduct(body){
+export function validateMenuProduct(body,previous){
  if(!body||!uuid(body.id)||!categories[body.category]||typeof body.name!=='string'||!body.name.trim()||body.name.length>120||!Number.isSafeInteger(body.price)||body.price<0||typeof body.active!=='boolean'||typeof body.description!=='string'||body.description.length>2000||typeof body.recipe!=='string'||body.recipe.length>4000||!Array.isArray(body.ingredients)||body.ingredients.length>60||body.ingredients.some(r=>!uuid(r.supplyId)||!Number.isSafeInteger(r.portions)||r.portions<1||r.portions>100000)||new Set(body.ingredients.map(r=>r.supplyId)).size!==body.ingredients.length||!(body.version===null||Number.isSafeInteger(body.version)&&body.version>0))throw new ReceiptError(400,'Revisa nombre, precio, categoría y porciones del platillo.');
  if(body.price>999900)throw new ReceiptError(400,'El precio máximo es L 9,999.00.');
- if(body.category==='entradas'&&!/^[\p{L}\p{N} ]{1,50}$/u.test(body.name))throw new ReceiptError(400,'El nombre de la entrada admite hasta 50 caracteres entre letras, números y espacios.');
+ if(body.category==='entradas'&&(previous?.category!==body.category||previous?.name!==body.name)&&!/^[\p{L}\p{N} ]{1,50}$/u.test(body.name))throw new ReceiptError(400,'El nombre de la entrada admite hasta 50 caracteres entre letras, números y espacios.');
  if(body.isvRate!==undefined&&body.isvRate!==null&&![15,18].includes(body.isvRate))throw new ReceiptError(400,'Selecciona una opción válida de ISV.');
  return {isvRate:body.isvRate,photo:validateMenuPhoto(body.photo),id:body.id,name:body.name.trim(),category:body.category,price:body.price,active:body.active,description:body.description.trim(),recipe:body.recipe.trim(),ingredients:body.ingredients.map(r=>({supplyId:r.supplyId,portions:r.portions})),version:body.version};
 }
@@ -39,20 +41,34 @@ async function products(c,s,includePhotos=true){
  const {rows}=await c.query(`SELECT pm.id,pm.codigo code,pm.nombre name,pm.descripcion description,CASE WHEN $3::boolean THEN pm.fotografia END photo,cat.nombre category,
  jsonb_path_query_first(ps.configuracion_impuestos,'$[*] ? (@.codigo == "ISV" && (@.tasa == 15 || @.tasa == 18))') -> 'tasa' AS "isvRate",
  ps.version::int,round(ps.precio*100)::text price,(pm.activo AND ps.activo AND ps.disponible_manual) active,
- coalesce(r.instrucciones,'') recipe,coalesce((SELECT jsonb_agg(jsonb_build_object('supplyId',ri.insumo_id,'portions',ri.cantidad::int,'name',i.nombre,'inventory',true) ORDER BY ri.creado_en,ri.id)
- FROM recetas_ingredientes ri JOIN insumos i ON (i.empresa_id,i.id)=(ri.empresa_id,ri.insumo_id) WHERE ri.empresa_id=pm.empresa_id AND ri.receta_id=r.id),'[]'::jsonb) ingredients
+ coalesce(r.instrucciones,'') recipe,coalesce((SELECT jsonb_agg(jsonb_build_object('supplyId',ri.insumo_id,'portions',ri.cantidad::int,'name',i.nombre,'code',i.codigo,'supplyCategory',ic.nombre,'inventory',true) ORDER BY ri.creado_en,ri.id)
+ FROM recetas_ingredientes ri JOIN insumos i ON (i.empresa_id,i.id)=(ri.empresa_id,ri.insumo_id) JOIN categorias_insumos ic ON (ic.empresa_id,ic.id)=(i.empresa_id,i.categoria_id) WHERE ri.empresa_id=pm.empresa_id AND ri.receta_id=r.id),'[]'::jsonb) ingredients
  FROM productos_sucursales ps JOIN productos_menu pm ON (pm.empresa_id,pm.id)=(ps.empresa_id,ps.producto_id)
  JOIN categorias_menu cat ON (cat.empresa_id,cat.id)=(pm.empresa_id,pm.categoria_id)
  LEFT JOIN recetas r ON (r.empresa_id,r.id)=(ps.empresa_id,ps.receta_id)
  WHERE ps.empresa_id=$1 AND ps.sucursal_id=$2 ORDER BY pm.codigo,pm.id`,[s.empresa_id,s.sucursal_id,includePhotos]);
- return rows.map(r=>({...r,photo:r.photo?{name:r.photo.name,src:r.photo.src}:null,price:Number(r.price),category:Object.keys(categories).find(key=>categories[key]===r.category)||'alimentos',description:r.description||'',options:[]}));
+ return rows.map(r=>({...r,ingredients:r.ingredients.map(i=>({...i,name:menuIngredientName(i.name)})),photo:r.photo?{name:r.photo.name,src:r.photo.src}:null,price:Number(r.price),category:Object.keys(categories).find(key=>categories[key]===r.category)||'alimentos',description:r.description||'',options:[]}));
 }
 /* Lee los datos que corresponden a menú. */
-export const readMenu=(s,c)=>transaction(s,false,async c=>({products:await products(c,s)}),c);
+export const readMenu=(s,c)=>transaction(s,false,async c=>{
+ const menu=await products(c,s);
+ const active=menu.filter(product=>product.active);
+ const {supplies}=active.some(product=>product.ingredients.length)
+  ? await inventoryRecipeCatalog(s,c) : {supplies:[]};
+ const portions=new Map(supplies.map(supply=>[supply.id,Number(supply.whole_portions)]));
+ for(const product of active){
+  const status=menuStockStatus(product,portions);
+  if(product.category==='bebidas'){
+   if(product.ingredients.length)product.outOfStock=status==='out_of_stock';
+  }else product.stockStatus=status;
+ }
+ return {products:menu};
+},c);
 /* Guarda los datos que corresponden a menú, producto. */
 export const saveMenuProduct=(s,input,c)=>transaction(s,true,async c=>{
- const body=validateMenuProduct(input),company=s.empresa_id,branch=s.sucursal_id;
- const old=(await products(c,s)).find(p=>p.id===body.id);
+ const company=s.empresa_id,branch=s.sucursal_id;
+ const old=(await products(c,s)).find(p=>p.id===input?.id);
+ const body=validateMenuProduct(input,old);
  if(body.photo===undefined)body.photo=old?.photo??null;
  if(body.isvRate===undefined)body.isvRate=old?.isvRate??null;
  // Reintento exacto tras perder la respuesta: no crea otra receta ni otro producto.
@@ -60,8 +76,14 @@ export const saveMenuProduct=(s,input,c)=>transaction(s,true,async c=>{
  if(old?old.version!==body.version:body.version!==null)throw new ReceiptError(409,'El platillo cambió en otro dispositivo. Actualiza antes de guardar.');
  if(!old&&(await c.query('select 1 from productos_menu where id=$1',[body.id])).rowCount)throw new ReceiptError(409,'El identificador pertenece a otra configuración.');
  const available=new Map((await inventoryRecipeCatalog(s,c)).supplies.map(p=>[p.id,p]));
- const prior=new Set(old?.ingredients.map(i=>i.supplyId)||[]);
+ const prior=new Map(old?.ingredients.map(i=>[i.supplyId,i])||[]);
  if(body.ingredients.some(i=>!available.has(i.supplyId)&&!prior.has(i.supplyId)))throw new ReceiptError(409,'Selecciona insumos con porciones disponibles en ubicaciones porcionadas o mixtas.');
+ if(body.ingredients.some(({supplyId})=>{
+  const supply=available.get(supplyId) ?? prior.get(supplyId);
+  return !isControlledMenuIngredient(supply.nombre ?? supply.name,supply.supplyCategory,body.category);
+ })) {
+  throw new ReceiptError(400,'Usa insumos principales porcionados y registra las bebidas en su propia categoría.');
+ }
  let category=(await c.query('select id from categorias_menu where empresa_id=$1 and nombre=$2 and activa',[company,categories[body.category]])).rows[0];
  if(!category)category=(await c.query('insert into categorias_menu(empresa_id,nombre) values($1,$2) returning id',[company,categories[body.category]])).rows[0];
  let code=old?.code;
@@ -105,7 +127,7 @@ export const readCustomizationSupplies=(s,c,productId,composition=null,otherSele
  if(productId!==undefined&&!uuid(productId))throw new ReceiptError(400,'Identificador de platillo inválido.');
  const catalog=(await inventoryRecipeCatalog(s,c)).supplies;
  const stocks=new Map(catalog.map(({id,whole_portions})=>[id,Number(whole_portions)]));
- const supplies=catalog.map(({id,nombre})=>({id,name:nombre}));
+ const supplies=catalog.filter(({nombre})=>isControlledMenuIngredient(nombre)).map(({id,nombre})=>({id,name:menuIngredientName(nombre)}));
  const menu=await products(c,s,includePhotos);
  const extras=menu.filter(p=>p.category==='extras'&&p.active&&p.ingredients.length===1&&p.ingredients[0].portions===1).map(p=>{
   const availablePortions=stocks.get(p.ingredients[0].supplyId)??0;
@@ -129,18 +151,19 @@ export const readCustomizationSupplies=(s,c,productId,composition=null,otherSele
   });
  }
  const selected=ingredientsFor(composition);
- const missing=new Set();
+ const missing=new Map();
  for(const selection of otherSelections)for(const {supplyId,name,portions} of ingredientsFor(selection)){
   const remaining=(stocks.get(supplyId)??0)-portions;
   stocks.set(supplyId,remaining);
-  if(remaining<0)missing.add(name);
+  if(remaining<0)missing.set(supplyId,name);
  }
- if(missing.size)return {supplies,extras,availability:{capacity:0,limitingIngredients:[...missing]}};
  if(!selected.length)return {supplies,extras,availability:null};
  const ingredients=selected.map(({supplyId,name,portions})=>({
-  name,capacity:Math.max(0,Math.floor((stocks.get(supplyId)??0)/portions)),
+  supplyId,name,capacity:Math.max(0,Math.floor((stocks.get(supplyId)??0)/portions)),
  }));
- const capacity=Math.min(...ingredients.map(ingredient=>ingredient.capacity));
- const limitingIngredients=ingredients.filter(ingredient=>ingredient.capacity===capacity).map(ingredient=>ingredient.name);
- return {supplies,extras,availability:{capacity,limitingIngredients}};
+ const capacity=missing.size?0:Math.min(...ingredients.map(ingredient=>ingredient.capacity));
+ const limitingIngredients=missing.size?[...new Set(missing.values())]:ingredients.filter(ingredient=>ingredient.capacity===capacity).map(ingredient=>ingredient.name);
+ return {supplies,extras,availability:{capacity,limitingIngredients,
+  ingredientLimits:ingredients.map(({supplyId,capacity})=>({supplyId,capacity})),
+  insufficientSupplyIds:[...missing.keys()]}};
 },c);

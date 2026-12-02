@@ -1,8 +1,7 @@
 /* Este archivo reúne la recepción de insumos, su validación y la actualización de existencias. */
 import { compatibleConservation, conservationEnforced, conservationError } from '../services/inventory-conservation.js';
-import { nextInventoryFolio } from './inventory-folio.repository.js';
 import { assertAvailableSupplyName } from './inventory-supply-name.repository.js';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {pool} from '../config/database.js';
 import {ReceiptError,validateReceiptDateWindow,validateReceiptStorageMode} from '../services/inventory-receipt.validation.js';
 /* Guarda la recepción, crea los movimientos de entrada y actualiza existencias antes de confirmar. */
@@ -31,9 +30,36 @@ export async function receiveInventory(session,input,connection){
   const branch=(await c.query('SELECT zona_horaria FROM sucursales WHERE empresa_id=$1 AND id=$2 AND activa',[empresa,sucursal])).rows[0];if(!branch)throw new ReceiptError(403,'Sucursal no disponible.');
   const today=(await c.query('SELECT (clock_timestamp() AT TIME ZONE $1)::date::text AS fecha',[branch.zona_horaria])).rows[0].fecha;validateReceiptDateWindow(input.header.fecha,today);
   await c.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.motivo',$2,true),set_config('app.clave_operacion',$3,true),set_config('app.sesion_id',$4,true)",[actor,'Ingreso de inventario confirmado por formulario',input.operation,session.id||'']);
-  const receipt=await insert('recepciones',{empresa_id:empresa,sucursal_id:sucursal,codigo:await nextInventoryFolio(c,empresa,'ENT'),recibido_por:actor,recibido_en:new Date(),fecha_recepcion:input.header.fecha,...(input.header.hora ? {hora_recepcion:input.header.hora} : {}),factura_adjunto:input.header.adjunto?JSON.stringify(input.header.adjunto):null,documento_proveedor:input.header.documento||null,observaciones:input.header.observaciones,clave_operacion:input.operation,hash_solicitud:hash});
+  const responsable=await responsibleName(actor);
+  const [year,month,day]=input.header.fecha.split('-');
+  const prefix=`ENT-${day}${month}${year}-`;
+  const previousPrefix=`ENT-${day}-${month}-${year}-`;
+  // El bloqueo de recepción se mantiene hasta confirmar la entrada y su número.
+  const {rows:[folio]}=await c.query(`
+   SELECT greatest(
+    count(*),
+    coalesce(max(substring(codigo FROM $4)::bigint),0)
+   )+1 AS numero
+   FROM recepciones
+   WHERE empresa_id=$1 AND sucursal_id=$2 AND fecha_recepcion=$3
+  `,
+  [empresa,sucursal,input.header.fecha,`^(?:${prefix}|${previousPrefix})([0-9]{1,12})-`]);
+  const initials=Array.from((responsable?.trim().split(/\s+/u)[0]??'').normalize('NFD')
+   .replace(/\p{M}|[^\p{L}]/gu,'').toUpperCase()).slice(0,3).join('')||'USR';
+  const codigo=`${prefix}${folio.numero}-${initials}`;
+  const receipt=await insert('recepciones',{empresa_id:empresa,sucursal_id:sucursal,codigo,recibido_por:actor,recibido_en:new Date(),fecha_recepcion:input.header.fecha,...(input.header.hora ? {hora_recepcion:input.header.hora} : {}),factura_adjunto:input.header.adjunto?JSON.stringify(input.header.adjunto):null,documento_proveedor:input.header.documento||null,observaciones:input.header.observaciones,clave_operacion:input.operation,hash_solicitud:hash});
   async function unit(code,name,dimension){let u=(await c.query('SELECT id,dimension,activa FROM unidades_medida WHERE empresa_id=$1 AND codigo=$2',[empresa,code])).rows[0];if(u){if(u.dimension!==dimension||!u.activa)throw new ReceiptError(409,'Unidad existente incompatible o inactiva.');return u.id}return(await insert('unidades_medida',{empresa_id:empresa,codigo:code,nombre:name,dimension})).id}
   const pending=[];
+  const lotPrefix=`LOTE-${day}${month}${year}-`;
+  const declaredLots=new Set(input.rows.map(row=>row.lote));
+  let lotNumber=0n;
+  if(declaredLots.has('')){
+   const {rows:[counter]}=await c.query(`
+    SELECT coalesce(max(substring(codigo FROM $2)::bigint),0)::text AS ultimo
+    FROM lotes_insumos WHERE empresa_id=$1 AND starts_with(codigo,$3)
+   `,[empresa,`^${lotPrefix}([0-9]{1,12})$`,lotPrefix]);
+   lotNumber=BigInt(counter.ultimo);
+  }
   for(const source of input.rows){
    const r={...source};let selected=null;
    if(r.productId){
@@ -82,7 +108,9 @@ export async function receiveInventory(session,input,connection){
     const ratio={KG:['100000000','45359237'],G:['100000','45359237'],OZ:['1','16'],LB:['1','1']}[baseCode];
     baseCost=(await c.query('SELECT round($1::numeric*$2::numeric/$3::numeric,6)::text AS costo',[r.costo,...ratio])).rows[0].costo;
    }
-   if(!r.lote)r.lote='INT-'+randomUUID(); // Identificador interno; no representa un lote declarado por el proveedor.
+   if(!r.lote){
+    do { r.lote=`${lotPrefix}${++lotNumber}`; } while(declaredLots.has(r.lote));
+   }
    const lotExists=(await c.query('SELECT id FROM lotes_insumos WHERE empresa_id=$1 AND insumo_id=$2 AND codigo=$3',[empresa,product.id,r.lote])).rowCount;
    if(lotExists)throw new ReceiptError(409,'El lote '+r.lote+' ya está registrado para ese producto. No se sobrescribe ni duplica.');
    const lot=await insert('lotes_insumos',{empresa_id:empresa,insumo_id:product.id,codigo:r.lote,proveedor_id:supplier.id,fecha_produccion:r.fabricacion,fecha_vencimiento:r.vencimiento,costo_unitario_base:baseCost,observaciones:[r.observaciones,!source.lote?'Lote del proveedor no declarado; identificación interna de recepción.':''].filter(Boolean).join('\n')});
@@ -96,6 +124,6 @@ export async function receiveInventory(session,input,connection){
    await c.query('UPDATE existencias SET cantidad=$1,version=2 WHERE id=$2',[r.cantidad,stock.id]);
   }
   if(sharedDraft)await c.query('UPDATE borradores_recepcion SET contenido=NULL,revision=gen_random_uuid() WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 AND ubicacion_id=$4',[empresa,sucursal,actor,sharedDraft.ubicacion_id]);
-  const responsable=await responsibleName(receipt.recibido_por);await c.query('SET CONSTRAINTS ALL IMMEDIATE');if(!connection)await c.query('COMMIT');return {id:receipt.id,codigo:receipt.codigo,repetida:false,productos:pending.length,responsable,recibido_en:receipt.recibido_en};
+  await c.query('SET CONSTRAINTS ALL IMMEDIATE');if(!connection)await c.query('COMMIT');return {id:receipt.id,codigo:receipt.codigo,repetida:false,productos:pending.length,responsable,recibido_en:receipt.recibido_en};
  }catch(e){if(!connection)await c.query('ROLLBACK');throw e}finally{if(!connection)c.release()}
 }

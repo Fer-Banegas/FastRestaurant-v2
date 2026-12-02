@@ -1,5 +1,7 @@
 /* Este archivo reúne los borradores de pedido, sus reglas y su recuperación. */
 import {ReceiptError} from './inventory-receipt.validation.js';
+import { customerNameError, isCustomerName } from '../../../shared/customer-name.mjs';
+import { hondurasPhoneError, sanitizeHondurasPhone } from '../../../shared/honduras-phone.mjs';
 /* Prepara los datos de borrador, identificador único que usa esta operación. */
 export const draftUuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const fail=()=>{throw new ReceiptError(400,'Revisa los datos del borrador de pedido.');};
@@ -15,21 +17,34 @@ export function validateOrderDraft(body){
  if(!d||!['local','delivery','pickup'].includes(d.channel)||!Array.isArray(d.lines)||d.lines.length>100||!Array.isArray(d.products)||d.products.length>100||!d.details)fail();
  if(d.accountId!=null&&(!draftUuid(d.accountId)||d.channel!=='local'))fail();
  const details={};
- const fields={local:{customer:'',people:1,tableId:null,customerNotes:'',instructions:''},delivery:{company:'',driver:'',driverPhone:'',receiver:'',phone:'',city:'',address:'',reference:'',timing:'asap',scheduledAt:'',instructions:''},pickup:{customer:'',phone:'',samePerson:true,collector:'',collectorPhone:'',timing:'asap',scheduledAt:'',instructions:''}};
+ const fields={local:{customer:'',people:1,tableId:null,customerNotes:'',instructions:''},delivery:{paymentStatus:'pending',company:'',driver:'',driverPhone:'',receiver:'',phone:'',city:'',address:'',reference:'',timing:'asap',scheduledAt:'',instructions:''},pickup:{paymentStatus:'pending',customer:'',phone:'',samePerson:true,collector:'',collectorPhone:'',timing:'asap',scheduledAt:'',instructions:''}};
  for(const [channel,shape] of Object.entries(fields)){
   const input=d.details[channel];if(!input||typeof input!=='object')fail();details[channel]={};
   for(const [key,defaultValue] of Object.entries(shape)){
    const value=input[key];
+   const editableContact=channel===d.channel
+    && !(channel==='pickup'&&input.samePerson===true&&['collector','collectorPhone'].includes(key));
    if(key==='tableId'){if(value!==null)integer(value,1,100000);details[channel][key]=value;}
    else if(key==='people'){
     if(!Number.isSafeInteger(value)||value<1||value>20)throw new ReceiptError(400,'Indica entre 1 y 20 personas en Datos del pedido.');
     details[channel][key]=value;
    }
-   else if(channel==='local'&&key==='customer'){
-    // Una cuenta vinculada conserva el nombre histórico, que se comprueba al enviar.
-    const limit=d.accountId?100:70;
-    if(typeof value!=='string'||value.length>limit)throw new ReceiptError(400,`El nombre del cliente admite hasta ${limit} caracteres.`);
+   else if(editableContact&&['customer','receiver','collector'].includes(key)){
+    // Las cuentas vinculadas conservan el nombre histórico y lo contrastan al enviar.
+    if(d.accountId)details[channel][key]=text(value,100);
+    else {
+     if(!isCustomerName(value))throw new ReceiptError(400,customerNameError);
+     details[channel][key]=value;
+    }
+   }
+   else if(editableContact&&['phone','driverPhone','collectorPhone'].includes(key)){
+    // Un borrador puede guardar un teléfono incompleto mientras el usuario lo escribe.
+    if(typeof value!=='string'||value!==sanitizeHondurasPhone(value))throw new ReceiptError(400,hondurasPhoneError);
     details[channel][key]=value;
+   }
+   else if(key==='paymentStatus'){
+    if(value!==undefined&&!['pending','paid'].includes(value))fail();
+    details[channel][key]=value??defaultValue;
    }
    else if(typeof defaultValue==='boolean'){if(typeof value!=='boolean')fail();details[channel][key]=value;}
    else details[channel][key]=text(value);

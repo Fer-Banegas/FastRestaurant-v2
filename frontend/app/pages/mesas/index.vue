@@ -40,7 +40,6 @@ const floorTables=computed(()=>{
 const status=ref('all')
 const locations=computed(()=>catalog.value?.locations??[])
 const selectedLocationId=ref('')
-const layout=ref('grid')
 const activeLocation=computed(()=>locations.value.find(location=>location.id===selectedLocationId.value)
   ??locations.value.find(location=>locationTableCounts.value.has(location.id))
   ??locations.value[0])
@@ -194,13 +193,7 @@ async function prepareOrder({table,people}){
         </div>
       </header>
       <section v-if="locations.length || catalog?.canManageLocations" class="tables-location-bar" aria-labelledby="tables-location-heading">
-        <h2 id="tables-location-heading"><IconoAplicacion name="pin" />Ubicaciones de mesas</h2>
-        <div class="tables-location-tabs" role="group" aria-label="Seleccionar ubicación">
-          <button v-for="location in locations" :key="location.id" type="button"
-            :aria-pressed="location.id===activeLocation?.id" @click="selectLocation(location.id)">
-            {{ location.name }} <span>{{ locationTableCounts.get(location.id)??0 }}</span>
-          </button>
-        </div>
+        <h2 id="tables-location-heading">Ubicaciones de mesas</h2>
         <div class="tables-heading-actions">
           <button type="button" class="secondary-button tables-new-location" aria-haspopup="dialog"
             :disabled="!catalog?.canManageLocations"
@@ -208,36 +201,36 @@ async function prepareOrder({table,people}){
             @click="openLocations">
             <IconoAplicacion name="plus" />Nueva ubicación
           </button>
-          <button type="button" class="icon-button tables-view-button" aria-label="Más opciones de ubicaciones" aria-haspopup="dialog" @click="openLocations">
-            <IconoAplicacion name="more" />
+        </div>
+        <div v-if="locations.length" class="tables-location-tabs" role="group" aria-label="Seleccionar ubicación">
+          <button v-for="location in locations" :key="location.id" type="button"
+            :aria-pressed="location.id===activeLocation?.id" @click="selectLocation(location.id)">
+            <span class="tables-location-name">{{ location.name }}</span>
+            <span class="tables-location-count">{{ locationTableCounts.get(location.id)??0 }}</span>
           </button>
         </div>
       </section>
+      <header v-if="activeLocation" class="tables-location-overview">
+        <h3>{{ activeLocation.name }}</h3>
+        <p class="tables-location-summary">{{ locationTables.length }} {{ locationTables.length===1 ? 'mesa' : 'mesas' }} · Capacidad total: {{ locationCapacity }} {{ locationCapacity===1 ? 'persona' : 'personas' }}</p>
+      </header>
       <!-- Agrupa la parte de la pantalla llamada «Filtrar mesas por estado». -->
       <section class="table-filter-panel tables-filter-row" aria-label="Filtrar mesas por estado">
         <div class="table-filters" role="group" aria-label="Estado de las mesas"><button v-for="filter in filters" :key="filter.id" :class="[filter.id,{active:status===filter.id}]" :aria-pressed="status===filter.id" @click="status=filter.id"><span v-if="filter.id!=='all'" class="table-state-dot" :class="filter.id" />{{ filter.label }}<span class="table-filter-count">{{ counts[filter.id] }}</span></button></div>
-        <div class="tables-heading-actions" role="group" aria-label="Vista de mesas">
-          <button type="button" class="icon-button tables-view-button" aria-label="Vista de cuadrícula" :aria-pressed="layout==='grid'" @click="layout='grid'"><IconoAplicacion name="grid" /></button>
-          <button type="button" class="icon-button tables-view-button" aria-label="Vista de lista" :aria-pressed="layout==='list'" @click="layout='list'"><IconoAplicacion name="list" /></button>
-        </div>
       </section>
       <!-- Agrupa la parte de la pantalla llamada «Distribución de mesas de ejemplo». -->
       <section class="tables-floor-panel" aria-label="Distribución de mesas">
         <Transition name="tables-filter">
-          <div v-if="catalog && catalogStatus !== 'error' && tables.length" :key="`${activeLocation?.id ?? 'floor'}:${status}:${layout}`" class="tables-location-groups">
+          <div v-if="catalog && catalogStatus !== 'error' && tables.length" :key="`${activeLocation?.id ?? 'floor'}:${status}`" class="tables-location-groups">
            <section>
-            <template v-if="activeLocation">
-              <h2>{{ activeLocation.name }}</h2>
-              <p class="tables-location-summary">{{ locationTables.length }} {{ locationTables.length===1 ? 'mesa' : 'mesas' }} · Capacidad total: {{ locationCapacity }} {{ locationCapacity===1 ? 'persona' : 'personas' }}</p>
-            </template>
-            <div class="tables-floor-grid" :class="{'tables-floor-list':layout==='list'}">
+            <div class="tables-floor-grid">
             <button
               v-for="table in tables"
               :key="table.id"
               type="button"
               :class="['floor-table-card', table.status]"
               :aria-label="`${table.name}, ${statusLabel(table)}${table.status === 'occupied' && table.hasOrder ? ', pedido activo' : ''}, ${table.people ?? '—'} de ${table.capacity} personas${table.elapsed || table.reservation ? `, ${table.elapsed || table.reservation}` : ''}`"
-              :disabled="table.status === 'reserved' || (!preview && ((table.status !== 'available' && !table.accountId) || catalogStatus === 'error'))"
+              :disabled="table.status === 'reserved' ? !catalog?.canManageLocations : (!preview && ((table.status !== 'available' && !table.accountId) || catalogStatus === 'error'))"
               @click="showTable(table)"
             >
               <span class="floor-table-status" :data-tone="table.status">
@@ -247,21 +240,25 @@ async function prepareOrder({table,people}){
                     <i v-else class="table-state-dot" :class="table.status" />
                     {{ statusLabel(table) }}
                   </span>
-                  <template v-if="table.status === 'occupied' && table.hasOrder">
-                    <span aria-hidden="true">·</span>
-                    <span>Pedido activo</span>
-                  </template>
+                  <span v-if="table.status === 'occupied' && table.hasOrder" class="floor-table-active-order">
+                    <span aria-hidden="true">·</span> Pedido activo
+                  </span>
                 </span>
                 <span v-if="table.elapsed || table.reservation" class="floor-table-time">
                   <IconoAplicacion :name="table.elapsed ? 'clock' : 'calendar'" />
                   {{ table.elapsed || table.reservation }}
                 </span>
               </span>
-              <IconoMesaPlano v-if="layout==='grid'" :number="table.number ?? table.id" />
-              <strong v-else class="floor-table-list-name">{{ table.name }}</strong>
-              <span class="floor-table-people" :data-tone="table.people == null ? undefined : table.people >= table.capacity ? 'occupied' : 'available'">
-                <IconoAplicacion name="users" />
-                {{ table.people ?? '—' }}/{{ table.capacity }} personas
+              <IconoMesaPlano :number="table.number ?? table.id" />
+              <span class="floor-table-capacity">
+                <span class="floor-table-people" :data-tone="table.status">
+                  <IconoAplicacion name="users" />
+                  {{ table.people ?? '—' }} / {{ table.capacity }} personas
+                </span>
+                <span v-if="table.people != null && table.capacity > 0" class="floor-table-capacity-bar" aria-hidden="true">
+                  <span v-for="segment in Math.min(table.capacity, 8)" :key="segment"
+                    :style="{ '--seat-fill': `clamp(0%, ${(table.people / table.capacity * Math.min(table.capacity, 8) - segment + 1) * 100}%, 100%)` }" />
+                </span>
               </span>
             </button>
             </div>
@@ -282,7 +279,7 @@ async function prepareOrder({table,people}){
       </section>
     </main>
     <!-- Usa el componente DialogoAccionesMesa para el plano de mesas y sus acciones. -->
-    <DialogoAccionesMesa ref="actionsDialog" :tables="floorTables" @prepare="prepareOrder" />
+    <DialogoAccionesMesa ref="actionsDialog" :tables="floorTables" :can-reserve="Boolean(catalog?.canManageLocations && !preview)" @prepare="prepareOrder" @reserved="refresh({dedupe:'cancel'})" @reservation-cancelled="refresh({dedupe:'cancel'})" />
     <dialog ref="activeTableDialog" class="table-actions-dialog active-table-dialog" aria-labelledby="active-table-title" @close="tableAccountRequest?.abort()">
       <header class="table-actions-heading">
         <span class="active-table-emblem" aria-hidden="true"><IconoAplicacion name="table" /></span>
@@ -451,19 +448,45 @@ async function prepareOrder({table,people}){
 }
 
 .tables-heading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.tables-new-location:disabled { opacity: .55; cursor: default; }
-.tables-location-bar .tables-view-button svg { transform: rotate(90deg); }
-.tables-location-bar, .tables-filter-row {
+.tables-location-bar .tables-new-location {
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 1px solid #e6a7af;
+  background: #fff1f3;
+  color: #b91227;
+  font-weight: 650;
+}
+.tables-location-bar .tables-new-location:hover:not(:disabled) {
+  border-color: currentColor;
+  background: #ffe4e9;
+}
+.tables-location-bar .tables-new-location:disabled { opacity: .55; cursor: default; }
+:global(html[data-theme="dark"]) .tables-location-bar .tables-new-location {
+  border-color: #96525e;
+  background: #412832;
+  color: #ffb1bc;
+}
+:global(html[data-theme="dark"]) .tables-location-bar .tables-new-location:hover:not(:disabled) {
+  background: #54323f;
+}
+.tables-filter-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
 }
-.tables-location-bar { padding: 10px 11px; margin-bottom: 8px; }
-.tables-location-bar h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 15px; }
-.tables-location-bar svg, .tables-view-button svg { width: 18px; height: 18px; }
-.tables-location-tabs { display: flex; flex: 1 1 250px; flex-wrap: wrap; gap: 7px; }
+.tables-location-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding-block: 10px;
+  margin-bottom: 8px;
+}
+.tables-location-bar h2 { margin: 0; font-size: clamp(1.25rem, 2vw, 1.45rem); line-height: 1.2; }
+.tables-location-bar svg { width: 18px; height: 18px; }
+.tables-location-tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .tables-location-tabs button {
   display: inline-flex;
   align-items: center;
@@ -477,13 +500,21 @@ async function prepareOrder({table,people}){
   color: #293451;
   overflow-wrap: anywhere;
 }
-.tables-location-tabs button span { padding: 2px 7px; border-radius: 20px; background: #ffffff30; }
+.tables-location-name { min-width: 0; text-align: start; }
+.tables-location-count { flex: none; padding: 2px 7px; border-radius: 20px; background: #ffffff30; }
 .tables-location-tabs button[aria-pressed="true"] { background: #d9162a; color: #fff; }
-.tables-view-button { min-width: 44px; min-height: 44px; }
-.tables-view-button[aria-pressed="true"] { color: #b91227; border-color: currentColor; background: #ffebee; }
+@container sistema (max-width: 430px) {
+  .tables-location-bar { grid-template-columns: minmax(0, 1fr); }
+}
 html[data-theme="dark"] .tables-location-tabs button[aria-pressed="false"] { background: #1e2a3c; color: #e6edf8; }
-html[data-theme="dark"] .tables-view-button[aria-pressed="true"] { color: #ff9eaa; background: #412832; }
-.tables-location-summary { margin: -4px 0 14px; font-size: 13px; }
+.tables-location-overview { margin: 12px 0 4px; }
+.tables-location-overview h3 {
+  margin: 0 0 4px;
+  font-size: clamp(1.15rem, 1.85vw, 1.35rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.tables-location-summary { margin: 0; font-size: .875rem; color: var(--muted, #586478); }
 .tables-filter-empty {
   display: grid;
   place-items: center;
@@ -498,23 +529,8 @@ html[data-theme="dark"] .tables-view-button[aria-pressed="true"] { color: #ff9ea
 }
 .tables-filter-empty p { margin: 0; }
 .tables-filter-empty button svg { width: 16px; height: 16px; }
-.tables-floor-list { grid-template-columns: minmax(0, 1fr); }
-.tables-floor-list .floor-table-card {
-  display: grid;
-  grid-template-columns: minmax(64px, 1fr) minmax(0, 2fr) auto;
-  align-items: center;
-  justify-items: start;
-  padding: 8px 12px;
-  text-align: start;
-}
-.floor-table-list-name { grid-column: 1; grid-row: 1; }
-.tables-floor-list .floor-table-status { grid-column: 2; grid-row: 1; padding-inline: 8px; }
-.tables-floor-list .floor-table-people { grid-column: 3; grid-row: 1; }
 @media (max-width: 650px) {
   .tables-filter-row .table-filters { width: 100%; }
-  .tables-floor-list .floor-table-card { grid-template-columns: minmax(0, 1fr) auto; }
-  .tables-floor-list .floor-table-status { grid-column: 1 / -1; grid-row: 2; }
-  .tables-floor-list .floor-table-people { grid-column: 2; }
 }
 .tables-location-settings { min-width: 44px; min-height: 44px; }
 .tables-location-settings svg { width: 19px; height: 19px; }
@@ -530,13 +546,21 @@ html[data-theme="dark"] .tables-view-button[aria-pressed="true"] { color: #ff9ea
   --table-strip: #f1f5fa;
   --table-ink: #293451;
   --table-border: #e4e9f1;
-  background: var(--table-surface);
+  --table-tint: transparent;
+  --table-accent: #207149;
+  --table-seat: #dce3ee;
+  background: radial-gradient(ellipse 85% 64% at 115% 112%, var(--table-tint) 98%, transparent 100%), var(--table-surface);
   border-color: var(--table-border);
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #1935540a;
   color: var(--table-ink);
   gap: 8px;
   aspect-ratio: auto;
   padding: 8px 8px 14px;
 }
+.floor-table-card.available { --table-tint: #eaf8f1; }
+.floor-table-card.occupied { --table-tint: #ffe9ed; --table-accent: #c91930; --table-border: #ee8794; }
+.floor-table-card.reserved { --table-tint: #fff4e3; --table-accent: #986119; }
 .floor-table-card:hover:not(:disabled) { border-color: var(--table-ink); }
 .floor-table-card:disabled { cursor: default; }
 .floor-table-status {
@@ -559,10 +583,25 @@ html[data-theme="dark"] .tables-view-button[aria-pressed="true"] { color: #ff9ea
 .floor-table-state svg,
 .floor-table-time svg,
 .floor-table-people svg { width: 16px; height: 16px; flex: none; }
-.floor-table-time { font-variant-numeric: tabular-nums; padding: 4px 6px; gap: 4px; font-size: inherit; background: var(--table-surface); }
-.floor-table-status[data-tone="occupied"] { flex-direction: column; align-items: center; gap: 4px; }
-.floor-table-status[data-tone="occupied"] > .floor-table-time { order: -1; align-self: center; }
-.floor-table-state-row {
+.floor-table-time { font-variant-numeric: tabular-nums; padding: 3px 8px; gap: 4px; font-size: inherit; background: var(--table-strip); }
+.floor-table-card .floor-table-status[data-tone="available"],
+.floor-table-status:is([data-tone="occupied"], [data-tone="reserved"]) > .floor-table-state-row {
+  width: fit-content;
+  min-height: 0;
+  padding: 2px 5px;
+  border-radius: 7px;
+}
+.floor-table-card .floor-table-status:is([data-tone="occupied"], [data-tone="reserved"]) {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 0;
+}
+.floor-table-status:is([data-tone="occupied"], [data-tone="reserved"]) > :is(.floor-table-time, .floor-table-state-row) {
+  background: var(--table-tint);
+}
+.floor-table-card .floor-table-state-row {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -570,10 +609,15 @@ html[data-theme="dark"] .tables-view-button[aria-pressed="true"] { color: #ff9ea
   white-space: nowrap;
 }
 .floor-table-status[data-tone="occupied"] .floor-table-state-row {
-  font-size: clamp(10px, 1.4vw, 14px);
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 2px 4px;
+  text-align: center;
+  font-size: clamp(11px, 1.2vw, 14px);
 }
+.floor-table-active-order { min-width: 0; white-space: normal; }
 .floor-table-card :deep(.floor-table-icon) {
-  width: min(60%, 160px);
+  width: min(58%, 150px);
   aspect-ratio: 180 / 150;
   flex: none;
   margin-block: auto;
@@ -585,17 +629,39 @@ html[data-theme="dark"] .tables-view-button[aria-pressed="true"] { color: #ff9ea
   font-size: clamp(12px, 1vw, 15px);
   font-weight: 600;
 }
+.floor-table-capacity { display: grid; justify-items: center; gap: 3px; max-width: 100%; }
+.floor-table-capacity-bar {
+  display: flex;
+  gap: 2px;
+  width: min(112px, 100%);
+  padding: 4px 6px;
+  border-radius: 20px;
+  background: var(--table-surface);
+}
+.floor-table-capacity-bar > span {
+  flex: 1 1 0;
+  height: 6px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--table-accent) var(--seat-fill), var(--table-seat) var(--seat-fill));
+}
 .floor-table-card [data-tone="available"] { background: #effcf4; color: #207149; }
 .floor-table-card [data-tone="occupied"] { background: #ffebee; color: #a7192d; }
 html[data-theme="dark"] .floor-table-card [data-tone="available"] { background: #294639; color: #baf8d8; }
 html[data-theme="dark"] .floor-table-card [data-tone="occupied"] { background: #482d37; color: #ffadb5; }
 html[data-theme="dark"] .floor-table-card:is(.available, .occupied, .reserved) {
-  background: var(--table-surface);
   color: var(--table-ink);
   --table-surface: #22222d;
   --table-strip: #1e2a3c;
   --table-ink: #e6edf8;
   --table-border: #35445a;
+  --table-seat: #49566d;
+}
+html[data-theme="dark"] .floor-table-card.available { --table-tint: #263a35; --table-accent: #68d5a6; }
+html[data-theme="dark"] .floor-table-card.occupied { --table-tint: #482d37; --table-accent: #ff8594; --table-border: #a75565; }
+html[data-theme="dark"] .floor-table-card.reserved { --table-tint: #403528; --table-accent: #edb75c; }
+.floor-table-card:is(.occupied, .reserved) .floor-table-status[data-tone],
+:global(html[data-theme="dark"]) .floor-table-card:is(.occupied, .reserved) .floor-table-status[data-tone] {
+  background: transparent;
 }
 .floor-table-card :deep(.floor-table-chairs) { fill: #e9edf5; stroke: #7888a3; }
 .floor-table-card :deep(.floor-table-top) { stroke: #7888a3; }

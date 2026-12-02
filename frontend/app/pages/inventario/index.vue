@@ -56,12 +56,37 @@ onBeforeUnmount(()=>{
  window.removeEventListener(INVENTORY_DRAFT_CHANGED,refreshPendingReceiptDraft)
 })
 
-const {data,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario')
-const {data:expiry,pending:expiryPending,error:expiryError,refresh:refreshExpiry,initialRead:initialExpiry}=useInventoryRead('/api/inventario/insumos/vencimientos')
-const expiryDialog=ref(null), horizon=ref(14)
+const {data,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario', { refreshInterval: 60_000 })
+const {data:expiry,pending:expiryPending,error:expiryError,refresh:refreshExpiry,initialRead:initialExpiry}=useInventoryRead('/api/inventario/insumos/vencimientos', { refreshInterval: 60_000 })
+const expiryDialog=ref(null), horizon=ref(14), showExpired=ref(false)
+const expiredDetailDialog=ref(null), expiredDetail=ref(null)
+function openExpiredDetail(lot){
+ expiredDetail.value=lot
+ expiredDetailDialog.value.showModal()
+}
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const expiringLots=computed(()=>(expiry.value?.lots ?? []).filter(lot=>lot.dias<=horizon.value))
-function openExpiry(){
+const expiredLots=computed(()=>expiry.value?.expiredLots ?? [])
+const expirySearch=ref(''), expiryPage=ref(1), expiryPageSize=8
+
+const expirySearchKey=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es-HN')
+const filteredExpiredLots=computed(()=>{
+ const query=expirySearchKey(expirySearch.value.trim())
+ return expiredLots.value.filter(lot=>[lot.codigo,lot.nombre,lot.ubicacion,lot.lote,lot.codigo_entrada,lot.responsable]
+  .some(value=>expirySearchKey(value).includes(query)))
+})
+const filteredExpiryLots=computed(()=>showExpired.value
+ ? filteredExpiredLots.value
+ : expiringLots.value.filter(lot=>expirySearchKey(lot.lote).includes(expirySearchKey(expirySearch.value.trim()))))
+const expiryPages=computed(()=>Math.max(1,Math.ceil(filteredExpiryLots.value.length/expiryPageSize)))
+const expiryOffset=computed(()=>(expiryPage.value-1)*expiryPageSize)
+const visibleExpiryLots=computed(()=>filteredExpiryLots.value.slice(expiryOffset.value,expiryOffset.value+expiryPageSize))
+watch([expirySearch,horizon,showExpired],()=>{expiryPage.value=1})
+watch(expiryPages,pages=>{expiryPage.value=Math.min(expiryPage.value,pages)})
+function openExpiry(expired=false){
+ showExpired.value=expired
+ expirySearch.value=''
+ expiryPage.value=1
  expiryDialog.value.showModal()
  refreshExpiry({preserveData:true})
 }
@@ -69,6 +94,13 @@ const refreshing=computed(()=>pending.value||historyPending.value||expiryPending
 const search=ref(''),locationsDialog=ref(null),entryDialog=ref(null),entryMounted=ref(false),entryKey=ref(0),entryBusy=ref(false),entryLocation=ref(''),entrySaved=ref(false),lowDialog=ref(null),lowLocation=ref('')
 const {data:history,pending:historyPending,error:historyError,refresh:refreshHistory,initialRead:initialHistory}=useInventoryRead('/api/inventario/recepciones')
 const route=useRoute()
+watch([()=>route.query.vencimientos,()=>route.query.lote,expiryDialog],([type,lot,dialog])=>{
+ if(!dialog || !['vencido','por_vencer'].includes(type))return
+ if(!dialog.open)openExpiry(type==='vencido')
+ else showExpired.value=type==='vencido'
+ horizon.value=14
+ expirySearch.value=typeof lot==='string'?lot:''
+},{flush:'post'})
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const supplyReturn=useState('supply-edit-return',()=>null)
 const minimumDialog=ref(null),minimumRows=ref([]),minimumLoading=ref(false),minimumError=ref('')
@@ -367,24 +399,6 @@ async function copiarFolio() {
   avisoCopia.value = 'Código seleccionado. Puedes copiarlo manualmente.'
  }
 }
-/* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
-const historyTable=ref(null)
-const historyTableHeight=ref(0)
-/* Cambia los datos que corresponden a historial, página. */
-async function changeHistoryPage(page){
- const scrollRoot=historyOpen.value?historyDialog.value:document.scrollingElement
- const scrollTop=scrollRoot?.scrollTop
- const table=historyTable.value
- if(table){
-  // Reserva el espacio antes de que Vue sustituya las filas de la primera página.
-  const height=Math.max(historyTableHeight.value,table.offsetHeight)
-  table.style.minHeight=height+'px'
-  historyTableHeight.value=height
- }
- historyPage.value=page
- await nextTick()
- if(scrollRoot&&scrollRoot.scrollTop!==scrollTop)scrollRoot.scrollTop=scrollTop
-}
 /* Exporta los datos que corresponden a historial. */
 async function exportHistory(action){
  if(historyExportBusy.value)return
@@ -406,7 +420,7 @@ async function exportHistory(action){
 const historyPages=computed(()=>Math.max(1,Math.ceil(recentReceipts.value.length/10)))
 const visibleReceipts=computed(()=>recentReceipts.value.slice((historyPage.value-1)*10,historyPage.value*10))
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
-watch([historySearch,historyFrom,historyTo],()=>{historyPage.value=1;historyTableHeight.value=0})
+watch([historySearch,historyFrom,historyTo],()=>{historyPage.value=1})
 const receiptTotal = new Intl.NumberFormat('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 /* Prepara los datos de recepción, importe que usa esta operación. */
 const receiptAmount = value => 'L ' + receiptTotal.format(value)
@@ -542,9 +556,13 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     <!-- Agrupa la parte de la pantalla llamada «Indicadores de inventario de la sucursal». -->
     <section class="inventory-stat-grid" aria-label="Indicadores de inventario de la sucursal"><article v-for="m in metrics" :key="m.name" class="inventory-stat-card" role="button" tabindex="0" @click="statusList.open(m.state)" @keydown.enter="statusList.open(m.state)" @keydown.space.prevent="statusList.open(m.state)"><span :class="['inventory-stat-icon',m.tone]"><IconoAplicacion :name="m.icon" /></span><div><h2>{{ m.name }}</h2><strong>{{ m.value }} <span class="inventory-items-label">ítems</span></strong></div></article>
      <!-- Botón «Productos a vencer». Permite usar esta acción con el ratón o el teclado. -->
-     <button type="button" class="inventory-stat-card inventory-expiry-card" title="Productos a vencer" :aria-label="`Productos a vencer: ${expiry ? expiringLots.length : 'sin datos'}`" @click="openExpiry">
+     <button type="button" class="inventory-stat-card inventory-expiry-card" title="Productos a vencer" :aria-label="`Productos a vencer: ${expiry ? expiringLots.length : 'sin datos'}`" @click="openExpiry()">
       <span class="inventory-stat-icon amber"><IconoAplicacion name="clock" /></span>
       <div><h2>Productos a vencer</h2><strong>{{ expiry ? expiringLots.length : '—' }} <span v-if="expiry" class="inventory-items-label">{{ expiringLots.length===1 ? 'ítem' : 'ítems' }}</span></strong></div>
+     </button>
+     <button type="button" class="inventory-stat-card inventory-expiry-card" aria-haspopup="dialog" @click="openExpiry(true)">
+      <span class="inventory-stat-icon red"><IconoAplicacion name="clock" /></span>
+      <div><h2>Productos vencidos</h2><strong>{{ expiry ? expiredLots.length : '—' }} <span v-if="expiry" class="inventory-items-label">{{ expiredLots.length===1 ? 'lote' : 'lotes' }}</span></strong></div>
      </button>
     </section>
     <!-- Usa el componente AvisoStockMinimo para el resumen y los accesos del inventario. -->
@@ -613,8 +631,8 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     </div>
     <p v-if="historyExportError" role="status">{{ historyExportError }}</p>
     <p v-if="historyPending && !history" role="status">Consultando historial…</p><p v-else-if="historyError" role="alert">{{ historyError }} <button class="inventory-secondary-button" @click="refreshHistory">Reintentar</button></p>
-    <div v-else ref="historyTable" class="inventory-list-panel inventory-history-table" role="region"
-      aria-label="Listado de recepciones" tabindex="0" :style="{minHeight:historyTableHeight ? historyTableHeight+'px' : undefined}">
+    <div v-else class="inventory-list-panel inventory-history-table" role="region"
+      aria-label="Listado de recepciones" tabindex="0">
      <h3 class="inventory-list-title">Últimas recepciones</h3>
      <div class="history-search-row">
       <!-- Usa el componente BuscadorHistorialInventario para el resumen y los accesos del inventario. -->
@@ -632,7 +650,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
        <th scope="col">Total recibido</th>
        <th scope="col">Estado</th>
       </tr></thead>
-      <tbody :key="historyPage" class="inventory-history-rows">
+      <tbody v-preserve-table-scroll="historyPage">
        <!-- Repite esta fila una vez por cada registro disponible. -->
        <tr v-for="r in visibleReceipts" :key="r.id" class="history-receipt-row" @click="viewReceipt(r.id)">
         <td>
@@ -658,7 +676,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
      <p v-if="!recentReceipts.length" class="inventory-preview-note">{{ historySearch?'No hay coincidencias.':'Todavía no hay recepciones registradas en esta sucursal.' }}</p>
     </div>
     <!-- Usa el componente PaginacionSistema para el resumen y los accesos del inventario. -->
-    <PaginacionSistema v-if="historyPages>1" :model-value="historyPage" @update:model-value="changeHistoryPage" :pages="historyPages" label="Paginación del historial">{{ recentReceipts.length }} recepciones</PaginacionSistema>
+    <PaginacionSistema v-if="historyPages>1" v-model="historyPage" :pages="historyPages" label="Paginación del historial">{{ recentReceipts.length }} recepciones</PaginacionSistema>
     </template><HistorialActividadInventario v-show="activityTab!=='ingresados'" :category="activityTab" />
     </div>
    </section>
@@ -669,33 +687,88 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
  <dialog ref="expiryDialog" class="inventory-status-dialog inventory-status-report inventory-list-dialog" aria-labelledby="expiry-title">
   <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
   <header class="inventory-dialog-heading">
-   <div><h2 id="expiry-title">Productos próximos a vencer</h2><p class="inventory-status-description">Lotes con existencias en la sucursal, ordenados por fecha de vencimiento.</p></div>
+   <div><h2 id="expiry-title" :class="{ 'expired-dialog-title': showExpired }">{{ showExpired ? 'Productos Vencidos' : 'Productos próximos a vencer' }}</h2><p class="inventory-status-description">Lotes con existencias en la sucursal, ordenados por fecha de vencimiento.</p></div>
    <!-- Botón «Cerrar vencimientos». Prepara los datos de ventana que usa esta operación. -->
    <button class="inventory-status-close" aria-label="Cerrar vencimientos" @click="expiryDialog.close()">×</button>
   </header>
-  <div class="inventory-status-toolbar inventory-zone-filters"><label>Anticipación
+  <div v-if="!showExpired" class="inventory-status-toolbar inventory-zone-filters"><button v-if="expirySearch" type="button" class="inventory-secondary-button" @click="expirySearch=''">Ver todos los lotes</button><label>Anticipación
    <select v-model.number="horizon"><option :value="7">7 días</option><option :value="14">14 días</option></select>
   </label></div>
   <p v-if="expiryPending&&!expiry" role="status">Consultando vencimientos…</p>
   <p v-else-if="expiryError" role="alert">{{ expiryError }} <button class="inventory-secondary-button" @click="refreshExpiry()">Reintentar</button></p>
-  <div v-else class="inventory-list-panel inventory-detail-list">
-   <div class="inventory-list-scroll" role="region" aria-label="Lotes próximos a vencer" tabindex="0">
+  <section v-else class="inventory-list-panel inventory-detail-list" :class="{ 'expired-catalog-panel': showExpired }">
+   <template v-if="showExpired">
+    <div class="expired-catalog-heading">
+     <h3 class="inventory-list-title">Listado de lotes vencidos</h3>
+     <NuxtLink v-if="expiredLots.length" class="inventory-primary-button"
+      :to="{path:'/inventario/descontar',query:{desde:'vencidos',todos:'1'}}" @click="expiryDialog.close()">
+      Dar de baja todos los vencidos
+     </NuxtLink>
+    </div>
+    <input v-model="expirySearch" type="search" class="expired-catalog-search" aria-label="Buscar lotes vencidos"
+     placeholder="Buscar por código, producto, ubicación, lote o entrada…">
+   </template>
+   <div class="inventory-list-scroll" role="region" :aria-label="showExpired ? 'Lotes vencidos' : 'Lotes próximos a vencer'" tabindex="0">
    <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
    <table class="inventory-list-table">
-    <thead><tr><th>Producto</th><th>Ubicación</th><th>Lote</th><th>Existencia</th><th>Recepción registrada</th><th>Responsable</th><th>Vencimiento</th><th>Días restantes</th></tr></thead>
-    <tbody>
+    <colgroup v-if="showExpired">
+     <col style="width:22%"><col style="width:14%"><col style="width:20%"><col style="width:13%">
+     <col style="width:11%"><col style="width:7%"><col style="width:13%">
+    </colgroup>
+    <thead><tr><th>Producto</th><th>Ubicación</th><th>Lote</th><th><span>Existencia</span></th><th v-if="!showExpired">Recepción registrada</th><th v-if="!showExpired">Responsable</th><th>Vencimiento</th><th>{{ showExpired ? 'Días vencido' : 'Días restantes' }}</th><th v-if="showExpired" scope="col">Acciones</th></tr></thead>
+    <tbody v-preserve-table-scroll="expiryPage">
      <!-- Repite esta fila una vez por cada registro disponible. -->
-     <tr v-for="lot in expiringLots" :key="lot.id">
+     <tr v-for="lot in visibleExpiryLots" :key="lot.id">
       <td><strong>{{ lot.nombre }}</strong> <small>{{ lot.codigo }}</small></td><td>{{ lot.ubicacion }}</td><td>{{ lot.lote }}</td>
       <td class="inventory-list-amount"><strong>{{ Number(lot.cantidad).toLocaleString('es-HN',{maximumFractionDigits:6}) }} {{ lot.unidad }}</strong></td>
-      <td>{{ lot.recibido_en ? receiptDate(lot.recibido_en) : 'Sin recepción vinculada' }}</td>
-      <td>{{ lot.responsable || '—' }}</td><td>{{ lot.fecha_vencimiento }}</td><td class="inventory-list-amount">{{ lot.dias === 0 ? 'Vence hoy' : lot.dias }}</td>
+      <td v-if="!showExpired">{{ lot.recibido_en ? receiptDate(lot.recibido_en) : 'Sin recepción vinculada' }}</td>
+      <td v-if="!showExpired">{{ lot.responsable || '—' }}</td><td>{{ lot.fecha_vencimiento }}</td><td class="inventory-list-amount">{{ lot.dias === 0 ? 'Vence hoy' : Math.abs(lot.dias) }}</td>
+      <td v-if="showExpired">
+       <div class="expired-lot-actions">
+        <button type="button" class="inventory-secondary-button" :aria-label="`Ver detalles de ${lot.nombre}, lote ${lot.lote}`" title="Ver detalles" @click="openExpiredDetail(lot)">
+         <IconoAplicacion name="eye" aria-hidden="true" />
+        </button>
+        <NuxtLink class="inventory-primary-button" :to="{path:'/inventario/descontar',query:{ubicacion:lot.ubicacion_id,existencia:lot.id,desde:'vencidos'}}" :aria-label="`Dar de baja ${lot.nombre}, lote ${lot.lote}`" title="Dar de baja" @click="expiryDialog.close()">
+         <IconoAplicacion name="inventory-out" aria-hidden="true" />
+        </NuxtLink>
+       </div>
+      </td>
      </tr>
     </tbody>
    </table>
    </div>
-   <div v-if="!expiringLots.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>No hay lotes próximos a vencer en este período.</h3></div>
-  </div>
+   <div v-if="!visibleExpiryLots.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ showExpired ? (expirySearch.trim() ? 'No hay coincidencias.' : 'No hay lotes vencidos con existencias.') : 'No hay lotes próximos a vencer en este período.' }}</h3></div>
+  </section>
+  <PaginacionSistema v-if="!expiryError && expiryPages>1" v-model="expiryPage" :pages="expiryPages"  :label="showExpired ? 'Paginación de lotes vencidos' : 'Paginación de lotes próximos a vencer'">
+   <span aria-live="polite">{{ expiryOffset+1 }}–{{ expiryOffset+visibleExpiryLots.length }} de {{ filteredExpiryLots.length }} lotes</span>
+  </PaginacionSistema>
+ </dialog>
+ <dialog ref="expiredDetailDialog" class="inventory-small-dialog inventory-status-dialog expired-detail-dialog" aria-labelledby="expired-detail-title">
+  <header class="inventory-dialog-heading">
+   <div>
+    <h2 id="expired-detail-title">Detalle del lote vencido</h2>
+    <p v-if="expiredDetail">{{ expiredDetail.nombre }} · {{ expiredDetail.codigo }}</p>
+   </div>
+   <button type="button" class="inventory-status-close" aria-label="Cerrar detalle" @click="expiredDetailDialog.close()">×</button>
+  </header>
+  <template v-if="expiredDetail">
+   <dl class="expired-lot-detail expired-lot-summary">
+    <div><dt>Existencia</dt><dd>{{ Number(expiredDetail.cantidad).toLocaleString('es-HN',{maximumFractionDigits:6}) }} {{ expiredDetail.unidad }}</dd></div>
+    <div class="expired-lot-date">
+     <dt>Vencimiento</dt>
+     <dd><time :datetime="expiredDetail.fecha_vencimiento">{{ expiredDetail.fecha_vencimiento.split('-').reverse().join('/') }}</time>
+      <small>{{ Math.abs(expiredDetail.dias) }} {{ Math.abs(expiredDetail.dias) === 1 ? 'día vencido' : 'días vencido' }}</small>
+     </dd>
+    </div>
+   </dl>
+   <dl class="expired-lot-detail">
+    <div><dt>Ubicación</dt><dd>{{ expiredDetail.ubicacion }}</dd></div>
+    <div><dt>Lote</dt><dd>{{ expiredDetail.lote }}</dd></div>
+    <div><dt>Entrada</dt><dd>{{ expiredDetail.codigo_entrada || '—' }}</dd></div>
+    <div><dt>Recepción registrada</dt><dd>{{ expiredDetail.recibido_en ? receiptDate(expiredDetail.recibido_en) : 'Sin recepción vinculada' }}</dd></div>
+    <div><dt>Responsable</dt><dd>{{ expiredDetail.responsable || '—' }}</dd></div>
+   </dl>
+  </template>
  </dialog>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
   <dialog ref="minimumDialog" class="minimum-list-dialog inventory-status-dialog inventory-status-report">
@@ -743,11 +816,11 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
       <h3 id="receipt-data-title">Datos de la recepción</h3>
       <div class="receipt-export-actions receipt-export-desktop">
        <!-- Botón de esta sección. Exporta los datos que corresponden a recepción. -->
-       <button type="button" class="inventory-secondary-button" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
+       <button type="button" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
        <!-- Botón «Exportar Excel». Exporta los datos que corresponden a recepción. -->
-       <button type="button" class="inventory-secondary-button" @click="exportReceipt('xlsx')">Exportar Excel</button>
+       <button type="button" @click="exportReceipt('xlsx')">Exportar Excel</button>
        <!-- Botón «Imprimir». Exporta los datos que corresponden a recepción. -->
-       <button type="button" class="inventory-primary-button" @click="exportReceipt('print')">Imprimir</button>
+       <button type="button" @click="exportReceipt('print')">Imprimir</button>
       </div>
      </div>
      <dl>
@@ -763,7 +836,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
      </dl>
     </section>
     <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
-    <section class="inventory-list-panel" aria-labelledby="receipt-items-title">
+    <section class="inventory-list-panel receipt-items-panel" aria-labelledby="receipt-items-title">
      <h3 id="receipt-items-title" class="inventory-list-title">Insumos recibidos</h3>
      <p v-if="receiptPages>1" class="receipt-swipe-help">Desliza la tabla desde un extremo para cambiar de página.</p>
      <div ref="receiptItemsScroll" class="receipt-items-scroll" role="region" aria-labelledby="receipt-items-title" tabindex="0"
@@ -779,7 +852,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
         <th scope="col">Subtotal</th>
         <th scope="col">Observaciones</th>
        </tr></thead>
-       <tbody>
+       <tbody v-preserve-table-scroll="receiptPage">
         <!-- Repite esta fila una vez por cada registro disponible. -->
         <tr v-for="(line,index) in visibleReceiptRows" :key="index">
          <th scope="row" :title="line.nombre">{{ line.nombre }}</th>
@@ -802,13 +875,13 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     </div>
     <div class="receipt-export-actions receipt-export-mobile">
      <!-- Botón de esta sección. Exporta los datos que corresponden a recepción. -->
-     <button type="button" class="inventory-secondary-button" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
+     <button type="button" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
      <!-- Botón «Imprimir». Exporta los datos que corresponden a recepción. -->
-     <button type="button" class="inventory-secondary-button" @click="exportReceipt('print')">Imprimir</button>
+     <button type="button" @click="exportReceipt('print')">Imprimir</button>
      <!-- Botón «Exportar Excel». Exporta los datos que corresponden a recepción. -->
-     <button type="button" class="inventory-secondary-button" @click="exportReceipt('xlsx')">Exportar Excel</button>
+     <button type="button" @click="exportReceipt('xlsx')">Exportar Excel</button>
      <!-- Botón de esta sección. Prepara los datos de recepción que usa esta operación. -->
-     <button type="button" class="inventory-primary-button receipt-share-button" :disabled="sharingReceipt" @click="shareReceipt">{{ sharingReceipt ? 'Preparando…' : 'Compartir' }}</button>
+     <button type="button" :disabled="sharingReceipt" @click="shareReceipt">{{ sharingReceipt ? 'Preparando…' : 'Compartir' }}</button>
     </div>
     <p v-if="receiptExportError" role="alert">{{ receiptExportError }}</p>
    </template>
@@ -839,10 +912,11 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
   <!-- Ventana de «Ingresar inventario». Mantiene el foco mientras está abierta. -->
   <dialog ref="entryDialog" class="inventory-entry-modal" aria-label="Ingresar inventario" @cancel.prevent="closeEntry"><header class="inventory-modal-heading entry-close-only"><button type="button" class="inventory-secondary-button" :disabled="entryBusy" aria-label="Cerrar ingreso" @click="closeEntry"><IconoAplicacion name="close" />Cerrar</button></header><Suspense v-if="entryMounted" :key="entryKey" @resolve="showEntry"><IngresoInventarioTabla ref="entryForm" embedded :location-id="entryLocation" @registered="registered" @completed="entryDialog.close();entryMounted=false" @draft="entrySaved=false" @busy="entryBusy=$event" /></Suspense></dialog>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-  <dialog ref="lowDialog" class="inventory-small-dialog" aria-labelledby="low-title"><header class="inventory-dialog-heading"><h2 id="low-title">Dar de baja inventario</h2><button class="dialog-close" aria-label="Cerrar baja" @click="lowDialog.close()"><IconoAplicacion name="close" /></button></header><p>Selecciona la ubicación para preparar la solicitud de baja.</p><label class="flow-field">Ubicación<select v-model="lowLocation"><option value="">Selecciona…</option><option v-for="l in allLocations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label><p class="inventory-preview-note">La baja se aplica cuando la aprueba un supervisor distinto del solicitante.</p><NuxtLink v-if="lowLocation" class="inventory-primary-button" :to="{path:'/inventario/descontar',query:{ubicacion:lowLocation}}">Preparar solicitud</NuxtLink></dialog>
+  <dialog ref="lowDialog" class="inventory-small-dialog" aria-labelledby="low-title"><header class="inventory-dialog-heading"><h2 id="low-title">Dar de baja inventario</h2><button class="dialog-close" aria-label="Cerrar baja" @click="lowDialog.close()"><IconoAplicacion name="close" /></button></header><p>Selecciona la ubicación para preparar la baja.</p><label class="flow-field">Ubicación<select v-model="lowLocation"><option value="">Selecciona…</option><option v-for="l in allLocations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label><NuxtLink v-if="lowLocation" class="inventory-primary-button" :to="{path:'/inventario/descontar',query:{ubicacion:lowLocation}}">Preparar baja</NuxtLink></dialog>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
   <dialog ref="locationsDialog" class="inventory-small-dialog" aria-labelledby="locations-title"><header class="inventory-dialog-heading"><div><h2 id="locations-title">Ubicaciones de almacenamiento</h2><p>Ubicaciones activas de tu sucursal.</p></div><button class="dialog-close" aria-label="Cerrar ubicaciones" @click="locationsDialog.close()"><IconoAplicacion name="close" /></button></header><div class="inventory-location-list"><div v-for="l in allLocations" :key="l.id"><IconoAplicacion :name="l.icon" /><strong>{{ l.name }}</strong><span class="inventory-active-tag">Activo</span></div></div><p class="inventory-preview-note">Consulta de solo lectura. La edición de ubicaciones y la capacidad física siguen pendientes.</p><button class="inventory-secondary-button" @click="locationsDialog.close()">Cerrar</button></dialog>
  </EstructuraSistema>
 </template>
 
 <style scoped src="~/assets/css/inventory-index.css"></style>
+<style scoped src="~/assets/css/inventory-movement-detail.css"></style>

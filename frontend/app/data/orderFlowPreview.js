@@ -1,3 +1,5 @@
+import { customerNameError, isCustomerName } from '../../../shared/customer-name.mjs'
+import { hondurasPhoneError, isHondurasPhone } from '../../../shared/honduras-phone.mjs'
 /* Este archivo reúne el funcionamiento de pedido flow vista previa. */
 export const previewTables = Array.from({length:8},(_,index)=>({id:index+1,name:`Mesa ${index+1}`,occupied:[2,4,7].includes(index+1)}))
 /* Define las opciones de pedido que se usan en esta sección. */
@@ -9,8 +11,8 @@ export const orderChannels = [
 /* Prepara los datos de pedido que usa esta operación. */
 export function emptyOrderDetails(){return {
   local:{customer:'',people:1,tableId:null,customerNotes:'',instructions:''},
-  delivery:{company:'',driver:'',driverPhone:'',receiver:'',phone:'',city:'',address:'',reference:'',timing:'asap',scheduledAt:'',instructions:''},
-  pickup:{customer:'',phone:'',samePerson:true,collector:'',collectorPhone:'',timing:'asap',scheduledAt:'',instructions:''},
+  delivery:{paymentStatus:'pending',company:'',driver:'',driverPhone:'',receiver:'',phone:'',city:'',address:'',reference:'',timing:'asap',scheduledAt:'',instructions:''},
+  pickup:{paymentStatus:'pending',customer:'',phone:'',samePerson:true,collector:'',collectorPhone:'',timing:'asap',scheduledAt:'',instructions:''},
 }}
 /* Prepara los datos de sucursal que usa esta operación. */
 export function branchLocalMinute(timezone,now=new Date()){
@@ -29,10 +31,10 @@ export function validateOrderDetails(channel,details,timezone,tables=previewTabl
   const required=(key,label)=>{if(!data[key]?.trim())errors[key]=`${label} es obligatorio.`}
   const phone=(key,label)=>{
     required(key,label)
-    if(data[key]?.trim() && (!/^[+\d\s()-]+$/.test(data[key]) || data[key].replace(/\D/g,'').length<7 || data[key].replace(/\D/g,'').length>15))errors[key]='Ingresa un teléfono válido, de 7 a 15 dígitos.'
+    if(data[key] && !isHondurasPhone(data[key]))errors[key]=hondurasPhoneError
   }
   if(channel==='local'){
-    if(data.customer.length>70)errors.customer='El nombre del cliente admite hasta 70 caracteres.'
+    if(!isCustomerName(data.customer))errors.customer=customerNameError
     if(!Number.isInteger(data.people)||data.people<1||data.people>20)errors.people='Indica entre 1 y 20 personas.'
     const table=tables.find(t=>t.id===data.tableId && !t.occupied)
     if(!table)errors.tableId='Selecciona una mesa habilitada.'
@@ -41,10 +43,14 @@ export function validateOrderDetails(channel,details,timezone,tables=previewTabl
     }
   }
   if(channel==='delivery'){
-    required('receiver','El nombre de quien recibe');phone('phone','El teléfono de quien recibe');required('city','La ciudad');required('address','La dirección de entrega')
-    if(data.driverPhone?.trim() && (!/^[+\d\s()-]+$/.test(data.driverPhone)||data.driverPhone.replace(/\D/g,'').length<7||data.driverPhone.replace(/\D/g,'').length>15))errors.driverPhone='Ingresa un teléfono válido, de 7 a 15 dígitos.'
+    if(!isCustomerName(data.receiver))errors.receiver=customerNameError
+    required('receiver','El nombre de quien recibe');required('phone','El teléfono de quien recibe');required('city','La ciudad');required('address','La dirección de entrega')
+    if(data.phone && !isHondurasPhone(data.phone))errors.phone=hondurasPhoneError
+    if(data.driverPhone && !isHondurasPhone(data.driverPhone))errors.driverPhone=hondurasPhoneError
   }
   if(channel==='pickup'){
+    if(!isCustomerName(data.customer))errors.customer=customerNameError
+    if(!data.samePerson && !isCustomerName(data.collector))errors.collector=customerNameError
     required('customer','El nombre del solicitante');phone('phone','El teléfono del solicitante')
     if(!data.samePerson){required('collector','El nombre de quien recoge');phone('collectorPhone','El teléfono de quien recoge')}
   }

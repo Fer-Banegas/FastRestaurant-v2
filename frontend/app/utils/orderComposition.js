@@ -1,5 +1,5 @@
 /* Este archivo reúne el funcionamiento de pedido composición. */
-export { compositionChanges } from '../../../shared/order-composition.mjs'
+export { compositionChanges, compositionChangeRows } from '../../../shared/order-composition.mjs'
 
 export function replacementOrigins(row, base) {
   if (!row) return []

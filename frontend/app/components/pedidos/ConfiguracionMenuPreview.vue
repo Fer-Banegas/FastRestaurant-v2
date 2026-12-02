@@ -169,6 +169,9 @@ async function openNewProduct(category) {
 }
 
 defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
+const recipePageSize = 10
+const {page:recipePage,pages:recipePages,visible:visibleRecipes}=usePagedList(() => section.value.rows,recipePageSize,[selectedIndex,() => section.value.sort])
+const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } = usePagedList(recipeIngredients, 10, [selectedRecipe])
 </script>
 
 <template>
@@ -236,10 +239,10 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
               </th>
             </tr>
           </thead>
-          <tbody role="rowgroup">
+          <tbody v-preserve-table-scroll="recipePage" role="rowgroup">
             <!-- Repite esta fila una vez por cada registro disponible. -->
-            <tr role="row" v-for="({ item, code, cost, margin, capacity }, index) in section.rows" :key="item.id" class="recipe-row" @click="showRecipe($event, item.id)">
-              <td class="column-number">{{ index + 1 }}</td>
+            <tr role="row" v-for="({ item, code, cost, margin, capacity }, index) in visibleRecipes" :key="item.id" class="recipe-row" @click="showRecipe($event, item.id)">
+              <td class="column-number">{{ (recipePage - 1) * recipePageSize + index + 1 }}</td>
               <td class="column-code">{{ code }}</td>
               <th scope="row"><button type="button" class="recipe-name" @click.stop="showRecipe($event, item.id)">{{ item.name }}</button></th>
               <td class="column-cost">{{ cost === null ? '—' : money(cost) }}</td>
@@ -267,6 +270,7 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
             </tr>
           </tbody>
         </table>
+<PaginacionSistema v-if="recipePages>1" v-model="recipePage" :pages="recipePages" label="Paginación de recetas"></PaginacionSistema>
       </div>
       <p v-else>Esta sección aún no tiene productos.</p>
     </section>
@@ -279,8 +283,8 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
         <div v-if="recipeIngredients.length" class="recipe-detail-table" role="region" aria-label="Costos por ingrediente" tabindex="0">
         <table>
           <thead><tr><th scope="col">Ingrediente</th><th scope="col">Cantidad por porción</th><th scope="col">Costo unitario</th><th scope="col">Subtotal</th></tr></thead>
-          <tbody>
-            <tr v-for="ingredient in recipeIngredients" :key="ingredient.supplyId">
+          <tbody v-preserve-table-scroll="ingredientPage">
+            <tr v-for="ingredient in ingredientRows" :key="ingredient.supplyId">
               <th scope="row">{{ ingredient.name }}</th>
               <td>{{ ingredient.portions }}</td>
               <td>{{ formatCost(ingredient.unitCost) }}</td>
@@ -290,6 +294,7 @@ defineExpose({ focusHeading: () => heading.value?.focus(), openNewProduct })
         </table>
         </div>
         <p v-else>Este platillo aún no tiene ingredientes registrados.</p>
+        <PaginacionSistema v-if="ingredientPages > 1" v-model="ingredientPage" :pages="ingredientPages" label="Paginación de ingredientes" />
         <p v-if="selectedRecipe.item.recipe" class="recipe-detail-note">{{ selectedRecipe.item.recipe }}</p>
         <div class="recipe-detail-total">
           <strong>Costo total por porción</strong>

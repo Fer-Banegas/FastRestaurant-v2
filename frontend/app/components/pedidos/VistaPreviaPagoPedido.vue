@@ -1,8 +1,47 @@
+<script setup>
+defineProps({ canDeclarePaid: Boolean })
+const paymentStatus = defineModel({ type: String, default: 'pending' })
+</script>
+
 <template>
-  <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
   <section class="flow-card payment-preview" aria-labelledby="payment-preview-title">
-    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-    <header class="flow-card-heading"><IconoAplicacion name="money" /><div><h2 id="payment-preview-title">Estado de pago del pedido</h2><p>Los pagos se registrarán mediante el flujo de caja.</p></div></header>
-    <div class="payment-preview-options"><div class="payment-pending"><IconoAplicacion name="clock" /><div><strong>Pendiente de cobro</strong><p>El cobro se gestiona por separado.</p></div></div><div class="payment-unavailable"><IconoAplicacion name="lock" /><div><strong>Pagado por el cliente</strong><p>Se habilitará con un pago confirmado. No puede marcarse manualmente.</p></div></div></div>
+    <header class="flow-card-heading">
+      <IconoAplicacion name="money" />
+      <div>
+        <h2 id="payment-preview-title">Estado de pago del pedido</h2>
+        <p id="order-payment-required">Confirma que el cliente ya pagó antes de enviar el pedido a cocina.</p>
+      </div>
+    </header>
+    <div class="payment-preview-options" role="group" aria-labelledby="payment-preview-title">
+      <div class="payment-pending">
+        <label>
+          <input v-model="paymentStatus" type="radio" name="external-payment-status" value="pending" disabled>
+          <span><strong>Pendiente de cobro</strong><small>Delivery y Pickup requieren pago previo.</small></span>
+        </label>
+      </div>
+      <div :class="{ 'payment-unavailable': !canDeclarePaid }">
+        <label>
+          <input v-model="paymentStatus" type="radio" name="external-payment-status" value="paid" :disabled="!canDeclarePaid">
+          <span><strong>Pagado por el cliente</strong><small>{{ canDeclarePaid ? 'Declara que ya recibiste el pago. Esta opción no registra un cobro en Caja.' : 'Requiere autorización de Caja.' }}</small></span>
+        </label>
+      </div>
+    </div>
   </section>
 </template>
+
+<style scoped>
+.payment-preview-options > div { padding: 0; }
+.payment-preview-options label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.payment-preview-options input { flex: none; accent-color: #c91930; }
+.payment-preview-options small { display: block; margin-top: 4px; font-size: .75rem; color: var(--text-secondary, #64748e); }
+.payment-preview-options > div:has(input:checked) { border-color: #c91930; }
+.payment-preview-options label:has(input:disabled) { cursor: not-allowed; }
+</style>

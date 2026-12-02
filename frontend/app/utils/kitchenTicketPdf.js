@@ -1,9 +1,9 @@
 /* Este archivo reúne el funcionamiento de cocina ticket PDF. */
-import { kitchenTicketLines } from './kitchenEscPos.js'
+import { kitchenTicketRows } from './kitchenEscPos.js'
 import { pdfFromImages, pdfPageSize } from './inventoryPdf.client.js'
 
 /* Prepara los datos de cocina, documento que usa esta operación. */
-export const kitchenTicketDocument = (order, destination) => ticketDocument(kitchenTicketLines(order, destination))
+export const kitchenTicketDocument = (order, destination) => ticketDocument(kitchenTicketRows(order, destination))
 
 /* Prepara los datos de documento que usa esta operación. */
 export async function ticketDocument(lines, paperWidth = 227, { a4 = false } = {}) {
@@ -22,9 +22,21 @@ export async function ticketDocument(lines, paperWidth = 227, { a4 = false } = {
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.fillStyle = '#000'
-    ctx.font = a4 ? '28px monospace' : '23px monospace'
+    const font = a4 ? '28px monospace' : '23px monospace'
     ctx.textBaseline = 'top'
-    rows.forEach((line, i) => ctx.fillText(line, margin, margin + i * 33))
+    rows.forEach((row, i) => {
+      const y = margin + i * 33
+      ctx.font = font
+      if (typeof row === 'string') {
+        ctx.fillText(row, margin, y)
+        return
+      }
+      const prefix = row.text.slice(0, row.boldFrom)
+      ctx.fillText(prefix, margin, y)
+      const x = margin + ctx.measureText(prefix).width
+      ctx.font = `bold ${font}`
+      ctx.fillText(row.text.slice(row.boldFrom), x, y)
+    })
     const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.98))
     if (!image) throw new Error('No se pudo generar la comanda PDF.')
     previews.push(image)

@@ -43,7 +43,7 @@ export async function replaceOrderHold(client, session, selectionId, demand) {
       AND u.modalidad_stock IN ('porcionado','mixto') AND i.activo AND m.activa AND m.codigo='PORCION'
       AND coalesce(i.modalidad_stock,'porcionado') IN ('porcionado','mixto')
       AND NOT l.bloqueado AND x.cantidad-x.cantidad_reservada>=1
-      AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= (clock_timestamp() AT TIME ZONE s.zona_horaria)::date)
+      AND NOT lote_inventario_vencido(l.fecha_vencimiento,s.zona_horaria,statement_timestamp())
     ORDER BY x.insumo_id,l.fecha_vencimiento NULLS LAST,l.creado_en,x.id
     FOR UPDATE OF x
   `, [...scope(session).slice(0, 2), demand.map(item => item.id)]);
@@ -58,9 +58,12 @@ export async function replaceOrderHold(client, session, selectionId, demand) {
       remaining -= amount;
       if (!remaining) break;
     }
-    if (remaining) missing.push(item.name);
+    if (remaining) missing.push(item);
   }
-  if (missing.length) throw new ReceiptError(409, `Insumos insuficientes: ${missing.join(', ')}.`);
+  if (missing.length) throw Object.assign(
+    new ReceiptError(409, `Insumos insuficientes: ${missing.map(item => item.name).join(', ')}.`),
+    { insufficientSupplyIds: missing.map(item => item.id) },
+  );
 
   await client.query(`
     INSERT INTO apartados_insumos_pedido (empresa_id,sucursal_id,usuario_id,seleccion_id,existencia_id,cantidad,vence_en)

@@ -6,7 +6,7 @@ import { ReceiptError } from '../services/inventory-receipt.validation.js';
 import { draftUuid } from '../services/order-draft.validation.js';
 import { prebillLines } from '../../../shared/prebill.mjs';
 import { kitchenEscPos, encodeTicketLines } from '../../../shared/kitchen-esc-pos.mjs';
-import { compositionChanges } from '../../../shared/order-composition.mjs';
+import { compositionChanges, compositionChangeRows } from '../../../shared/order-composition.mjs';
 
 const destinations = ['kitchen', 'reception', 'prebill'];
 const digest = value => createHash('sha256').update(value).digest();
@@ -46,13 +46,15 @@ export async function buildPrintSnapshot(client, s, draft, result) {
   for (const line of draft.lines) {
     const product = draft.products.find(item => item.id === line.productId);
     if (!product) continue;
-    const options = [
-      ...product.options.filter(option => line.optionIds.includes(option.id)).map(option => option.label),
-      ...compositionChanges(product.ingredients, line.composition),
-    ].join('\n');
+    const optionLabels = product.options.filter(option => line.optionIds.includes(option.id)).map(option => option.label);
+    const options = [...optionLabels, ...compositionChanges(product.ingredients, line.composition)].join('\n');
+    const changes = [
+      ...optionLabels.map(label => ({ label })),
+      ...compositionChangeRows(product.ingredients, line.composition),
+    ];
     if (!groups.has(product.id)) groups.set(product.id, { name: product.name, units: [] });
     for (let index = 0; index < line.quantity; index++) {
-      groups.get(product.id).units.push({ options, notes: line.notes });
+      groups.get(product.id).units.push({ options, changes, notes: line.notes });
       count++;
     }
   }
@@ -71,7 +73,7 @@ export async function buildPrintSnapshot(client, s, draft, result) {
       dateStyle: 'short', timeStyle: 'short', timeZone: identity.zona_horaria,
     }).format(new Date()),
     attendedBy: identity.mesero,
-    channel: { local: 'Comer en restaurante', delivery: 'Entrega a domicilio', pickup: 'Retiro en restaurante' }[channel],
+    channel: { local: 'Consumo en local', delivery: 'Delivery', pickup: 'Pickup' }[channel],
     ...(table ? { tableNumber: table.number, tableLocation: table.location } : {}),
     destinationLabel: { local: 'Mesa', delivery: 'Entrega', pickup: 'Retiro' }[channel],
     destination: channel === 'local' ? (table ? `${table.number} · ${table.location}` : String(data.tableId ?? 'Por indicar')) :
@@ -113,14 +115,27 @@ export async function requestKitchenPrint(s, { operation, destination, key } = {
 
 /* Pone en cola los datos que corresponden a precuenta. */
 export async function queuePrebill(client,s,id,key,account,{ includeEstimates = false } = {}) {
-  if(!routeConfigured(s,'prebill')) throw new ReceiptError(409,'Configura la estación de precuentas antes de imprimir.');
-  // Leave ten blank lines before the manual tear guide.
   const lines=account.precuenta_caja ?? account.respaldo?.precuenta ?? prebillLines(account, {taxExample: Boolean(account.test), includeEstimates});
+  return queuePrebillStationTicket(client,s,id,key,lines,{test:Boolean(account.test), label:'La precuenta'});
+}
+
+/* Envía un ticket a la misma estación LAN que atiende las precuentas. */
+export async function queuePrebillStationTicket(client,s,id,key,lines,{test=false,label='El comprobante',once=false,retryJob}={}) {
   const bytes=Buffer.from(encodeTicketLines(lines, false, 10));
-  if(bytes.length>65536)throw new ReceiptError(400,'La precuenta excede el tamaño de impresión admitido.');
-  await client.query(`INSERT INTO cola_comandas_lan(empresa_id,sucursal_id,usuario_id,pedido_cuenta_id,operacion,destino,clave,contenido)
-    VALUES($1,$2,$3,$4,$5,'prebill',$6,$7) ON CONFLICT DO NOTHING`,
-  [...scope(s),account.test?null:id,account.test?id:null,key,bytes]);
+  if(bytes.length>65536)throw new ReceiptError(400,`${label} excede el tamaño de impresión admitido.`);
+  if (once) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('comprobante:'||$1::uuid::text,0))",[id]);
+    const {rows:[existing]} = await client.query(`SELECT id,estado FROM cola_comandas_lan
+      WHERE empresa_id=$1 AND sucursal_id=$2 AND pedido_cuenta_id=$3 AND destino='prebill' AND contenido=$4
+      ORDER BY creado_en DESC,id DESC LIMIT 1`,[s.empresa_id,s.sucursal_id,id,bytes]);
+    if (existing && (retryJob !== existing.id || ['pendiente','enviando'].includes(existing.estado))) return existing;
+    if (retryJob && !existing) throw new ReceiptError(409,'No se encontró el envío anterior. Abre de nuevo el comprobante.');
+  }
+  if(!routeConfigured(s,'prebill')) throw new ReceiptError(409,'Configura la estación de precuentas antes de imprimir.');
+  const {rows:[job]} = await client.query(`INSERT INTO cola_comandas_lan(empresa_id,sucursal_id,usuario_id,pedido_cuenta_id,operacion,destino,clave,contenido)
+    VALUES($1,$2,$3,$4,$5,'prebill',$6,$7) ON CONFLICT DO NOTHING RETURNING id,estado`,
+  [...scope(s),test?null:id,test?id:null,key,bytes]);
+  return job;
 }
 
 /* Prepara los datos de cocina, impresión que usa esta operación. */

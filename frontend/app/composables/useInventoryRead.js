@@ -1,9 +1,9 @@
 // Datos privados de lectura, limitados al ciclo de vida de la pantalla y sesión actuales.
 /* Este archivo reúne el funcionamiento de use inventario read. */
-export function useInventoryRead(path){
+export function useInventoryRead(path,{refreshInterval=0}={}){
  const {session}=useAuth()
  const data=ref(null),pending=ref(false),error=ref('')
- let controller,sequence=0,focusTimer
+ let controller,sequence=0,focusTimer,interval
  function refreshWhenVisible(){
   clearTimeout(focusTimer)
   if(document.visibilityState!=='visible')return
@@ -12,6 +12,9 @@ export function useInventoryRead(path){
  onMounted(()=>{
   window.addEventListener('focus',refreshWhenVisible)
   document.addEventListener('visibilitychange',refreshWhenVisible)
+  if(refreshInterval)interval=setInterval(()=>{
+   if(!pending.value&&document.visibilityState==='visible')refresh({preserveData:true})
+  },refreshInterval)
  })
  async function refresh({preserveData=true}={}){
   if(import.meta.server)return
@@ -25,6 +28,7 @@ export function useInventoryRead(path){
  const initialRead=refresh({preserveData:false})
  watch([()=>toValue(path),()=>session.value?.usuario.identificador,()=>session.value?.sucursal.nombre,()=>session.value?.empresa],()=>refresh({preserveData:false}))
  onBeforeUnmount(()=>{
+  clearInterval(interval)
   clearTimeout(focusTimer)
   window.removeEventListener('focus',refreshWhenVisible)
   document.removeEventListener('visibilitychange',refreshWhenVisible)

@@ -14,7 +14,7 @@ const stockSql=`WITH ubicaciones AS (
  SELECT i.id,i.codigo,i.nombre,i.actualizado_en AS ultima_edicion,i.presentacion_tipo,i.contenido_presentacion,uc.codigo AS unidad_contenido,c.nombre AS categoria,um.codigo AS unidad,u.id AS ubicacion_id,
  coalesce(mc.minimo,p.stock_minimo) AS minimo,coalesce(p.stock_objetivo,mc.minimo) AS objetivo,
  s.costo_unitario,s.valor_inventario,s.proximo_vencimiento,coalesce(s.sin_costo,0) AS sin_costo,
- coalesce(s.fisico,0) AS fisico,coalesce(s.reservado,0) AS reservado,coalesce(s.disponible,0) AS disponible,
+ coalesce(s.fisico,0) AS fisico,coalesce(s.vencido,0) AS vencido,coalesce(s.reservado,0) AS reservado,coalesce(s.disponible,0) AS disponible,
  CASE WHEN coalesce(s.disponible,0)<=0 THEN 'sin_stock'
  WHEN coalesce(mc.minimo,p.stock_minimo) IS NULL THEN 'sin_minimo' WHEN coalesce(s.disponible,0)<=coalesce(mc.minimo,p.stock_minimo) THEN 'bajo' ELSE 'normal' END AS estado
  FROM posiciones k JOIN ubicaciones u ON u.id=k.ubicacion_id
@@ -31,8 +31,10 @@ const stockSql=`WITH ubicaciones AS (
      THEN round(sum(x.cantidad*l.costo_unitario_base)/nullif(sum(x.cantidad),0),6) END AS costo_unitario,
    CASE WHEN count(*) FILTER(WHERE x.cantidad>0 AND l.costo_unitario_base IS NULL)=0
      THEN round(sum(x.cantidad*l.costo_unitario_base),2) END AS valor_inventario,
-   min(l.fecha_vencimiento) FILTER(WHERE x.cantidad>0) AS proximo_vencimiento,
-   sum(CASE WHEN l.bloqueado OR (l.fecha_vencimiento IS NOT NULL AND l.fecha_vencimiento<(clock_timestamp() AT TIME ZONE sc.zona_horaria)::date)
+   min(l.fecha_vencimiento) FILTER(WHERE x.cantidad>0 AND NOT l.bloqueado
+    AND NOT lote_inventario_vencido(l.fecha_vencimiento,sc.zona_horaria,statement_timestamp())) AS proximo_vencimiento,
+   sum(x.cantidad) FILTER(WHERE lote_inventario_vencido(l.fecha_vencimiento,sc.zona_horaria,statement_timestamp())) AS vencido,
+   sum(CASE WHEN l.bloqueado OR lote_inventario_vencido(l.fecha_vencimiento,sc.zona_horaria,statement_timestamp())
        THEN 0 ELSE x.cantidad-x.cantidad_reservada END) AS disponible
   FROM existencias x JOIN sucursales sc ON sc.id=x.sucursal_id AND sc.empresa_id=x.empresa_id
   LEFT JOIN lotes_insumos l ON l.id=x.lote_id AND l.empresa_id=x.empresa_id AND l.insumo_id=x.insumo_id
@@ -63,7 +65,7 @@ export async function inventoryLocation(session,id,connection){
  return read(session,async(client,scope)=>{
   const location=(await client.query(`${stockSql} SELECT u.*,${counts} FROM ubicaciones u LEFT JOIN saldos s ON s.ubicacion_id=u.id WHERE u.id=$3 GROUP BY u.id,u.codigo,u.nombre,u.tipo,u.activa,u.clase_almacenaje,u.modalidad_stock,u.unidad_pesaje_preferida,u.unidad_porcionado_preferida,u.tipo_conservacion`,[...scope,id])).rows[0];
   if(!location)return null;
-  const products=(await client.query(`${stockSql} SELECT id,codigo,nombre,ultima_edicion,presentacion_tipo,contenido_presentacion::text,unidad_contenido,categoria,unidad,fisico::text,reservado::text,disponible::text,minimo::text,objetivo::text,costo_unitario::text,valor_inventario::text,sin_costo,proximo_vencimiento::text,estado FROM saldos WHERE ubicacion_id=$3 ORDER BY nombre,id`,[...scope,id])).rows;
+  const products=(await client.query(`${stockSql} SELECT id,codigo,nombre,ultima_edicion,presentacion_tipo,contenido_presentacion::text,unidad_contenido,categoria,unidad,fisico::text,vencido::text,reservado::text,disponible::text,minimo::text,objetivo::text,costo_unitario::text,valor_inventario::text,sin_costo,proximo_vencimiento::text,estado FROM saldos WHERE ubicacion_id=$3 ORDER BY nombre,id`,[...scope,id])).rows;
   return {location,products,consultadoEn:new Date().toISOString()};
  },connection);
 }
@@ -84,7 +86,7 @@ export const inventorySupplyCatalog=(session,connection)=>read(session,async(c,s
 /* Prepara los datos de inventario, receta que usa esta operación. */
 export const inventoryRecipeCatalog=(session,connection)=>read(session,async(client,scope)=>{
  const {rows}=await client.query(`${stockSql}
-  SELECT i.id,i.nombre,i.codigo,sum(x.cantidad-x.cantidad_reservada)::text AS stock,
+  SELECT i.id,i.nombre,i.codigo,c.nombre AS "supplyCategory",sum(x.cantidad-x.cantidad_reservada)::text AS stock,
    sum(floor(x.cantidad-x.cantidad_reservada))::text AS whole_portions,
    array_agg(DISTINCT u.nombre ORDER BY u.nombre) AS locations,
    CASE WHEN count(*) FILTER(WHERE l.costo_unitario_base IS NULL)=0
@@ -100,8 +102,8 @@ export const inventoryRecipeCatalog=(session,connection)=>read(session,async(cli
   WHERE i.empresa_id=$1 AND i.activo
    AND coalesce(i.modalidad_stock,'porcionado') IN ('porcionado','mixto')
    AND x.cantidad>x.cantidad_reservada AND NOT l.bloqueado
-   AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento>=(clock_timestamp() AT TIME ZONE sc.zona_horaria)::date)
-  GROUP BY i.id ORDER BY i.nombre,i.codigo`,scope);
+   AND NOT lote_inventario_vencido(l.fecha_vencimiento,sc.zona_horaria,statement_timestamp())
+  GROUP BY i.id,c.nombre ORDER BY i.nombre,i.codigo`,scope);
  return {supplies:rows};
 },connection);
 
@@ -186,13 +188,16 @@ export function inventoryReceiptAttachment(session, id) {
 }
 
 /* Prepara los datos de inventario, insumos que usa esta operación. */
-export function inventoryExpiringSupplies(session) {
+export function inventoryExpiringSupplies(session,connection) {
  return read(session, async (client, scope) => {
   const {rows} = await client.query(`
-   WITH calendario AS (SELECT (now() AT TIME ZONE 'America/Tegucigalpa')::date AS hoy)
+   WITH calendario AS (
+    SELECT (statement_timestamp() AT TIME ZONE zona_horaria)::date AS hoy
+    FROM sucursales WHERE empresa_id=$1 AND id=$2
+   )
    SELECT e.id, i.codigo, i.nombre, z.id AS ubicacion_id, z.nombre AS ubicacion, l.codigo AS lote,
      l.fecha_vencimiento::text, l.fecha_vencimiento - calendario.hoy AS dias,
-     e.cantidad::text, um.codigo AS unidad, origen.recibido_en, origen.responsable
+     e.cantidad::text, um.codigo AS unidad, origen.recibido_en, origen.responsable, origen.codigo_entrada
    FROM existencias e
    CROSS JOIN calendario
    JOIN insumos i ON (i.empresa_id,i.id)=(e.empresa_id,e.insumo_id) AND i.activo
@@ -200,7 +205,7 @@ export function inventoryExpiringSupplies(session) {
    JOIN ubicaciones_inventario z ON (z.empresa_id,z.sucursal_id,z.id)=(e.empresa_id,e.sucursal_id,e.ubicacion_id)
    JOIN lotes_insumos l ON (l.empresa_id,l.id)=(e.empresa_id,e.lote_id)
    LEFT JOIN LATERAL (
-     SELECT r.recibido_en, u.nombre_completo AS responsable
+     SELECT r.recibido_en, u.nombre_completo AS responsable, r.codigo AS codigo_entrada
      FROM existencias entrada
      JOIN recepciones_detalle d ON (d.empresa_id,d.sucursal_id,d.existencia_id)=(entrada.empresa_id,entrada.sucursal_id,entrada.id)
      JOIN recepciones r ON (r.empresa_id,r.sucursal_id,r.id)=(d.empresa_id,d.sucursal_id,d.recepcion_id)
@@ -211,22 +216,36 @@ export function inventoryExpiringSupplies(session) {
    ) origen ON true
    WHERE e.empresa_id=$1 AND e.sucursal_id=$2 AND e.cantidad>0
      AND z.activa AND z.es_hoja AND z.tipo<>'transito'
-     AND l.fecha_vencimiento BETWEEN calendario.hoy AND calendario.hoy + 14
+     AND l.fecha_vencimiento <= calendario.hoy + 14
    ORDER BY l.fecha_vencimiento,i.nombre,z.nombre,e.id
   `, scope)
-  return {lots: rows}
- })
+  return {lots: rows.filter(lot=>lot.dias>=0),expiredLots: rows.filter(lot=>lot.dias<0)}
+ },connection)
 }
 
 // Las alertas comparten exactamente el saldo disponible y mínimo del detalle.
 /* Prepara los datos de inventario, notificaciones que usa esta operación. */
 export async function inventoryNotifications(session,connection){
- return read(session,async(client,scope)=>({
-  notifications:(await client.query(`${stockSql}
+ return read(session,async(client,scope)=>{
+  const {rows:stock}=await client.query(`${stockSql}
    SELECT s.id AS insumo_id,s.codigo,s.nombre,s.ubicacion_id,u.nombre AS ubicacion_nombre,
     u.modalidad_stock,s.disponible::text,s.minimo::text,s.unidad,s.estado
    FROM saldos s JOIN ubicaciones u ON u.id=s.ubicacion_id
-   WHERE s.estado='bajo' ORDER BY u.nombre,s.nombre,s.id`,scope)).rows,
-  consultadoEn:new Date().toISOString()
- }),connection);
+   WHERE s.estado IN ('bajo','sin_stock')
+   ORDER BY (s.estado='sin_stock') DESC,u.nombre,s.nombre,s.id`,scope);
+  const {lots,expiredLots}=await inventoryExpiringSupplies(session,client);
+  const expirationNotice=(lot,tipo)=>({
+   id:`${tipo}:${lot.id}:${lot.fecha_vencimiento}`,tipo,nombre:lot.nombre,codigo:lot.codigo,
+   ubicacion_id:lot.ubicacion_id,ubicacion_nombre:lot.ubicacion,lote:lot.lote,
+   fecha_vencimiento:lot.fecha_vencimiento,dias:lot.dias,
+  });
+  return {
+   notifications:[
+    ...expiredLots.map(lot=>expirationNotice(lot,'vencido')),
+    ...lots.map(lot=>expirationNotice(lot,'por_vencer')),
+    ...stock.map(item=>({...item,id:`${item.estado}:${item.ubicacion_id}:${item.insumo_id}`,tipo:item.estado})),
+   ],
+   consultadoEn:new Date().toISOString(),
+  };
+ },connection);
 }

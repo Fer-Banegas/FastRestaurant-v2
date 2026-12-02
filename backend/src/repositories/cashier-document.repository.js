@@ -51,5 +51,5 @@ export async function loadCashierCommands(client, scope, account, {includeRelate
 export async function saveCashierDocuments(client, scope, eventId, account) {
   const commands = await loadCashierCommands(client,scope,account);
   await client.query(`INSERT INTO respaldos_cobro(empresa_id,sucursal_id,evento_cobro_id,precuenta,comandas)
-    VALUES($1,$2,$3,$4,$5)`,[...scope,eventId,JSON.stringify(prebillLines(account)),JSON.stringify(commands)]);
+    VALUES($1,$2,$3,$4,$5)`,[...scope,eventId,JSON.stringify(prebillLines(account,{includeEstimates:true})),JSON.stringify(commands)]);
 }

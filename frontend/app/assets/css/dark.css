@@ -276,7 +276,6 @@ html[data-theme="dark"] .local-client-step{background:linear-gradient(120deg,#22
 html[data-theme="dark"] .local-details-form h2{color:#e6edf8}
 /* Ajusta los colores y bordes de «pedido · datos». */
 html[data-theme="dark"] .local-order-data .flow-field{color:#abb7ca}
-html[data-theme="dark"] .local-order-data #local-customer,html[data-theme="dark"] .local-table-selection #order-table-location{color-scheme:dark;background:#22222d;border-color:#35445a;color:#e6edf8}
 html[data-theme="dark"] .local-order-data .flow-field > small{color:#bbc6d9}
 html[data-theme="dark"] .local-order-data .people-field{border-left:1px solid #35445a}
 html[data-theme="dark"] .local-order-data .people-field > svg{color:#bac5d8}

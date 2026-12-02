@@ -1,6 +1,8 @@
+import { customerNameError, isCustomerName } from '../../../shared/customer-name.mjs';
+import { hondurasPhoneError, isHondurasPhone } from '../../../shared/honduras-phone.mjs';
 /* Este archivo reúne el envío de pedidos a cocina y su impacto en el inventario. */
 import {tableHeldByOtherDraft,tableReservationBlocked} from './table-reservation-window.js';
-import {assertAccountAcceptsConsumption,getActiveAccount} from './active-accounts.repository.js';
+import {assertAccountAcceptsConsumption,assertCashierScope,getActiveAccount} from './active-accounts.repository.js';
 import {nextKitchenFolio} from './kitchen-folio.repository.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {pool} from '../config/database.js';
@@ -151,7 +153,7 @@ async function ensureHeldLots(c,s,scope,selection,demand){
    (u.activa AND u.es_hoja AND u.tipo<>'transito' AND u.modalidad_stock IN ('porcionado','mixto')
      AND i.activo AND cat.activa AND coalesce(i.modalidad_stock,'porcionado') IN ('porcionado','mixto')
      AND m.activa AND m.codigo='PORCION' AND NOT l.bloqueado
-     AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento>=(clock_timestamp() AT TIME ZONE sc.zona_horaria)::date)) eligible
+     AND NOT lote_inventario_vencido(l.fecha_vencimiento,sc.zona_horaria,statement_timestamp())) eligible
    FROM apartados_insumos_pedido h
    JOIN existencias x ON (x.empresa_id,x.sucursal_id,x.id)=(h.empresa_id,h.sucursal_id,h.existencia_id)
    JOIN ubicaciones_inventario u ON (u.empresa_id,u.sucursal_id,u.id)=(x.empresa_id,x.sucursal_id,x.ubicacion_id)
@@ -197,14 +199,12 @@ async function openTable(c,scope,actor,details,accountLinked){
  return created.id;
 }
 
-const validPhone=value=>typeof value==='string'&&/^[+\d\s()-]+$/.test(value)&&/^\d{7,15}$/.test(value.replace(/\D/g,''));
 
 /* Prepara los datos de mesa, entrega o retiro que se guardan con el pedido. */
 async function orderDestination(c,scope,type,details,actor,accountLinked){
  if(type==='local'){
   if(!Number.isInteger(details.tableId)||!Number.isInteger(details.people)||details.people<1||details.people>20)fail('Selecciona una mesa e indica entre 1 y 20 personas.',400);
-  const nameLimit=accountLinked?100:70;
-  if(typeof details.customer!=='string'||details.customer.length>nameLimit)fail(`El nombre del cliente admite hasta ${nameLimit} caracteres.`,400);
+  if(!accountLinked&&!isCustomerName(details.customer))fail(customerNameError,400);
   return {table:await openTable(c,scope,actor,details,accountLinked),customer:details.customer,notes:[details.customerNotes,details.instructions].filter(Boolean).join('\n')};
  }
  if(!['asap','scheduled'].includes(details.timing))fail('Selecciona cuándo se entregará el pedido.',400);
@@ -221,12 +221,16 @@ async function orderDestination(c,scope,type,details,actor,accountLinked){
   schedule=slot.instant;
  }
  if(type==='delivery'){
-  if(!details.receiver.trim()||!validPhone(details.phone)||!details.city.trim()||!details.address.trim()||
-    (details.driverPhone.trim()&&!validPhone(details.driverPhone)))fail('Revisa el destinatario, los teléfonos y la dirección de entrega.',400);
+  if(!isCustomerName(details.receiver))fail(customerNameError,400);
+  if(!details.receiver.trim()||!details.city.trim()||!details.address.trim())fail('Revisa el destinatario y la dirección de entrega.',400);
+  if(!isHondurasPhone(details.phone))fail('Teléfono de quien recibe. '+hondurasPhoneError,400);
+  if(details.driverPhone&&!isHondurasPhone(details.driverPhone))fail('Teléfono del repartidor. '+hondurasPhoneError,400);
   return {table:null,customer:details.receiver,notes:details.instructions,schedule};
  }
- if(!details.customer.trim()||!validPhone(details.phone)||
-    (!details.samePerson&&(!details.collector.trim()||!validPhone(details.collectorPhone))))fail('Revisa el nombre y el teléfono de quien retira.',400);
+ if(!isCustomerName(details.customer)||(!details.samePerson&&!isCustomerName(details.collector)))fail(customerNameError,400);
+ if(!details.customer.trim()||(!details.samePerson&&!details.collector.trim()))fail('Completa el nombre de quien solicita y de quien retira.',400);
+ if(!isHondurasPhone(details.phone))fail('Teléfono del solicitante. '+hondurasPhoneError,400);
+ if(!details.samePerson&&!isHondurasPhone(details.collectorPhone))fail('Teléfono de quien retira. '+hondurasPhoneError,400);
  return {table:null,customer:details.customer,notes:details.instructions,schedule};
 }
 
@@ -246,11 +250,15 @@ export async function sendOrder(s,command,connection){
   const draft=await lockOrderDraft(c,s,revision,operation);
   const type=draft.contenido.channel;
   if(!['local','delivery','pickup'].includes(type)||draft.contenido.step!==3||!draft.contenido.lines.length)fail('Completa la revisión del pedido antes de enviarlo.');
+  const details=draft.contenido.details[type];
+  if(type!=='local'){
+   if(details.paymentStatus!=='paid')fail('Confirma que el cliente ya pagó antes de generar la orden.',409);
+   assertCashierScope(s);
+  }
   const lines=await orderLines(c,scope,draft.contenido.lines);
   if(lines.some(line=>line.price!==line.unitPrice))fail('Cambió el precio del menú. Revisa el carrito antes de enviar.');
   const [station]=await rows(c,"SELECT id FROM estaciones_cocina WHERE empresa_id=$1 AND sucursal_id=$2 AND nombre='Cocina' AND activa FOR SHARE",[...scope]);
   if(!station)fail('La estación Cocina no está habilitada.');
-  const details=draft.contenido.details[type];
   const accountId=draft.contenido.accountId;
   if(accountId&&type!=='local')fail('La cuenta admite consumos en mesa.');
   const {table,customer,notes,schedule}=await orderDestination(c,scope,type,details,actor,Boolean(accountId));
@@ -319,7 +327,7 @@ export async function sendOrder(s,command,connection){
    }
   }
   await c.query(`INSERT INTO pedidos_eventos(empresa_id,sucursal_id,pedido_id,usuario_id,accion,estado_nuevo,datos,clave_evento)
-   VALUES($1,$2,$3,$4,'enviar_cocina','confirmado',$5,$6)`,[...scope,order.id,actor,{comandaId:ticket.id,hash},operation]);
+   VALUES($1,$2,$3,$4,'enviar_cocina','confirmado',$5,$6)`,[...scope,order.id,actor,{comandaId:ticket.id,hash,...(type!=='local'?{pago_externo_declarado:true}:{})},operation]);
   /* Prepara el folio y la referencia de cuenta que recibe la pantalla después del envío. */
   const result={number:code,folio:await nextKitchenFolio(c,s),real:true,accountId:accountId??(type==='local'?order.id:null)};
   await completeOrderDraft(c,s,operation,result,draft.contenido);

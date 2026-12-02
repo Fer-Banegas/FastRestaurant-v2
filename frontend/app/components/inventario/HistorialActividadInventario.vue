@@ -12,6 +12,12 @@ const search=ref(''),from=ref(''),to=ref(''),page=ref(1),detailPage=ref(1),detai
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const isTransfer=computed(()=>props.category==='transferidos')
 const listTitle=computed(()=>isTransfer.value?'Últimas transferencias':'Últimas bajas')
+const detailActions = [
+ { id:'pdf', label:'Generar PDF' },
+ { id:'xlsx', label:'Exportar Excel' },
+ { id:'print', label:'Imprimir' },
+ { id:'share', label:'Compartir' },
+]
 const detailTitle=computed(()=>isTransfer.value?'Detalle de transferencia':'Detalle de baja')
 const title=computed(()=>props.category==='transferidos'?'Inventarios transferidos':'Inventarios dados de baja')
 const money=value=>value==null?'Sin costo registrado':new Intl.NumberFormat('es-HN',{style:'currency',currency:'HNL'}).format(value)
@@ -176,7 +182,7 @@ await initialRead
       <th scope="col" :class="{ 'activity-transfer-route': isTransfer }">{{ isTransfer ? 'Origen / destino' : 'Ubicación' }}</th>
       <th scope="col" class="history-code-col">Productos</th><th scope="col" class="activity-value">Valor</th><th scope="col" class="activity-state">Estado</th>
      </tr></thead>
-     <tbody>
+     <tbody v-preserve-table-scroll="page">
       <!-- Repite esta fila una vez por cada registro disponible. -->
       <tr v-for="r in visible" :key="r.kind+r.id" class="activity-record-row" @click="open(r)">
        <td><button type="button" class="activity-date-link" :aria-label="`Ver movimiento ${r.codigo}, ${date(r.fecha)}`" @click.stop="open(r)">{{ date(r.fecha) }}</button></td>
@@ -203,20 +209,29 @@ await initialRead
    <PaginacionSistema v-if="pages>1" v-model="page" :pages="pages" :busy="pending" label="Paginación de movimientos" />
   </section>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-  <dialog ref="detailDialog" class="inventory-confirm-dialog activity-detail" aria-labelledby="activity-detail-title" @cancel.prevent="closeDetail">
+  <dialog ref="detailDialog" class="inventory-confirm-dialog receipt-history-dialog" aria-labelledby="activity-detail-title" @cancel.prevent="closeDetail">
    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-   <header class="inventory-modal-heading">
-    <h2 id="activity-detail-title"><IconoAplicacion name="list" />{{ detailTitle }}</h2>
+   <header class="inventory-modal-heading receipt-detail-heading">
+    <div>
+     <h2 id="activity-detail-title"><IconoAplicacion name="list" />{{ detailTitle }}</h2>
+     <p>{{ isTransfer ? 'Consulta los datos registrados y los insumos de esta transferencia.' : 'Consulta los datos registrados y los insumos de esta baja.' }}</p>
+    </div>
     <!-- Botón «Cerrar detalle del movimiento». Cierra los datos que corresponden a detalle. -->
-    <button type="button" class="inventory-status-close" aria-label="Cerrar detalle del movimiento" @click="closeDetail"><IconoAplicacion name="close" /></button>
+    <button type="button" class="inventory-status-close receipt-detail-close" aria-label="Cerrar detalle del movimiento" @click="closeDetail"><IconoAplicacion name="close" /></button>
    </header>
    <p v-if="detailLoading" role="status">Consultando detalle…</p>
    <p v-else-if="detailError" role="alert">{{ detailError }}</p>
    <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
    <template v-if="detail">
     <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
-    <section class="activity-detail-data">
-     <h3>Datos del movimiento</h3>
+    <section class="receipt-detail-data" aria-labelledby="activity-data-title">
+     <div class="receipt-data-heading">
+      <h3 id="activity-data-title">{{ isTransfer ? 'Datos de la transferencia' : 'Datos de la baja' }}</h3>
+      <div class="receipt-export-actions receipt-export-desktop">
+       <button v-for="item in detailActions" :key="item.id" type="button"
+        :disabled="busy" @click="exportDetail(item.id)">{{ item.label }}</button>
+      </div>
+     </div>
      <dl>
       <div><dt>Folio</dt><dd>{{ detail.record.codigo }}</dd></div>
       <div><dt>Responsable</dt><dd>{{ detail.record.responsable }}</dd></div>
@@ -228,14 +243,15 @@ await initialRead
      </dl>
     </section>
     <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
-    <section class="inventory-list-panel" aria-labelledby="activity-items-title">
+    <section class="inventory-list-panel receipt-items-panel" aria-labelledby="activity-items-title">
      <h3 id="activity-items-title" class="inventory-list-title">{{ isTransfer ? 'Insumos transferidos' : 'Insumos dados de baja' }}</h3>
-     <div ref="itemsScroll" class="activity-items-scroll" role="region" aria-labelledby="activity-items-title" tabindex="0"
+     <p v-if="detailPages>1" class="receipt-swipe-help">Desliza la tabla desde un extremo para cambiar de página.</p>
+     <div ref="itemsScroll" class="receipt-items-scroll" role="region" aria-labelledby="activity-items-title" tabindex="0"
       @touchstart.passive="startSwipe" @touchend.passive="finishSwipe" @touchcancel.passive="cancelSwipe">
       <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-      <table class="inventory-list-table">
+      <table class="inventory-list-table receipt-items-table activity-items-table">
        <thead><tr><th scope="col">Producto</th><th scope="col">Lote</th><th scope="col">{{ detail.record.kind==='traslado'?'Cantidad solicitada':'Cantidad' }}</th><th scope="col">Costo unitario</th><th scope="col">Subtotal</th><th scope="col">Motivo</th></tr></thead>
-       <tbody><tr v-for="(r,i) in detailRows" :key="i">
+       <tbody v-preserve-table-scroll="detailPage"><tr v-for="(r,i) in detailRows" :key="i">
         <th scope="row">{{ r.nombre }}</th><td>{{ r.lote }}</td><td>{{ receiptQuantity(r.cantidad,r.unidad) }}</td>
         <td>{{ money(r.costo_unitario) }}</td><td>{{ money(r.subtotal) }}</td><td>{{ r.motivo || '—' }}</td>
        </tr></tbody>
@@ -244,19 +260,13 @@ await initialRead
      <!-- Usa el componente PaginacionSistema para el funcionamiento de historial actividad inventario. -->
      <PaginacionSistema v-if="detailPages>1" v-model="detailPage" :pages="detailPages" label="Páginas del detalle" />
     </section>
-    <div class="activity-total">
+    <div class="receipt-items-total">
      <strong>Insumos: {{ detail.rows.length }}</strong>
      <strong>{{ detail.record.kind==='salida'?'Costo total de salida':'Valor de referencia' }}: {{ money(detail.record.total) }}</strong>
     </div>
-    <div class="detail-actions">
-     <!-- Botón «Generar PDF». Exporta los datos que corresponden a detalle. -->
-     <button type="button" class="inventory-secondary-button" :disabled="busy" @click="exportDetail('pdf')">Generar PDF</button>
-     <!-- Botón «Imprimir». Exporta los datos que corresponden a detalle. -->
-     <button type="button" class="inventory-secondary-button" :disabled="busy" @click="exportDetail('print')">Imprimir</button>
-     <!-- Botón «Exportar Excel». Exporta los datos que corresponden a detalle. -->
-     <button type="button" class="inventory-secondary-button" :disabled="busy" @click="exportDetail('xlsx')">Exportar Excel</button>
-     <!-- Botón «Compartir». Exporta los datos que corresponden a detalle. -->
-     <button type="button" class="inventory-primary-button" :disabled="busy" @click="exportDetail('share')">Compartir</button>
+    <div class="receipt-export-actions receipt-export-mobile">
+     <button v-for="item in detailActions" :key="item.id" type="button"
+      :disabled="busy" @click="exportDetail(item.id)">{{ item.label }}</button>
     </div>
     <p v-if="detailFeedback" role="status">{{ detailFeedback }}</p>
    </template>
@@ -337,32 +347,13 @@ await initialRead
  border-width:1.8px 1.8px 0 0;
  transform:translateY(-50%) rotate(45deg);
 }
-/* Ajusta el tamaño y el espacio de «detalle». */
-.activity-detail { width:min(1100px,calc(100% - 24px)); max-height:90dvh; overflow:auto; overscroll-behavior:contain; }
-.activity-detail header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
-.activity-detail header h2 { display:flex; align-items:center; gap:8px; margin:0; }
-.activity-detail header svg { width:20px; height:20px; flex:none; }
-.activity-detail header h2 svg { color:#ef1028; }
-.activity-detail header button { flex:none; min-width:44px; min-height:44px; }
-.activity-detail-data { padding:clamp(12px,2vw,20px); border:1px solid #8794ad55; border-radius:12px; margin-bottom:20px; }
-.activity-detail-data h3 { margin:0 0 12px; }
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «detalle · datos». */
-.activity-detail-data dl { display:grid; gap:8px; margin:0; font-size:13px; }
-.activity-detail-data dl > div { display:flex; flex-wrap:wrap; gap:4px 8px; }
-.activity-detail-data dt { font-weight:700; }
-.activity-detail-data dd { margin:0; min-width:0; overflow-wrap:anywhere; }
-/* Ajusta el aspecto de «elementos». */
-.activity-items-scroll { overflow-x:auto; overscroll-behavior-inline:contain; }
-.activity-items-scroll table { width:max-content; min-width:100%; table-layout:auto; }
-.activity-items-scroll :is(th,td) { white-space:nowrap; padding-inline:8px; }
-/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «total». */
-.activity-total { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; margin-top:10px; padding:10px 12px; border-radius:8px; background:#7c91b415; }
-.detail-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:10px; }
-.detail-actions button { min-height:44px; }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (max-width:780px), (pointer:coarse) {
- /* Ajusta la posición y la distribución, el tamaño y el espacio de «detalle». */
- .detail-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
- .detail-actions button { min-width:0; padding:5px 2px; font-size:.75rem; line-height:1.2; overflow-wrap:anywhere; }
-}
+ .receipt-items-scroll .activity-items-table { table-layout:fixed; }
+ .receipt-items-scroll .activity-items-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
+ .activity-items-table thead th:nth-child(1) { width:21%; }
+ .activity-items-table thead th:nth-child(2) { width:19%; }
+ .activity-items-table thead th:nth-child(3) { width:12%; }
+ .activity-items-table thead th:nth-child(4) { width:14%; }
+ .activity-items-table thead th:nth-child(5) { width:12%; }
+ .receipt-items-panel .activity-items-table tbody td:last-child { white-space:pre-line; }
 </style>
+<style scoped src="~/assets/css/inventory-movement-detail.css"></style>

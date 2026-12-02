@@ -157,6 +157,7 @@ async function downloadClose(shift) {
     target.value = 'No se pudo generar el PDF.'
   }
 }
+const {page:recentPage,pages:recentPages,visible:recentRows}=usePagedList(recent,10,[() => active.value?.id])
 </script>
 
 <template>
@@ -189,7 +190,7 @@ async function downloadClose(shift) {
           <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
           <table>
             <thead><tr><th># Sesión</th><th>Apertura</th><th>Cierre</th><th>Cajero</th><th>Total cobrado</th></tr></thead>
-            <tbody>
+            <tbody v-preserve-table-scroll="page">
               <!-- Repite esta fila una vez por cada registro disponible. -->
               <tr v-for="row in rows" :key="row.id" :class="{ chosen: historyId === row.id }" @click="historyId = row.id">
                 <th scope="row"><button type="button" class="shift-link" :aria-pressed="historyId === row.id" @click.stop="historyId = row.id">{{ row.id.slice(0, 8).toUpperCase() }}</button></th>
@@ -202,13 +203,7 @@ async function downloadClose(shift) {
         </div>
         <p v-else>No hay cierres para estos filtros.</p>
         <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
-        <footer v-if="rows.length" class="shift-actions">
-          <!-- Botón «Anterior». Prepara los datos de página que usa esta operación. -->
-          <button class="secondary-button" type="button" :disabled="page === 1" @click="page--">Anterior</button>
-          <span>Página {{ page }} de {{ pages }}</span>
-          <!-- Botón «Siguiente». Prepara los datos de página que usa esta operación. -->
-          <button class="secondary-button" type="button" :disabled="page === pages" @click="page++">Siguiente</button>
-        </footer>
+        <PaginacionSistema v-if="rows.length" v-model="page" :pages="pages" label="Paginación de cierres de caja" />
         <div v-if="selectedHistory" class="shift-summary">
           <strong>{{ selectedHistory.caja }} · {{ timestamp(selectedHistory.cerrado_en) }}</strong>
           <span>Efectivo contado: {{ money.format(selectedHistory.efectivo_contado) }}</span>
@@ -229,9 +224,9 @@ async function downloadClose(shift) {
           <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
           <table>
             <thead><tr><th scope="col">Precuenta</th><th scope="col">Fecha y hora</th><th scope="col">Método</th><th scope="col">Total</th><th scope="col" class="shift-recent-action">Acciones</th></tr></thead>
-            <tbody>
+            <tbody v-preserve-table-scroll="recentPage">
               <!-- Repite esta fila una vez por cada registro disponible. -->
-              <tr v-for="row in recent" :key="row.id">
+              <tr v-for="row in recentRows" :key="row.id">
                 <th scope="row">{{ row.folio }}</th>
                 <td>{{ date(row.pagado_en) }}<small>{{ time(row.pagado_en) }}</small></td>
                 <td>{{ row.metodo }}</td>
@@ -245,6 +240,7 @@ async function downloadClose(shift) {
               </tr>
             </tbody>
           </table>
+<PaginacionSistema v-if="recentPages>1" v-model="recentPage" :pages="recentPages" label="Paginación de cobros del turno"></PaginacionSistema>
         </div>
         <p v-else>Aún no hay cobros en este turno.</p>
       </section>

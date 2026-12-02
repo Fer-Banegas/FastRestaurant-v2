@@ -25,7 +25,7 @@ async function stock(c,s,source,lock=false){
  WHERE e.empresa_id=$1 AND e.sucursal_id=$2 AND e.ubicacion_id=$3 AND i.activo AND u.activa
  AND coalesce(i.modalidad_stock,CASE WHEN i.presentacion_tipo='porcion' OR u.codigo='PORCION' THEN 'porcionado' ELSE 'bruto' END)='bruto'
  AND e.cantidad>e.cantidad_reservada AND NOT l.bloqueado
- AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento>=(clock_timestamp() AT TIME ZONE s.zona_horaria)::date)
+ AND NOT lote_inventario_vencido(l.fecha_vencimiento,s.zona_horaria,statement_timestamp())
  ORDER BY l.fecha_vencimiento NULLS LAST,l.creado_en,e.id ${lock?'FOR UPDATE OF e,l,i':''}`,[...scope(s),source])).rows;
 }
 /* Prepara los datos de ubicación que usa esta operación. */

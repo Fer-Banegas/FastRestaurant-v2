@@ -82,3 +82,9 @@ WHERE activa AND es_hoja AND tipo <> 'transito' AND tipo_conservacion IS NULL;
 ```
 
 Tras verificar ambas listas, configurar `INVENTORY_ENFORCE_CONSERVATION=true` en el entorno del backend y reiniciar ese proceso. Esta opción activa el filtro y la validación de entradas y traslados. Durante la clasificación, el catálogo y las ubicaciones ya permiten guardar la configuración, mientras las operaciones siguen disponibles.
+
+## Disponibilidad según vencimiento
+
+La migración 033 centraliza el corte de vencimiento en la fecha local de la sucursal. Un lote fechado puede usarse durante su fecha de vencimiento y sale del disponible al comenzar el día siguiente. Los lotes sin fecha siguen sujetos a las demás condiciones de disponibilidad. PostgreSQL rechaza apartados nuevos y movimientos de consumo de lotes vencidos. El saldo físico y el historial se conservan, y la baja documentada sigue disponible.
+
+Aplicada en test y dev con equivalencia verificada. La prueba en test comprobó el cambio a medianoche en Honduras, el saldo físico, la exclusión del disponible y el rechazo de un apartado y un consumo. Los datos utilizados en la prueba se restauraron con ROLLBACK.

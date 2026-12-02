@@ -1,6 +1,6 @@
 <script setup>
 /* Este archivo reúne la creación de un pedido, desde el menú hasta la revisión. */
-import {compositionChanges} from '~/utils/orderComposition.js'
+import {compositionChanges, compositionChangeRows} from '~/utils/orderComposition.js'
 import { previewCategories, formatPreviewMoney as money } from '~/data/menuPreview'
 import { orderChannels,branchLocalMinute,validateOrderDetails } from '~/data/orderFlowPreview'
 import {previewTablesAt} from '~/data/tablesPreview'
@@ -32,8 +32,10 @@ async function selectCategory(id) {
   const pageTop = window.scrollY
   const workspaceTop = workspace?.scrollTop
 
+  const categoryChanged = category.value !== id
   category.value = id
   search.value = ''
+  if (categoryChanged && !menuPending.value) void loadMenu()
   await nextTick()
 
   if (workspace?.scrollTop !== workspaceTop) workspace.scrollTo({ top: workspaceTop, behavior: 'instant' })
@@ -81,6 +83,8 @@ const orderTables=computed(()=>tableCatalog.value?.tables===null
   : (tableCatalog.value?.tables??[]).filter(table=>table.status==='available'))
 const usingPreviewTables=computed(()=>tableCatalog.value?.tables===null)
 const usesHold=computed(()=>hasPermission('pedidos.enviar_cocina'))
+const canDeclarePaid=computed(()=>usesHold.value && hasPermission('dashboard.finanzas.ver') && hasPermission('pedidos.ver_sucursal'))
+const canSendSelectedChannel=computed(()=>channel.value==='local' || (canDeclarePaid.value && details.value[channel.value].paymentStatus==='paid'))
 let holdId, holdQueue=Promise.resolve(), holdHeartbeat
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const holdError=ref('')
@@ -246,7 +250,7 @@ async function showEndedOrder(){
 async function finishEndedOrder(){clear();endedOrderDialog.value?.close();await navigateTo('/dashboard')}
 /* Abre los datos que corresponden a cocina. */
 async function openKitchen(){
- if(attachingAccount.value || accountLinkError.value)return
+ if(!canSendSelectedChannel.value || attachingAccount.value || accountLinkError.value)return
  if(accountId.value && step.value===2){step.value=3;await nextTick()}
  if(!await ensureOrderCurrent())return
  kitchenError.value=''
@@ -424,8 +428,6 @@ const highlightedCategories = computed(() => new Set(
 const selectedOptionLabels=line=>productFor(line.productId).options.filter(o=>line.optionIds.includes(o.id)).map(o=>o.label+(o.price?` (+ ${money(o.price)})`:''))
 /* Prepara los datos de línea, opción que usa esta operación. */
 const lineOptionLabels=line=>[...selectedOptionLabels(line),...compositionChanges(productFor(line.productId).ingredients,line.composition)]
-/* Prepara los datos de línea, opciones que usa esta operación. */
-const lineOptions=line=>lineOptionLabels(line).join(' · ')
 /* Mantiene al día los datos de pedido, productos cuando cambia la información de la que dependen. */
 const orderProducts = computed(() => {
   const groups = new Map()
@@ -434,17 +436,13 @@ const orderProducts = computed(() => {
       groups.set(line.productId, { product: productFor(line.productId), units: [], subtotal: 0 })
     }
     const group = groups.get(line.productId)
-    const options = lineOptions(line)
-    const ingredients = (line.composition ?? group.product.ingredients ?? [])
-      .map(({ name, portions }) => portions > 1 ? `${name} × ${portions}` : name)
-      .join(', ')
-    const cartDescription = [
-      ingredients || (line.composition?.length === 0 && group.product.ingredients?.length ? 'Sin ingredientes seleccionados' : ''),
-      options,
-      line.notes ? `Nota: ${line.notes}` : '',
-    ].filter(Boolean).join(' · ')
+    const changes = lineOptionLabels(line)
+    const changeRows = [
+      ...selectedOptionLabels(line).map(label => ({ label })),
+      ...compositionChangeRows(group.product.ingredients, line.composition),
+    ]
     for (let index = 0; index < line.quantity; index++) {
-      group.units.push({ line, index, options, cartDescription })
+      group.units.push({ line, index, changes, changeRows })
     }
     group.subtotal += line.unitPrice * line.quantity
   }
@@ -452,7 +450,7 @@ const orderProducts = computed(() => {
 })
 /* Confirma los datos que corresponden a cocina, vista previa. */
 async function confirmKitchenPreview() {
-  if (accountLinkError.value || kitchenPreview.value || kitchenSending.value || kitchenChecking.value || !lines.value.length) return
+  if (!canSendSelectedChannel.value || accountLinkError.value || kitchenPreview.value || kitchenSending.value || kitchenChecking.value || !lines.value.length) return
   kitchenChecking.value=true
   receiptPrintError.value=''
   printDestination.value = 'kitchen'
@@ -492,7 +490,11 @@ async function confirmKitchenPreview() {
       id: group.product.id,
       name: group.product.name,
       subtotal: group.subtotal,
-      units: group.units.map(unit => ({ options: lineOptionLabels(unit.line).join('\n'), notes: unit.line.notes })),
+      units: group.units.map(unit => ({
+        options: unit.changes.join('\n'),
+        changes: unit.changeRows,
+        notes: unit.line.notes,
+      })),
     })),
   }
   if(usesHold.value || accountId.value){
@@ -796,7 +798,7 @@ async function cancelOrder(returnToNewOrder = false){
             <div class="menu-categories" role="group" aria-label="Categorías del menú">
               <!-- Botón de esta sección. Selecciona los datos que corresponden a categoría. -->
               <button v-for="item in previewCategories" :key="item.id" type="button" :class="{active: highlightedCategories.has(item.id)}" :aria-pressed="highlightedCategories.has(item.id)" @click="selectCategory(item.id)">
-                <IconoAplicacion :name="item.icon" />{{ item.name }}
+                <IconoAplicacion :name="item.icon" aria-hidden="true" />{{ item.name }}
               </button>
             </div>
             <label class="menu-search">
@@ -809,12 +811,22 @@ async function cancelOrder(returnToNewOrder = false){
             <div v-if="products.length" class="product-grid">
               <article v-for="product in products" :key="product.id" class="product-card">
                 <!-- Botón de esta sección. Prepara los datos de opciones, ventana que usa esta operación. -->
-                <button class="product-photo-button" :aria-label="`Personalizar ${product.name}`" @click="optionsDialog.open(product,null,null,null,$event.currentTarget,$event.detail === 0)">
+                <button class="product-photo-button" :aria-label="`Personalizar ${product.name}`"
+                  :aria-describedby="product.stockStatus === 'incomplete' ? `menu-stock-${product.id}` : undefined"
+                  @click="optionsDialog.open(product,null,null,null,$event.currentTarget,$event.detail === 0)">
                   <!-- Usa el componente FotoProductoMenu para la creación de un pedido, desde el menú hasta la revisión. -->
                   <FotoProductoMenu :product="product" />
+                  <span v-if="product.stockStatus === 'incomplete'" :id="`menu-stock-${product.id}`" class="menu-stock-badge menu-stock-incomplete">
+                    <IconoAplicacion name="warning" aria-hidden="true" />
+                    <span>Ingredientes incompletos</span>
+                  </span>
                 </button>
                 <div class="product-card-copy">
-                  <h2>{{ product.name }}</h2>
+                  <h2>
+                    <span class="product-card-name">{{ product.name }}</span>
+                    <span v-if="product.category === 'bebidas' && product.outOfStock" class="menu-stock-badge">Sin stock</span>
+                    <span v-else-if="product.stockStatus === 'out_of_stock'" class="menu-stock-badge">Sin stock</span>
+                  </h2>
                   <p>{{ product.description }}</p>
                   <strong class="product-price">{{ money(product.price) }}</strong>
                   <!-- Botón de esta sección. Prepara los datos de opciones, ventana que usa esta operación. -->
@@ -875,6 +887,7 @@ async function cancelOrder(returnToNewOrder = false){
                 </div>
                 <div :id="'cart-units-' + group.product.id" class="cart-group-detail" :inert="collapsedProducts.has(group.product.id)">
                   <div class="cart-group-detail-inner">
+                    <p v-if="group.units.some(unit => unit.changeRows.length)" class="cart-changes-title">Cambios</p>
                     <ul class="cart-unit-list">
                       <li v-for="(unit, index) in group.units" :key="`${unit.line.id}-${unit.index}`" class="cart-unit">
                         <div class="cart-unit-copy">
@@ -882,7 +895,18 @@ async function cancelOrder(returnToNewOrder = false){
                             <span>Unidad {{ index + 1 }}</span>
                             <strong>{{ money(unit.line.unitPrice) }}</strong>
                           </div>
-                          <p v-if="unit.cartDescription" class="cart-line-options">{{ unit.cartDescription }}</p>
+                          <ul v-if="unit.changeRows.length" class="cart-line-options cart-change-list" aria-label="Cambios">
+                            <li v-for="(change, changeIndex) in unit.changeRows" :key="changeIndex">
+                              <span v-if="change.label">{{ change.label }}</span>
+                              <div v-else class="cart-substitution">
+                                <span>{{ change.from }}</span>
+                                <span class="cart-substitution-arrow" aria-hidden="true">⟶</span>
+                                <span class="sr-only">se reemplaza por</span>
+                                <strong>{{ change.to }}<template v-if="change.quantity > 1"> ({{ change.quantity }} porciones)</template></strong>
+                              </div>
+                            </li>
+                          </ul>
+                          <p v-if="unit.line.notes" class="cart-line-options">Nota: {{ unit.line.notes }}</p>
                         </div>
                         <div class="cart-unit-actions">
                           <!-- Botón «Editar». Prepara los datos de opciones, ventana que usa esta operación. -->
@@ -919,7 +943,7 @@ async function cancelOrder(returnToNewOrder = false){
         <p v-if="Object.keys(errors).length" class="flow-validation-banner" role="alert">Revisa los campos indicados para continuar.</p>
         <fieldset class="new-order-details-fields" :disabled="orderDraft.blocked.value || stepChecking">
           <!-- Usa el componente DatosCanalPedido para la creación de un pedido, desde el menú hasta la revisión. -->
-          <DatosCanalPedido :channel="channel" :details="details" :account-linked="Boolean(accountId)" :errors="errors" :timezone="timezone" :tables="orderTables" :locations="tableCatalog?.locations" :preview="usingPreviewTables" :table-status="tableCatalog && tableStatus !== 'error' ? 'success' : tableStatus" @retry-tables="refreshTables()" />
+          <DatosCanalPedido :can-declare-paid="canDeclarePaid" :channel="channel" :details="details" :account-linked="Boolean(accountId)" :errors="errors" :timezone="timezone" :tables="orderTables" :locations="tableCatalog?.locations" :preview="usingPreviewTables" :table-status="tableCatalog && tableStatus !== 'error' ? 'success' : tableStatus" @retry-tables="refreshTables()" />
         </fieldset>
         <p v-if="stepError" class="flow-validation-banner" role="alert">{{ stepError }}</p>
         <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
@@ -933,14 +957,14 @@ async function cancelOrder(returnToNewOrder = false){
       </template>
       <template v-else>
         <!-- Usa el componente RevisionPedido para la creación de un pedido, desde el menú hasta la revisión. -->
-        <RevisionPedido :groups="orderProducts" :channel="channel" :details="details" :total="total" :count="count" :attended-by="session.usuario.nombre" :timezone="timezone" :tables="orderTables" :account-linked="Boolean(accountId)" @edit="editDetails" @menu="goBack(1)" />
+        <RevisionPedido :can-declare-paid="canDeclarePaid" :groups="orderProducts" :channel="channel" :details="details" :total="total" :count="count" :attended-by="session.usuario.nombre" :timezone="timezone" :tables="orderTables" :account-linked="Boolean(accountId)" @edit="editDetails" @menu="goBack(1)" />
         <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
         <footer class="flow-navigation kitchen-navigation">
           <!-- Botón «Atrás». Permite usar esta acción con el ratón o el teclado. -->
           <button class="secondary-button" @click="goBack(2)">Atrás</button>
           <!-- Botón «Cargar versión del servidor». Prepara los datos de pedido, borrador que usa esta operación. -->
           <button v-if="orderDraft.blocked.value" type="button" class="secondary-button" :disabled="orderDraft.loading.value" @click="orderDraft.load()">Cargar versión del servidor</button>
-          <button v-else class="primary-button" @click="openKitchen">
+          <button v-else class="primary-button" :disabled="!canSendSelectedChannel" :aria-describedby="!canSendSelectedChannel ? 'order-payment-required' : undefined" @click="openKitchen">
             <IconoAplicacion name="service-bell" />Enviar a cocina
           </button>
         </footer>
@@ -976,7 +1000,7 @@ async function cancelOrder(returnToNewOrder = false){
             <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
             <footer>
               <!-- Botón «Volver al pedido». Prepara los datos de cocina, ventana que usa esta operación. -->
-              <button class="secondary-button" :disabled="kitchenSending || pilotUnresolved" autofocus @click="kitchenDialog.close()">Volver al pedido</button>
+              <button class="secondary-button kitchen-back-button" :disabled="kitchenSending || pilotUnresolved" autofocus @click="kitchenDialog.close()">Volver al pedido</button>
               <!-- Botón de esta sección. Confirma los datos que corresponden a cocina, vista previa. -->
               <button class="primary-button" :disabled="kitchenSending||kitchenChecking" @click="confirmKitchenPreview">{{ kitchenSending ? 'Confirmando…' : 'Confirmar envío' }}</button>
             </footer>
@@ -1081,6 +1105,19 @@ async function cancelOrder(returnToNewOrder = false){
 .kitchen-confirm-dialog p { font-size: clamp(16px, 2vw, 18px); }
 .kitchen-confirm-dialog footer { flex-wrap: wrap; }
 .kitchen-confirm-dialog footer button { font-size: 16px; min-height: 44px; }
+.kitchen-confirm-dialog .kitchen-back-button:enabled {
+  color: #253953;
+  background: #edf2f9;
+  border-color: #9bacbf;
+  font-weight: 600;
+}
+.kitchen-confirm-dialog .kitchen-back-button:enabled:hover { background: #dfe8f5; }
+:global(html[data-theme="dark"]) .kitchen-confirm-dialog .kitchen-back-button:enabled {
+  color: #e7efff;
+  background: #293b54;
+  border-color: #758dad;
+}
+:global(html[data-theme="dark"]) .kitchen-confirm-dialog .kitchen-back-button:enabled:hover { background: #354e70; }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pedido». */
 .new-order-main .order-cart-dialog {
   position: fixed;
@@ -1244,7 +1281,14 @@ async function cancelOrder(returnToNewOrder = false){
 .cart-unit-heading { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
 .cart-unit-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 /* Ajusta el tamaño y el espacio de «actual · pedido». */
-.current-order .cart-unit-copy p { margin: 2px 0 0; font-size: 13px; }
+.current-order .cart-unit-copy :is(p, .cart-change-list) { margin: 2px 0 0; font-size: 13px; }
+.cart-changes-title { margin: 4px 0 0; font-size: 13px; font-weight: 700; }
+.cart-change-list { padding: 0; list-style: none; white-space: normal; }
+.cart-change-list li { padding-block: 4px; }
+.cart-substitution { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.cart-substitution-arrow { font-size: 20px; line-height: 1; font-weight: 600; -webkit-text-stroke: 0.4px currentColor; }
+.cart-substitution strong { color: var(--cart-text, #253953); }
+:global(html[data-theme="dark"]) .cart-substitution strong { color: #e7efff; }
 .cart-unit .edit-line { min-height: 44px; font-size: 13px; }
 /* Mantiene el encabezado arriba aunque todavía no haya productos visibles. */
 .new-order-main { container-type: inline-size; margin-block: 0; }
@@ -1263,17 +1307,61 @@ async function cancelOrder(returnToNewOrder = false){
 .order-draft-notice { min-width: 0; color: var(--muted, #78849a); font-size: 13px; }
 .order-draft-notice:empty { display: none; }
 /* El selector queda debajo del título y se ajusta al ancho disponible. */
-.order-channel-select { grid-area: channels; display: grid; gap: 7px; width: min(100%, 14rem); font-weight: 700; }
-.order-channel-field { position: relative; display: grid; align-items: center; }
-.order-channel-field select {
-  appearance: none; width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box;
-  padding: 8px 28px 8px 11px; border: 1px solid var(--border); border-radius: 8px;
-  background: transparent; color: inherit; font: inherit; font-weight: 500;
+.order-channel-select {
+  --channel-accent: #be162e;
+  --channel-surface: #fff;
+  grid-area: channels;
+  display: grid;
+  gap: 8px;
+  width: min(100%, 17rem);
+  font-weight: 700;
 }
-.order-channel-field select:focus { outline: none; box-shadow: none; }
-.order-channel-field select:focus-visible { outline: 2px solid var(--muted, #66758d); outline-offset: 2px; }
-.order-channel-field svg { position: absolute; width: 17px; height: 17px; pointer-events: none; }
-.order-channel-field svg:last-child { inset-inline-end: 11px; }
+:global(html[data-theme="dark"] .order-channel-select) {
+  --channel-accent: #ff8494;
+  --channel-surface: #22222d;
+  --channel-border: #52647f;
+  --channel-text: #e6edf8;
+  --channel-placeholder: #bdc9db;
+  color-scheme: dark;
+}
+.order-channel-field {
+  position: relative;
+  display: grid;
+  align-items: center;
+}
+.order-channel-field select {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 36px 10px 14px;
+  border: 1px solid var(--channel-border, var(--border));
+  border-radius: 10px;
+  background: var(--channel-surface);
+  color: var(--channel-text, inherit);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+}
+.order-channel-field select:focus-visible {
+  outline: 2px solid var(--channel-accent);
+  outline-offset: 2px;
+}
+.order-channel-field select:disabled { opacity: .55; }
+.order-channel-field select:has(option[value=""]:checked) {
+  color: var(--channel-placeholder, inherit);
+}
+.order-channel-field svg {
+  position: absolute;
+  inset-inline-end: 13px;
+  width: 18px;
+  height: 18px;
+  color: var(--channel-placeholder, inherit);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .order-channel-field select:enabled:hover { border-color: var(--channel-accent); }
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pedido». */
 .order-heading-actions { grid-area: settings; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 8px; }
 .new-order-menu-heading .order-heading-actions .menu-settings-button { flex-direction: row; gap: 7px; padding-inline: 12px; }
@@ -1287,13 +1375,13 @@ async function cancelOrder(returnToNewOrder = false){
   padding-inline: 13.8px;
   gap: 8px;
   font-size: 13.8px;
-  background: #a4152f;
-  border-color: #a4152f;
+  background: #b5233c;
+  border-color: #b5233c;
   color: #fff;
 }
 .new-order-menu-heading .order-heading-actions .order-cart-button:hover:not(:disabled) {
-  background: #861127;
-  border-color: #861127;
+  background: #a41d35;
+  border-color: #a41d35;
 }
 .order-heading-actions .order-cart-button svg { width: 25.3px; height: 25.3px; }
 .order-cart-button .cart-count {
@@ -1312,7 +1400,7 @@ async function cancelOrder(returnToNewOrder = false){
 }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «pedido · carrito · botón». */
 .new-order-menu-heading .order-cart-button .cart-count {
-  background: #730b20;
+  background: #89152b;
   color: #fff;
   font-weight: 700;
   border-radius: 50%;
@@ -1375,12 +1463,45 @@ async function cancelOrder(returnToNewOrder = false){
   background: #ed1023;
   color: #fff;
 }
+.new-order-main .menu-categories button[aria-pressed="false"] {
+  background: #fff6f5;
+  border-color: #f0d6d9;
+  color: #723a47;
+}
+.new-order-main .menu-categories button[aria-pressed="false"]:hover {
+  background: #ffebe9;
+  border-color: #e7bcc4;
+}
+:global(html[data-theme="dark"] .new-order-main .menu-categories button[aria-pressed="false"]) {
+  background: #22222d;
+  border-color: #45556d;
+  color: #e6edf8;
+}
+@media (hover: hover) {
+  :global(html[data-theme="dark"] .new-order-main .menu-categories button[aria-pressed="false"]:hover) {
+    background: #30384a;
+    border-color: #7b8fae;
+  }
+}
 .new-order-main .menu-categories button {
   flex: 1 1 8rem;
   min-height: 49.35px;
   padding: 9.45px;
   font-size: 13.23px;
+  font-weight: 600;
   white-space: normal;
+}
+.new-order-main .menu-categories button:focus-visible {
+  outline: 2px solid #3979d6;
+  outline-offset: 2px;
+}
+:global(html[data-theme="dark"] .new-order-main .menu-categories button:focus-visible) {
+  outline-color: #aacdff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .new-order-main .menu-categories button {
+    transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+  }
 }
 .new-order-main .menu-search { display: flex; width: min(100%, clamp(18rem, 46.5cqi, 36rem)); min-height: 44px; }
 /* Ajusta el tamaño y el espacio de «pedido». */
@@ -1425,22 +1546,74 @@ async function cancelOrder(returnToNewOrder = false){
 
 .new-order-main .product-card h2 {
   grid-column: 1 / -1;
-  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: clamp(14px, 1.2vw, 16px);
   line-height: 1.3;
   margin: 0;
 }
+.product-card-name { min-width: 0; overflow-wrap: anywhere; }
 
 .new-order-main .product-card-copy > p {
-  grid-column: 1 / -1;
-  font-size: 11px;
+  grid-column: 1;
+  grid-row: 2;
+  font-size: 12px;
   line-height: 1.35;
   min-height: 0;
   margin: 0;
 }
 
 /* Ajusta el tamaño y el espacio de «producto · precio». */
-.product-price { align-self: end; font-size: 14px; }
-.new-order-main .add-product-button { width: 44px; height: 44px; }
+.product-price { grid-column: 1; grid-row: 3; align-self: end; font-size: clamp(13px, 1.1vw, 15px); }
+.menu-stock-badge {
+  flex: none;
+  margin-inline-start: auto;
+  margin-inline-end: clamp(4px, 6%, 16px);
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #fff0f2;
+  color: #a31b34;
+  font-size: 12px;
+}
+:global(html[data-theme="dark"]) .menu-stock-badge { background: #412835; color: #ff9aab; }
+.new-order-main .product-photo-button { position: relative; }
+.menu-stock-badge.menu-stock-incomplete {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: calc(100% - 16px);
+  box-sizing: border-box;
+  margin-inline: 0;
+  padding: 4px 8px;
+  border: 1px solid #e4bc74;
+  border-radius: 8px;
+  background: #fff6e2;
+  color: #754300;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: start;
+  white-space: normal;
+}
+.menu-stock-incomplete svg { inline-size: 14px; block-size: 14px; flex: none; }
+:global(html[data-theme="dark"] .menu-stock-badge.menu-stock-incomplete) {
+  border-color: #916a30;
+  background: #392c1c;
+  color: #ffdb97;
+}
+.new-order-main .add-product-button {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  align-self: center;
+  width: 44px;
+  height: 44px;
+}
 
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container (max-width: 700px) {

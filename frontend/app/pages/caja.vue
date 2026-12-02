@@ -1,7 +1,7 @@
 <script setup>
 /* Este archivo reúne las cuentas pendientes, las cobradas y los turnos de caja. */
 import TurnosCaja from '~/components/caja/TurnosCaja.vue'
-import { prebillBreakdown, prebillLines } from '../../../shared/prebill.mjs'
+import { prebillBreakdown, prebillLines, promotionDiscount, seniorBirthDateStatus, seniorDiscount } from '../../../shared/prebill.mjs'
 import { ticketDocument } from '~/utils/kitchenTicketPdf.js'
 import { operationUuid } from '~/utils/operationUuid'
 
@@ -84,7 +84,10 @@ const printMessage = ref('')
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const pdfDialog = ref(null)
 /* Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. */
-const paymentDialog = ref(null)
+const paymentClose = ref(null)
+const prebillCommands = ref(null)
+const paymentTrigger = ref(null)
+const paymentSuccess = ref('')
 const paymentAccount = ref(null)
 const paymentTaxSummary = computed(() => prebillBreakdown(paymentAccount.value?.items ?? [], true).summary)
 const paymentMethod = ref('cash')
@@ -105,7 +108,12 @@ const tipRate = ref(null)
 const customTip = ref('0')
 const paymentSubtotal = computed(() => Math.round(Number(paymentAccount.value?.total ?? 0) * 100))
 const tipInput = ref(null)
-const tipCents = computed(() => customTip.value === '' ? 0 : paymentAmountCents(customTip.value))
+const tipCents = computed(() => tipRate.value === null
+  ? (customTip.value === '' ? 0 : paymentAmountCents(customTip.value))
+  : paymentPrincipal.value === null ? null : Math.round(paymentPrincipal.value * tipRate.value / 100))
+const displayedTip = computed(() => tipRate.value === null
+  ? customTip.value
+  : tipCents.value === null ? '' : (tipCents.value / 100).toFixed(2))
 
 function chooseTipRate(rate) {
   tipRate.value = rate
@@ -115,10 +123,53 @@ function chooseTipRate(rate) {
     void nextTick(() => tipInput.value?.select())
     return
   }
-  customTip.value = (Math.round(paymentSubtotal.value * rate / 100) / 100).toFixed(2)
 }
-const paymentTotal = computed(() => paymentSubtotal.value + (tipCents.value ?? 0))
-
+const discountEnabled = ref(false)
+const discountType = ref('')
+const discountMode = ref('percent')
+const discountValue = ref('')
+const discountIdentity = ref('')
+const seniorBirthDate = ref('')
+const birthDateTouched = ref(false)
+const birthDateStatus = computed(() => seniorBirthDateStatus(seniorBirthDate.value, todayInBranch()))
+const seniorPortions = ref({})
+const seniorItems = computed(() => prebillBreakdown(paymentAccount.value?.items ?? [], true).lines
+  .filter(item => [15, 18].includes(item.tasa_isv)))
+const seniorCalculation = computed(() => birthDateStatus.value.error ? null : seniorDiscount(seniorItems.value, seniorPortions.value))
+const promotionCalculation = computed(() => promotionDiscount(prebillBreakdown(paymentAccount.value?.items ?? [], true).lines))
+const appliedCalculation = computed(() => discountType.value === 'promotion' ? promotionCalculation.value
+  : discountType.value === 'senior' ? seniorCalculation.value : null)
+const canChargeDiscount = computed(() => appliedCalculation.value !== null &&
+  (discountType.value === 'promotion' || /^\d+$/.test(discountIdentity.value)))
+function setSeniorPortion(id, quantity) {
+  if (quantity) seniorPortions.value[id] = Number(quantity)
+  else delete seniorPortions.value[id]
+}
+const discountOptions = [
+  { id: 'senior', label: 'Tercera edad (25%)', name: 'Tercera edad', rate: 25 },
+  { id: 'promotion', label: 'Promoción (10%)', name: 'Promoción', rate: 10 },
+  { id: 'business', label: 'Descuento del comercio (15%)', name: 'Comercio', rate: 15 },
+  { id: 'manual', label: 'Manual (monto o porcentaje)', name: 'Manual' },
+]
+const discountOption = computed(() => discountOptions.find(option => option.id === discountType.value))
+const discountBase = computed(() => Math.round(Number(paymentTaxSummary.value?.subtotal ?? paymentSubtotal.value / 100) * 100))
+const discountCents = computed(() => {
+  if (!discountEnabled.value || !discountOption.value) return null
+  if (['senior', 'promotion'].includes(discountType.value)) return appliedCalculation.value?.amount ?? null
+  if (discountOption.value.rate != null) return Math.round(discountBase.value * discountOption.value.rate / 100)
+  const amount = paymentAmountCents(discountValue.value)
+  if (amount === null || amount <= 0) return null
+  if (discountMode.value === 'amount') return amount <= discountBase.value ? amount : null
+  return amount <= 10000 ? Math.round(discountBase.value * amount / 10000) : null
+})
+const paymentPrincipal = computed(() => {
+  if (!discountEnabled.value) return paymentSubtotal.value
+  if (discountCents.value === null) return null
+  const taxReduction = (appliedCalculation.value?.tax15 ?? 0) + (appliedCalculation.value?.tax18 ?? 0)
+  return paymentSubtotal.value - discountCents.value - taxReduction
+})
+const previewPaymentTotal = computed(() => paymentPrincipal.value === null || tipCents.value === null
+  ? null : paymentPrincipal.value + tipCents.value)
 function paymentAmountCents(value) {
   return /^\d{1,7}(?:[.,]\d{1,2})?$/.test(value)
     ? Math.round(Number(value.replace(',', '.')) * 100)
@@ -178,7 +229,7 @@ function encodeAttachment(file) {
 
 /* Reúne los datos de pago y los envía al servidor. Si el mismo intento se repite, reutiliza su identificador. */
 async function savePayment(event) {
-  if (savingPayment.value || !paymentAccount.value || tipCents.value === null || paymentTotal.value > 999999999) return
+  if (savingPayment.value || !paymentAccount.value || paymentBlockReason.value) return
   const form = new FormData(event.currentTarget)
   const account = paymentAccount.value
   if (paymentMethod.value === 'transfer') {
@@ -193,6 +244,8 @@ async function savePayment(event) {
   form.delete('attachment')
   const values = Object.fromEntries(form)
   const body = { ...values, received: cashReceived.value, tip: ((tipCents.value ?? 0) / 100).toFixed(2), method: paymentMethod.value, revision: account.revision, notes: paymentNotes.value }
+  if (discountEnabled.value && discountType.value === 'promotion') body.promotion = paymentPrincipal.value
+  if (discountEnabled.value && discountType.value === 'senior') body.senior = { identity: discountIdentity.value, birthDate: seniorBirthDate.value, expectedPrincipal: paymentPrincipal.value, portions: { ...seniorPortions.value } }
   savingPayment.value = true
   paymentError.value = ''
   try {
@@ -200,19 +253,27 @@ async function savePayment(event) {
     /* Compara lo que se va a enviar con el intento anterior. Una corrección del formulario empieza un intento distinto. */
     const fingerprint = JSON.stringify(body)
     if (paymentKey?.fingerprint !== fingerprint) paymentKey = { fingerprint, key: operationUuid() }
-    await $fetch(`/api/pedidos/caja/${encodeURIComponent(account.id)}/cobro`, {
+    const result = await $fetch(`/api/pedidos/caja/${encodeURIComponent(account.id)}/cobro`, {
       method: 'POST',
       headers: { 'X-FastRestaurant-Request': '1' },
       body: { ...body, key: paymentKey.key },
     })
     /* Después de confirmar el cobro, pasa a Cobradas y vuelve a consultar las dos listas. */
-    paymentDialog.value?.close()
+    recentPaymentDialog.value?.close()
+    paymentAccount.value = null
+    paymentKey = null
+    paymentSuccess.value = `Cobro de la precuenta ${code(account)} procesado correctamente.`
     tab.value = 'paid'
     search.value = ''
     waiter.value = ''
     period.value = ''
     paidMethod.value = ''
-    await Promise.all([refresh(), refreshPaid(), refreshNuxtData(cashierCountKey)])
+    await nextTick()
+    if (result?.comprobante_interno?.length) {
+      void viewDocument('Comprobante interno de cobro ' + code(account), result.comprobante_interno,
+        { receipt: true, paymentConfirmed: true, printStatus: result.impresion_comprobante, receiptAccountId: account.id })
+    }
+    await Promise.allSettled([refresh(), refreshPaid(), refreshNuxtData(cashierCountKey)])
   } catch (error) {
     paymentError.value = error.data?.message || (error instanceof Error && !('statusCode' in error) ? error.message : '') || 'No se pudo confirmar el cobro. Reintenta con los mismos datos.'
   } finally {
@@ -222,24 +283,65 @@ async function savePayment(event) {
 /* Convierte el efectivo escrito en centavos después de comprobar su formato. */
 const receivedCents = computed(() => paymentAmountCents(cashReceived.value))
 /* Resta el importe de la cuenta al efectivo recibido. Si falta dinero, el resultado es negativo. */
-const changeCents = computed(() => receivedCents.value === null || !paymentAccount.value
-  ? null
-  : receivedCents.value - paymentTotal.value)
+const displayedChange = computed(() => receivedCents.value === null || previewPaymentTotal.value === null
+  ? null : receivedCents.value - previewPaymentTotal.value)
+const paymentBlockReason = computed(() => {
+  if (discountEnabled.value && !canChargeDiscount.value) {
+    if (!discountType.value) return 'Selecciona un tipo de descuento o desactiva el descuento.'
+    if (discountType.value === 'senior') return 'Completa la identidad, la fecha de nacimiento y el consumo de la persona beneficiaria.'
+    if (discountType.value === 'promotion') return 'La promoción requiere el desglose de ISV de los productos.'
+    return 'El descuento elegido todavía no admite cobros. Selecciona otro o desactívalo.'
+  }
+  if (previewPaymentTotal.value === null) return 'Revisa el importe de la propina.'
+  if (previewPaymentTotal.value > 999999999) return 'El total supera el límite admitido para el cobro.'
+  if (paymentMethod.value === 'cash' && displayedChange.value === null) return 'Ingresa el monto recibido.'
+  if (paymentMethod.value === 'cash' && displayedChange.value < 0) return 'El monto recibido debe cubrir el total a cobrar.'
+  return ''
+})
+
 
 /* Prepara el formulario de cobro con la cuenta seleccionada y los valores iniciales. */
 async function openPayment() {
-  if (!selected.value || !openShift.value) return
+  if (paymentAccount.value || !selected.value || !openShift.value) return
+  paymentSuccess.value = ''
   paymentAccount.value = selected.value
   paymentMethod.value = 'cash'
   paymentNotes.value = ''
   cashReceived.value = ''
   tipRate.value = null
   customTip.value = '0'
+  discountEnabled.value = false
+  discountType.value = ''
+  discountMode.value = 'percent'
+  discountValue.value = ''
+  discountIdentity.value = ''
+  seniorBirthDate.value = ''
+  birthDateTouched.value = false
+  seniorPortions.value = {}
   paymentError.value = ''
   paymentKey = null
   transferDate.value = todayInBranch()
   await nextTick()
-  paymentDialog.value?.showModal()
+  const commands = prebillCommands.value
+  if (commands) {
+    commands.open = true
+    for (const command of commands.querySelectorAll('li > details')) command.open = false
+  }
+  paymentClose.value?.focus()
+}
+
+async function cancelPayment() {
+  if (savingPayment.value) return
+  paymentAccount.value = null
+  paymentKey = null
+  await nextTick()
+  paymentTrigger.value?.focus()
+}
+
+function cancelAccountDialog(event) {
+  if (!paymentAccount.value) return
+  event.preventDefault()
+  cancelPayment()
 }
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const pdfPages = ref([])
@@ -247,13 +349,18 @@ const pdfDownload = ref('')
 const downloadingPrebill = ref(false)
 const pdfLoading = ref(false)
 const pdfTitle = ref('Precuenta')
+const pdfPaymentConfirmed = ref(false)
+const pdfReceiptPrintStatus = ref('')
+const pdfReceiptJob = ref('')
+const canResendReceipt = computed(() => Boolean(pdfReceiptJob.value) && ['enviado', 'incierto', 'fallido'].includes(pdfReceiptPrintStatus.value))
+const pdfReceiptAccountId = ref('')
+const printingReceipt = ref(false)
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const receiptPreview = ref(false)
 const pdfError = ref('')
 let printKey
 let pdfRequest = 0
 const money = new Intl.NumberFormat('es-HN', { style: 'currency', currency: 'HNL' })
-const quantity = new Intl.NumberFormat('es-HN', { maximumFractionDigits: 6 })
 /* Da formato a la hora según la sucursal para que coincida con los demás cobros. */
 const localTime = computed(() => new Intl.DateTimeFormat('es-HN', {
   timeStyle: 'short', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
@@ -297,12 +404,6 @@ const filtered = computed(() => {
     .sort((a, b) => (descending.value ? -1 : 1) * (Date.parse(accountDate(a)) - Date.parse(accountDate(b))))
 })
 const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
-/* Muestra la primera, la última y las páginas vecinas a la actual. Usa puntos suspensivos si hay un salto. */
-const pageNumbers = computed(() => {
-  const values = [...new Set([1, page.value - 1, page.value, page.value + 1, pageCount.value])]
-    .filter(number => number >= 1 && number <= pageCount.value).sort((a, b) => a - b)
-  return values.flatMap((number, index) => index && number - values[index - 1] > 1 ? ['…', number] : [number])
-})
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const offset = computed(() => (page.value - 1) * pageSize.value)
 /* Recorta la lista filtrada al tramo que corresponde a la página actual. */
@@ -342,6 +443,8 @@ async function openRecentPayment(id) {
 
 /* Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. */
 async function closeAccountDetail() {
+  if (savingPayment.value) return
+  if (paymentAccount.value) return cancelPayment()
   if (recentPaymentDialog.value?.open) recentPaymentDialog.value.close()
   const id = selectedId.value
   selectedId.value = ''
@@ -422,12 +525,16 @@ async function downloadPaidPrebill() {
 }
 
 /* Genera la vista previa y el PDF del mismo documento. Si se cierra la ventana durante la generación, ignora el resultado. */
-async function viewDocument(title, lines, { receipt = false } = {}) {
+async function viewDocument(title, lines, { receipt = false, paymentConfirmed = false, printStatus = '', receiptAccountId = '' } = {}) {
   clearPdf()
   /* Recuerda qué vista previa está activa para no usar el PDF de una ventana que ya se cerró. */
   const request = pdfRequest
   pdfTitle.value = title
   receiptPreview.value = receipt
+  pdfPaymentConfirmed.value = paymentConfirmed
+  pdfReceiptPrintStatus.value = printStatus
+  pdfReceiptJob.value = ''
+  pdfReceiptAccountId.value = receiptAccountId
   pdfError.value = ''
   pdfLoading.value = true
   if (!pdfDialog.value.open) pdfDialog.value.showModal()
@@ -444,49 +551,31 @@ async function viewDocument(title, lines, { receipt = false } = {}) {
   }
 }
 
-/* Arma el recibo con el importe, el cajero, la fecha y el método de pago antes de mostrarlo en A4. */
 function viewPaidReceipt() {
   const account = selected.value
-  const paidAt = new Date(account.cobro.pagado_en)
-  return viewDocument('Recibo de pago ' + code(account), [
-    account.restaurante, '', 'RECIBO DE PAGO', '', 'Precuenta ' + code(account),
-    'Mesa ' + account.mesa, 'Cliente: ' + clientName(account.cliente_nombre),
-    'Fecha: ' + localDate.value.format(paidAt) + ' · ' + localTime.value.format(paidAt),
-    'Cajero: ' + account.cobro.cajero, 'Método: ' + (methodLabels[account.cobro.metodo]?.label ?? '—'),
-    ...(Number(account.cobro.propina) > 0 ? ['Propina: ' + money.format(account.cobro.propina)] : []),
-    '', 'Total pagado: ' + money.format(account.cobro.total), '', 'Este recibo no sustituye una factura.',
-  ], { receipt: true })
+  if (account?.comprobante_interno?.length) {
+    return viewDocument('Comprobante interno de cobro ' + code(account), account.comprobante_interno, { receipt: true, receiptAccountId: account.id })
+  }
 }
 
-/* Carga las páginas del recibo antes de pedir al navegador que las imprima. */
 async function printDocumentPreview() {
-  if (!pdfPages.value.length) return
-  const receipt = window.open('', '_blank', 'popup')
-  if (!receipt) {
-    pdfError.value = 'Permite las ventanas emergentes para imprimir el documento.'
-    return
-  }
-  receipt.opener = null
-  receipt.document.title = pdfTitle.value
-  const style = receipt.document.createElement('style')
-  style.textContent = `@page { size: A4 portrait; margin: 0; } body { margin: 0; } img { display: block; width: 100%; max-width: 100%; max-height: 297mm; margin-inline: auto; break-inside: avoid; } img + img { break-before: page; }`
-  receipt.document.head.append(style)
-  /* Usa las mismas páginas que se ven en la vista previa para imprimir el documento. */
-  const images = pdfPages.value.map(url => {
-    const image = receipt.document.createElement('img')
-    image.src = url
-    receipt.document.body.append(image)
-    return image
-  })
+  if (!pdfReceiptAccountId.value || printingReceipt.value) return
+  const request = pdfRequest
+  printingReceipt.value = true
+  pdfError.value = ''
   try {
-    await Promise.all(images.map(image => image.decode()))
-    if (!receipt.closed) {
-      receipt.focus()
-      receipt.print()
+    const {id, estado} = await $fetch(`/api/pedidos/caja/cobradas/${encodeURIComponent(pdfReceiptAccountId.value)}/comprobante-interno/imprimir`, {
+      method: 'POST', headers: { 'X-FastRestaurant-Request': '1' },
+      body: canResendReceipt.value ? { retryJob: pdfReceiptJob.value } : {},
+    })
+    if (request === pdfRequest) {
+      pdfReceiptPrintStatus.value = estado
+      pdfReceiptJob.value = id
     }
-  } catch {
-    if (!receipt.closed) receipt.close()
-    pdfError.value = 'No se pudo preparar el documento para imprimir. Intenta de nuevo.'
+  } catch (error) {
+    if (request === pdfRequest) pdfError.value = error.data?.message || 'No se pudo enviar el comprobante a la impresora de precuentas.'
+  } finally {
+    printingReceipt.value = false
   }
 }
 
@@ -572,6 +661,7 @@ onBeforeUnmount(() => {
         <button type="button" :aria-pressed="tab === 'shiftHistory'" @click="tab = 'shiftHistory'">Historial de cierres</button>
       </div>
 
+      <p v-if="paymentSuccess" class="cashier-card payment-success" role="status">{{ paymentSuccess }}</p>
       <div class="cashier-layout" :class="{ 'cashier-list-only': tab !== 'paid' || !selectedId }">
         <div v-if="viewingShifts"><TurnosCaja ref="shiftPanel" :history-view="tab === 'shiftHistory'" @view-payment="openRecentPayment" @opened="goToPending" :pending-accounts="pendingAccounts" /></div>
         <section v-else class="cashier-card cashier-list" aria-label="Listado de precuentas">
@@ -607,7 +697,7 @@ onBeforeUnmount(() => {
                 <template v-if="tab === 'paid'"><th scope="col">Método</th><th scope="col">Cajero</th></template>
                 <th scope="col" class="cashier-row-action">Acciones</th>
               </tr></thead>
-              <tbody>
+              <tbody v-preserve-table-scroll="page">
                 <!-- Repite esta fila una vez por cada registro disponible. -->
                 <tr v-for="account in rows" :key="account.id" :class="{ 'is-selected': selectedId === account.id }" @click="selectAccount(account.id)">
                   <th scope="row"><button class="cashier-select" :id="`cashier-account-${account.id}`" type="button" :aria-pressed="selectedId === account.id" @click.stop="selectAccount(account.id)"><span><IconoAplicacion name="receipt" /></span>{{ code(account) }}</button></th>
@@ -633,35 +723,25 @@ onBeforeUnmount(() => {
             </table>
           </div>
           <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
-          <footer v-if="rows.length" class="cashier-pagination">
-            <span>Mostrando {{ offset + 1 }} a {{ offset + rows.length }} de {{ filtered.length }} {{ tab === 'paid' ? 'cobros' : 'precuentas' }}</span>
-            <!-- Navegación que permite cambiar de sección o de página de resultados. -->
-            <nav aria-label="Páginas de precuentas">
-              <!-- Botón «Página anterior». Prepara los datos de página que usa esta operación. -->
-              <button class="icon-button previous" type="button" :disabled="page === 1" aria-label="Página anterior" @click="page--"><IconoAplicacion name="chevron" /></button>
-              <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
-              <template v-if="tab === 'paid'">
-                <template v-for="(number, index) in pageNumbers" :key="index">
-                  <small v-if="number === '…'">…</small>
-                  <button v-else class="icon-button" type="button" :aria-current="number === page ? 'page' : undefined" @click="page = number">{{ number }}</button>
-                </template>
-              </template>
-              <span v-else aria-live="polite">{{ page }}</span>
-              <!-- Botón «Página siguiente». Prepara los datos de página que usa esta operación. -->
-              <button class="icon-button next" type="button" :disabled="page === pageCount" aria-label="Página siguiente" @click="page++"><IconoAplicacion name="chevron" /></button>
-            </nav>
+          <PaginacionSistema v-model="page" :pages="pageCount" :label="tab === 'paid' ? 'Paginación de cobros' : 'Paginación de precuentas'">
+            Mostrando {{ offset + 1 }} a {{ offset + rows.length }} de {{ filtered.length }} {{ tab === 'paid' ? 'cobros' : 'precuentas' }}
+            <template #options>
             <label>{{ tab === 'paid' ? 'Registros por página' : 'Pedidos por página' }} <select v-model.number="pageSize"><option v-if="tab === 'paid'" :value="5">5</option><option :value="10">10</option><option :value="20">20</option><option :value="50">50</option></select></label>
-          </footer>
+            </template>
+          </PaginacionSistema>
         </section>
 
         <component v-if="selectedId" :is="tab === 'paid' ? 'section' : 'dialog'" :ref="setAccountDetail"
-          id="cashier-account-detail" class="cashier-card cashier-detail" :class="{ 'cart-confirm-dialog cashier-recent-dialog': viewingShifts, 'cashier-ticket': tab === 'pending' }"
-          aria-label="Detalle de precuenta" @close="selectedId = ''">
+          id="cashier-account-detail" :class="tab === 'pending'
+            ? ['cashier-checkout', { 'is-processing-payment': paymentAccount }]
+            : ['cashier-card cashier-detail', { 'cart-confirm-dialog cashier-recent-dialog': viewingShifts }]"
+          aria-label="Detalle de precuenta" @cancel="cancelAccountDialog" @close="selectedId = ''">
+          <div :class="{ 'cashier-card cashier-detail cashier-ticket': tab === 'pending' }">
           <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
           <header v-if="tab !== 'paid' && !selected" class="cashier-detail-heading">
             <h2>{{ viewingShifts ? 'Detalle del cobro' : 'Detalle de precuenta' }}</h2>
             <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
-            <button class="icon-button cashier-detail-close" type="button" autofocus aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
+            <button class="icon-button cashier-detail-close" :disabled="savingPayment" type="button" autofocus aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
           </header>
           <p v-if="detailError" class="cashier-empty" role="alert">{{ detailError }}</p>
           <p v-else-if="!selected" class="cashier-empty" role="status">{{ selectedId ? 'Consultando la precuenta…' : 'Selecciona una precuenta.' }}</p>
@@ -674,7 +754,7 @@ onBeforeUnmount(() => {
                 <span v-else class="cashier-pending">Pendiente de cobro</span>
               </div>
               <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
-              <button type="button" class="icon-button cashier-detail-close" aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
+              <button v-if="!paymentAccount" type="button" class="icon-button cashier-detail-close" aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
             </header>
             <dl class="cashier-facts paid-header-facts">
               <div class="cashier-table-fact"><IconoAplicacion v-if="selected.pagada" name="table" /><dt>Mesa</dt><dd>{{ selected.mesa }}</dd></div>
@@ -686,32 +766,14 @@ onBeforeUnmount(() => {
             <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
             <template v-if="!selected.pagada">
             <h3>Detalle del consumo</h3>
-            <div class="cashier-items cashier-table-region" tabindex="0" role="region" aria-label="Detalle del consumo">
-              <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-              <table class="cashier-table">
-                <thead><tr><th scope="col">Producto</th><th scope="col">Cant.</th><th scope="col">Precio unitario</th><th scope="col">Total</th></tr></thead>
-                <tbody>
-                  <!-- Repite esta fila una vez por cada registro disponible. -->
-                  <tr v-for="(item, index) in taxBreakdown.lines" :key="item.detalle_id ?? index">
-                    <th scope="row">
-                      {{ item.producto }}
-                      <small v-if="item.tasa_isv" class="cashier-line-tax">
-                        <span>Subtotal sin ISV {{ money.format(item.subtotal_sin_isv) }}</span>
-                        <span>ISV {{ item.tasa_isv }} % {{ money.format(item.importe_isv) }}</span>
-                      </small>
-                      <small v-else class="cashier-line-tax">ISV sin desglose registrado</small>
-                    </th><td>{{ quantity.format(item.cantidad) }}</td><td>{{ money.format(item.precio_unitario) }}</td><td><strong>{{ money.format(item.importe) }}</strong></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <TablaConsumoPedido class="cashier-items" :items="taxBreakdown.lines" />
             </template>
-            <component :is="selected.pagada ? 'section' : 'details'" class="cashier-command-list" :key="selected.id">
+            <component :is="selected.pagada ? 'section' : 'details'" class="cashier-command-list" ref="prebillCommands" :key="selected.id">
               <h3 v-if="selected.pagada" class="paid-command-heading">Comandas de la cuenta ({{ commandRows.length }})</h3>
               <summary v-else class="cashier-command-toggle">Ver comandas ({{ commandRows.length }})</summary>
               <ul v-if="commandRows.length" class="paid-commands" :class="{ 'cashier-command-scroll': commandRows.length > 5 }">
                 <li v-for="(command, index) in commandRows" :key="command.id">
-                  <details name="cashier-command">
+                  <details>
                     <summary class="paid-command-row">
                       <IconoAplicacion name="chevron" />
                       <span class="cashier-command-caption">
@@ -744,16 +806,18 @@ onBeforeUnmount(() => {
             <p v-if="printMessage" class="cashier-empty" role="status">{{ printMessage }}</p>
             <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
             <footer class="cashier-actions">
-              <!-- Botón «Visualizar PDF». Abre la precuenta. Usa la copia guardada cuando el cobro ya cuenta con respaldo. -->
-              <button type="button" class="secondary-button cashier-preview-action" @click="viewPdf"><IconoAplicacion name="eye" />Visualizar PDF</button>
+              <!-- Botón «Visualizar precuenta». Abre la precuenta. Usa la copia guardada cuando el cobro ya cuenta con respaldo. -->
+              <button type="button" class="secondary-button cashier-preview-action" @click="viewPdf"><IconoAplicacion name="eye" />Visualizar precuenta</button>
               <!-- Botón «Imprimir precuenta». Solicita que se imprima la precuenta de la cuenta pendiente que está abierta. -->
               <button type="button" class="secondary-button cashier-print-action" :disabled="printing" @click="openAndPrintPrebill"><IconoAplicacion name="print" />Imprimir precuenta</button>
-              <!-- Botón «Registrar cobro». Prepara el formulario de cobro con la cuenta seleccionada y los valores iniciales. -->
-              <button type="button" class="primary-button" :disabled="!openShift" @click="openPayment"><IconoAplicacion name="check" />Registrar cobro</button>
+              <!-- Botón «Realizar cobro». Prepara el formulario de cobro con la cuenta seleccionada y los valores iniciales. -->
+              <button v-if="!paymentAccount" ref="paymentTrigger" type="button" class="primary-button" :disabled="!openShift" @click="openPayment">Realizar cobro</button>
             </footer>
             </template>
             <template v-else-if="selected.cobro">
               <div class="cashier-total"><strong>Total pagado</strong><strong>{{ money.format(selected.cobro.total) }}</strong></div>
+              <p v-if="selected.cobro.descuento_promocion">Descuentos y rebajas (Promoción) · −{{ money.format(selected.cobro.descuento_promocion.amount / 100) }}</p>
+              <p v-if="selected.cobro.descuento_tercera_edad">Descuentos y rebajas (Tercera edad) · −{{ money.format(selected.cobro.descuento_tercera_edad.amount / 100) }}</p>
               <h3 class="paid-info-heading">Información del cobro</h3>
               <dl class="cashier-facts paid-info">
                 <div><IconoAplicacion :name="methodLabels[selected.cobro.metodo]?.icon ?? 'receipt'" /><dt>Método de pago</dt><dd>{{ methodLabels[selected.cobro.metodo]?.label ?? '—' }}</dd></div>
@@ -765,6 +829,7 @@ onBeforeUnmount(() => {
               <footer class="cashier-actions paid-actions">
                 <!-- Botón «Ver precuenta». Abre la precuenta. Usa la copia guardada cuando el cobro ya cuenta con respaldo. -->
                 <button type="button" class="secondary-button paid-prebill-button" @click="viewPdf"><IconoAplicacion name="receipt" />Ver precuenta</button>
+                <button v-if="selected.comprobante_interno?.length" type="button" class="secondary-button" @click="viewPaidReceipt"><IconoAplicacion name="receipt" />Ver comprobante interno</button>
                 <button type="button" class="secondary-button" :disabled="printing" @click="openAndPrintPrebill"><IconoAplicacion name="print" />Imprimir precuenta</button>
                 <button type="button" class="primary-button" :disabled="downloadingPrebill" @click="downloadPaidPrebill">
                   <IconoAplicacion name="download" />{{ downloadingPrebill ? 'Preparando PDF…' : 'Descargar PDF' }}
@@ -772,12 +837,192 @@ onBeforeUnmount(() => {
               </footer>
             </template>
           </template>
+          </div>
+          <section v-if="paymentAccount" class="cart-confirm-dialog cashier-payment" aria-labelledby="cashier-payment-title">
+            <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
+            <header class="payment-heading">
+              <h2 id="cashier-payment-title"><IconoAplicacion name="payment-card" />Registrar cobro</h2>
+              <!-- Botón «Cerrar». Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. -->
+              <button type="button" class="payment-close" aria-label="Cerrar" ref="paymentClose" :disabled="savingPayment" @click="cancelPayment"><IconoAplicacion name="close" /></button>
+            </header>
+            <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
+            <form @input="paymentError = ''" @submit.prevent="savePayment">
+              <dl class="payment-summary">
+                <div><IconoAplicacion name="receipt" /><dt>Precuenta:</dt><dd>{{ code(paymentAccount) }}</dd></div>
+                <div v-if="paymentMethod === 'transfer' && previewPaymentTotal !== null && (!discountEnabled || canChargeDiscount)"><dt>Total a cobrar:</dt><dd>{{ money.format(previewPaymentTotal / 100) }}</dd></div>
+              </dl>
+              <fieldset class="payment-methods">
+                <legend>Método de pago <b>*</b></legend>
+                <div class="payment-options">
+                  <label v-for="method in paymentMethods" :key="method.id">
+                    <input v-model="paymentMethod" type="radio" name="payment-method" :value="method.id">
+                    <IconoAplicacion :name="method.icon" />
+                    {{ method.label }}
+                    <IconoAplicacion v-if="paymentMethod === method.id" class="payment-check" name="check" />
+                  </label>
+                </div>
+              </fieldset>
+              <section v-if="paymentMethod === 'transfer'" class="payment-fields" aria-labelledby="payment-details-title">
+                <h3 id="payment-details-title"><IconoAplicacion :name="paymentDetails.icon" />{{ paymentDetails.title }}</h3>
+                <label class="payment-field"><span>Banco / Entidad <b>*</b></span><select name="bank" required><option value="">Seleccionar banco</option><option v-for="bank in banks" :key="bank">{{ bank }}</option></select></label>
+                <label class="payment-field"><span>Número de referencia <b>*</b></span><input name="reference" required maxlength="60" placeholder="Ej. 9876543210" autocomplete="off"></label>
+                <label class="payment-field payment-wide"><span>Nombre del titular / remitente <b>*</b></span><span class="payment-with-icon"><IconoAplicacion name="user" /><input name="sender" required maxlength="120" @input="$event.target.value = $event.target.value.replace(/[^\p{L}\p{M} .'’\x2d]/gu, '')" placeholder="Ej. Juan Carlos Pérez"></span></label>
+                <label class="payment-field"><span>Fecha de transferencia <b>*</b></span><input name="date" type="date" :min="transferDate" :max="transferDate" required></label>
+                <label class="payment-field"><span>Hora <b>*</b></span><span class="payment-with-icon"><input ref="transferTime" name="time" type="time" required><button type="button" class="payment-close" aria-label="Abrir selector de hora" @click="openTimePicker"><IconoAplicacion name="clock" /></button></span></label>
+                <label class="payment-field payment-wide">
+                  <span>Comprobante (opcional)</span>
+                  <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.pdf" aria-describedby="payment-file-hint" @change="validateAttachment($event.target)">
+                  <small id="payment-file-hint">PNG, JPG o PDF (máx. 5 MB)</small>
+                </label>
+                <label class="payment-field"><span>Estado de la transferencia <b>*</b></span><select name="transferStatus" required><option value="">Seleccionar estado</option><option>Confirmada</option><option>En validación</option><option>Pendiente</option></select></label>
+              </section>
+              <section class="payment-tip" :class="{ 'payment-tip-transfer': paymentMethod === 'transfer' }" aria-labelledby="payment-tip-title">
+                <h3 id="payment-tip-title"><IconoAplicacion name="coins" />Propina</h3>
+                <label class="payment-field">
+                  <span>Monto de propina (opcional)</span>
+                  <span class="payment-with-icon"><span>L</span><input ref="tipInput"
+                    :value="displayedTip" inputmode="decimal" maxlength="10" placeholder="0.00"
+                    @focus="customTip === '0' && $event.target.select()"
+                    @input="tipRate = null; customTip = filterPaymentAmount($event)"></span>
+                </label>
+                <div class="payment-tip-options">
+                  <button v-for="rate in [5, 10, 15, null]" :key="rate ?? 'other'" type="button"
+                    :aria-pressed="tipRate === rate" @click="chooseTipRate(rate)">{{ rate === null ? 'Otro' : rate + '%' }}</button>
+                </div>
+              </section>
+              <section class="payment-tip payment-discount-panel" aria-labelledby="payment-discount-title">
+                <div class="payment-discount-heading">
+                  <h3 id="payment-discount-title"><IconoAplicacion name="tag" />Descuento</h3>
+                  <button type="button" role="switch" class="payment-discount-switch" aria-label="Aplicar descuento"
+                    :aria-checked="discountEnabled" aria-controls="payment-discount-fields" @click="discountEnabled = !discountEnabled"></button>
+                </div>
+                <div id="payment-discount-fields" class="payment-discount-collapse"
+                  :class="{ 'is-expanded': discountEnabled }" :inert="!discountEnabled">
+                  <div class="payment-discount-clip">
+                    <div class="payment-discount-fields">
+                      <label class="payment-field"><span>Tipo de descuento <b>*</b></span>
+                        <select v-model="discountType" @change="discountMode = 'percent'; discountValue = ''; discountIdentity = ''; seniorBirthDate = ''; birthDateTouched = false">
+                          <option value="">Seleccionar descuento</option>
+                          <option v-for="option in discountOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
+                        </select>
+                      </label>
+                      <label v-if="discountType === 'manual'" class="payment-field"><span>Unidad</span>
+                        <select v-model="discountMode" @change="discountValue = ''">
+                          <option value="percent">Porcentaje</option><option value="amount">Monto en lempiras</option>
+                        </select>
+                      </label>
+                      <label v-if="discountType === 'senior'" class="payment-field">
+                        <span>Valor del descuento</span>
+                        <span class="payment-with-icon"><span>%</span><input :value="discountOption.rate.toFixed(2)" readonly></span>
+                      </label>
+                      <label v-if="discountType === 'senior'" class="payment-field">
+                        <span>Número de identidad <b>*</b></span>
+                        <input :value="discountIdentity" inputmode="numeric" maxlength="20" autocomplete="off"
+                          @input="digitsOnly($event); discountIdentity = $event.target.value">
+                      </label>
+                      <label v-else-if="discountOption" class="payment-field"><span>Valor del descuento</span>
+                        <span class="payment-with-icon"><span>{{ discountMode === 'amount' ? 'L' : '%' }}</span>
+                          <input v-if="discountType === 'manual'" :value="discountValue" inputmode="decimal" maxlength="10"
+                            :aria-invalid="Boolean(discountValue && discountCents === null)"
+                            @input="discountValue = filterPaymentAmount($event)">
+                          <input v-else :value="discountOption.rate.toFixed(2)" readonly>
+                        </span>
+                        <small v-if="discountValue && discountCents === null" class="field-error">{{ discountMode === 'amount' ? 'Ingresa un monto mayor que cero y hasta el subtotal.' : 'Ingresa un porcentaje mayor que cero y hasta 100 %.' }}</small>
+                      </label>
+                      <div v-if="discountType === 'senior'" class="payment-field payment-discount-preview senior-consumption">
+                        <strong>Consumo de la persona beneficiaria</strong>
+                        <small v-if="seniorItems.length && !Object.keys(seniorPortions).length">Indica cuántas unidades consumió la persona para calcular el descuento.</small>
+                        <small v-if="!seniorItems.length">No hay productos con un desglose de ISV disponible para aplicar el descuento.</small>
+                        <label v-for="item in seniorItems" :key="item.detalle_id" class="payment-field">
+                          <span>{{ item.producto }} · hasta {{ Number(item.cantidad) }} unidades</span>
+                          <input type="number" min="0" :max="Math.floor(Number(item.cantidad))" step="1" :value="seniorPortions[item.detalle_id] ?? 0"
+                            @input="setSeniorPortion(item.detalle_id, $event.target.value)">
+                        </label>
+                      </div>
+                      <label v-if="discountType === 'senior'" class="payment-field payment-discount-preview senior-consumption">
+                        <span>Fecha de nacimiento <b>*</b></span>
+                        <input v-model="seniorBirthDate" type="date" :max="todayInBranch()" @blur="birthDateTouched = true"
+                          :aria-invalid="Boolean((seniorBirthDate || birthDateTouched) && birthDateStatus.error)"
+                          aria-describedby="senior-birth-date-status">
+                        <span id="senior-birth-date-status" v-show="seniorBirthDate || birthDateTouched" class="payment-field" role="status">
+                          <span v-if="birthDateStatus.age !== null">
+                            Edad: {{ birthDateStatus.age }} {{ birthDateStatus.age === 1 ? 'año' : 'años' }}
+                          </span>
+                          <small v-if="birthDateStatus.error" class="field-error">{{ birthDateStatus.error }}</small>
+                          <small v-else class="senior-eligible">Cumple el requisito de edad para el descuento de tercera edad.</small>
+                        </span>
+                      </label>
+                      <small v-if="discountType === 'promotion' && !promotionCalculation" class="field-error payment-discount-preview">La promoción requiere el desglose de ISV de los productos.</small>
+                      <small v-if="['manual', 'business'].includes(discountType)" class="payment-discount-preview">Este descuento aún no está habilitado para cobros.</small>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <dl class="payment-summary payment-totals">
+                <div>
+                  <dt>{{ paymentTaxSummary ? 'Subtotal sin ISV' : 'Subtotal' }}</dt>
+                  <dd>{{ money.format(paymentTaxSummary?.subtotal ?? paymentSubtotal / 100) }}</dd>
+                </div>
+                <div class="payment-discount-total"><dt>Descuentos y rebajas<span v-if="discountEnabled && discountOption"> ({{ discountOption.name }})</span></dt>
+                  <dd>{{ discountEnabled && discountCents === null ? '—' : money.format(discountCents ? -discountCents / 100 : 0) }}</dd></div>
+                <div><dt>ISV 15 %</dt><dd>{{ paymentTaxSummary ? money.format(Number(paymentTaxSummary.isv15) - (discountEnabled ? (appliedCalculation?.tax15 ?? 0) / 100 : 0)) : '—' }}</dd></div>
+                <div><dt>ISV 18 %</dt><dd>{{ paymentTaxSummary ? money.format(Number(paymentTaxSummary.isv18) - (discountEnabled ? (appliedCalculation?.tax18 ?? 0) / 100 : 0)) : '—' }}</dd></div>
+                <div><dt>Propina{{ tipRate === null ? '' : ' (' + tipRate + '%)' }}</dt><dd>{{ tipCents === null ? '—' : money.format(tipCents / 100) }}</dd></div>
+                <div><dt>{{ discountEnabled && !['senior', 'promotion'].includes(discountType) ? 'Total previsto' : 'Total a cobrar' }}</dt><dd>{{ previewPaymentTotal === null ? '—' : money.format(previewPaymentTotal / 100) }}</dd></div>
+              </dl>
+              <section v-if="paymentMethod !== 'transfer'" class="payment-fields" :class="{ 'payment-card-fields': paymentMethod === 'card' }" aria-labelledby="payment-details-title">
+                <h3 id="payment-details-title"><IconoAplicacion :name="paymentDetails.icon" />{{ paymentDetails.title }}</h3>
+                <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
+                <template v-if="paymentMethod === 'cash'">
+                  <label class="payment-field"><span>Monto recibido <b>*</b></span><span class="payment-with-icon"><span>L</span><input :value="cashReceived" @input="cashReceived = filterPaymentAmount($event)" inputmode="decimal" maxlength="10" required></span></label>
+                  <label class="payment-field"><span>{{ displayedChange < 0 ? 'Monto faltante' : 'Cambio' }}{{ discountEnabled && !['senior', 'promotion'].includes(discountType) ? ' (previsto)' : '' }}</span><output :class="{ 'payment-change-positive': displayedChange !== null && displayedChange >= 0 }">{{ displayedChange === null ? '—' : money.format(Math.abs(displayedChange) / 100) }}</output></label>
+                </template>
+                <template v-else-if="paymentMethod === 'card'">
+                  <label class="payment-field"><span>Marca de la tarjeta</span><select name="brand"><option value="">Seleccionar tipo</option><option>Visa</option><option>Mastercard</option><option>American Express</option><option>Otra</option></select></label>
+                  <label class="payment-field"><span>Banco / Emisor</span><select name="bank"><option value="">Seleccionar banco</option><option v-for="bank in cardBanks" :key="bank">{{ bank }}</option></select></label>
+                  <label class="payment-field"><span>Últimos 4 dígitos</span><input name="lastFour" inputmode="numeric" @input="digitsOnly" pattern="[0-9]{4}" maxlength="4" placeholder="Ej. 1234" autocomplete="off"></label>
+                  <label class="payment-field"><span class="payment-authorization-label">Número de autorización</span><input name="authorization" inputmode="numeric" @input="digitsOnly" pattern="[0-9]{1,10}" maxlength="10" placeholder="Ej. 654321" autocomplete="off"></label>
+                  <label class="payment-field payment-wide">
+                    <span>Adjuntar voucher (opcional)</span>
+                    <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.pdf" aria-describedby="payment-voucher-hint" @change="validateAttachment($event.target)">
+                    <small id="payment-voucher-hint">PNG, JPG o PDF (máx. 5 MB)</small>
+                  </label>
+                </template>
+              </section>
+              <details class="payment-extras">
+                <summary>Cajero y notas</summary>
+                <label class="payment-field">
+                  <span>Usuario (Cajero) <b>*</b></span>
+                  <span class="payment-with-icon"><IconoAplicacion name="user" /><input :value="session.usuario.nombre" readonly></span>
+                </label>
+                <label class="payment-field payment-notes">
+                  <span><IconoAplicacion name="list" />Notas (opcional)</span>
+                  <textarea v-model="paymentNotes" maxlength="200" :placeholder="paymentDetails.note" :rows="paymentMethod === 'transfer' ? 1 : 2"></textarea>
+                  <small>{{ paymentNotes.length }} / 200</small>
+                </label>
+              </details>
+              <p v-if="paymentError" role="alert">{{ paymentError }}</p>
+              <p v-else-if="!savingPayment && paymentBlockReason" role="status">{{ paymentBlockReason }}</p>
+              <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
+              <footer>
+                <!-- Botón «Cancelar». Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. -->
+                <button type="button" class="secondary-button" :disabled="savingPayment" @click="cancelPayment">Cancelar</button>
+                <button type="submit" class="primary-button" :disabled="savingPayment || Boolean(paymentBlockReason)"><IconoAplicacion name="check" />{{ savingPayment ? 'Procesando…' : 'Procesar cobro' }}</button>
+              </footer>
+            </form>
+          </section>
         </component>
       </div>
       <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
       <dialog ref="pdfDialog" class="cart-confirm-dialog cashier-pdf-dialog" aria-labelledby="cashier-pdf-title" @close="clearPdf">
         <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header><h2 id="cashier-pdf-title">{{ pdfTitle }}</h2><button class="icon-button" type="button" aria-label="Cerrar documento" autofocus @click="pdfDialog.close()"><IconoAplicacion name="close" /></button></header>
+        <p v-if="pdfPaymentConfirmed" class="payment-success" role="status">Su cobro ha sido procesado.</p>
+        <p v-if="['en_cola', 'pendiente', 'enviando'].includes(pdfReceiptPrintStatus)" role="status">Comprobante enviado a la cola de la impresora de precuentas.</p>
+        <p v-else-if="pdfReceiptPrintStatus === 'enviado'" role="status">El servicio de impresión aceptó el comprobante. Si el papel no salió, pulsa Reenviar a impresora.</p>
+        <p v-else-if="pdfReceiptPrintStatus === 'incierto'" role="alert">La impresora no confirmó el envío. Revisa si el comprobante salió en la impresora.</p>
+        <p v-else-if="pdfReceiptPrintStatus === 'fallido'" role="alert">El servicio de impresión reportó un fallo. Revisa la estación de precuentas.</p>
+        <p v-else-if="pdfReceiptPrintStatus === 'no_enviado'" role="alert">El comprobante no se pudo enviar a la impresora de precuentas. Puedes imprimirlo desde esta ventana.</p>
         <p v-if="pdfLoading" role="status">Generando el documento…</p>
         <p v-if="pdfError" role="alert">{{ pdfError }}</p>
         <p v-if="selected && pdfTitle === 'Precuenta' && printMessage" role="status">{{ printMessage }}</p>
@@ -788,14 +1033,13 @@ onBeforeUnmount(() => {
         <footer v-if="pdfDownload" class="paid-document-actions cashier-preview-actions">
           <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
           <template v-if="selected?.pagada && pdfTitle === 'Precuenta'">
-            <!-- Botón «Ver recibo de pago». Arma el recibo con el importe, el cajero, la fecha y el método de pago antes de mostrarlo en A4. -->
-            <button type="button" class="secondary-button" @click="viewPaidReceipt"><IconoAplicacion name="receipt" />Ver recibo de pago</button>
+            <button v-if="selected.comprobante_interno?.length" type="button" class="secondary-button" @click="viewPaidReceipt"><IconoAplicacion name="receipt" />Ver comprobante interno</button>
             <!-- Botón «Abrir». Prepara los datos de adjunto, ventana que usa esta operación. -->
             <button v-if="proofUrl" type="button" class="secondary-button" @click="attachmentDialog.showModal()"><IconoAplicacion name="eye" />Abrir {{ proofLabel }}</button>
           </template>
           <!-- Botón «Imprimir». Carga las páginas del recibo antes de pedir al navegador que las imprima. -->
-          <button v-if="receiptPreview" type="button" class="secondary-button" @click="printDocumentPreview">
-            <IconoAplicacion name="print" />Imprimir recibo
+          <button v-if="receiptPreview" type="button" class="secondary-button" :disabled="printingReceipt" @click="printDocumentPreview">
+            <IconoAplicacion name="print" />{{ canResendReceipt ? 'Reenviar a impresora' : 'Imprimir comprobante' }}
           </button>
           <button v-if="selected && pdfTitle === 'Precuenta'" type="button"
             class="primary-button" :disabled="printing" @click="printPrebill">
@@ -816,105 +1060,7 @@ onBeforeUnmount(() => {
         </footer>
       </dialog>
       <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-      <dialog ref="paymentDialog" class="cart-confirm-dialog cashier-payment" aria-labelledby="cashier-payment-title" @cancel="savingPayment && $event.preventDefault()" @close="paymentAccount = null; paymentKey = null">
-        <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-        <header class="payment-heading">
-          <h2 id="cashier-payment-title"><IconoAplicacion name="receipt" />Registrar cobro</h2>
-          <!-- Botón «Cerrar». Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. -->
-          <button type="button" class="payment-close" aria-label="Cerrar" autofocus :disabled="savingPayment" @click="paymentDialog.close()"><IconoAplicacion name="close" /></button>
-        </header>
-        <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
-        <form v-if="paymentAccount" @input="paymentError = ''" @submit.prevent="savePayment">
-          <dl class="payment-summary">
-            <div><IconoAplicacion name="receipt" /><dt>Precuenta:</dt><dd>{{ code(paymentAccount) }}</dd></div>
-            <div v-if="paymentMethod === 'transfer'"><dt>Total a cobrar:</dt><dd>{{ money.format(paymentTotal / 100) }}</dd></div>
-          </dl>
-          <label class="payment-field">
-            <span>Usuario (Cajero) <b>*</b></span>
-            <span class="payment-with-icon"><IconoAplicacion name="user" /><input :value="session.usuario.nombre" readonly></span>
-          </label>
-          <fieldset class="payment-methods">
-            <legend>Método de pago <b>*</b></legend>
-            <div class="payment-options">
-              <label v-for="method in paymentMethods" :key="method.id">
-                <input v-model="paymentMethod" type="radio" name="payment-method" :value="method.id">
-                <IconoAplicacion :name="method.icon" />
-                {{ method.label }}
-                <IconoAplicacion v-if="paymentMethod === method.id" class="payment-check" name="check" />
-              </label>
-            </div>
-          </fieldset>
-          <section v-if="paymentMethod === 'transfer'" class="payment-fields" aria-labelledby="payment-details-title">
-            <h3 id="payment-details-title"><IconoAplicacion :name="paymentDetails.icon" />{{ paymentDetails.title }}</h3>
-            <label class="payment-field"><span>Banco / Entidad <b>*</b></span><select name="bank" required><option value="">Seleccionar banco</option><option v-for="bank in banks" :key="bank">{{ bank }}</option></select></label>
-            <label class="payment-field"><span>Número de referencia <b>*</b></span><input name="reference" required maxlength="60" placeholder="Ej. 9876543210" autocomplete="off"></label>
-            <label class="payment-field payment-wide"><span>Nombre del titular / remitente <b>*</b></span><span class="payment-with-icon"><IconoAplicacion name="user" /><input name="sender" required maxlength="120" @input="$event.target.value = $event.target.value.replace(/[^\p{L}\p{M} .'’\x2d]/gu, '')" placeholder="Ej. Juan Carlos Pérez"></span></label>
-            <label class="payment-field"><span>Fecha de transferencia <b>*</b></span><input name="date" type="date" :min="transferDate" :max="transferDate" required></label>
-            <label class="payment-field"><span>Hora <b>*</b></span><span class="payment-with-icon"><input ref="transferTime" name="time" type="time" required><button type="button" class="payment-close" aria-label="Abrir selector de hora" @click="openTimePicker"><IconoAplicacion name="clock" /></button></span></label>
-            <label class="payment-field payment-wide">
-              <span>Comprobante (opcional)</span>
-              <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.pdf" aria-describedby="payment-file-hint" @change="validateAttachment($event.target)">
-              <small id="payment-file-hint">PNG, JPG o PDF (máx. 5 MB)</small>
-            </label>
-            <label class="payment-field"><span>Estado de la transferencia <b>*</b></span><select name="transferStatus" required><option value="">Seleccionar estado</option><option>Confirmada</option><option>En validación</option><option>Pendiente</option></select></label>
-          </section>
-          <section class="payment-tip" :class="{ 'payment-tip-transfer': paymentMethod === 'transfer' }" aria-labelledby="payment-tip-title">
-            <h3 id="payment-tip-title"><IconoAplicacion name="coins" />Propina</h3>
-            <label class="payment-field">
-              <span>Monto de propina (opcional)</span>
-              <span class="payment-with-icon"><span>L</span><input ref="tipInput"
-                :value="customTip" inputmode="decimal" maxlength="10" placeholder="0.00"
-                @focus="customTip === '0' && $event.target.select()"
-                @input="tipRate = null; customTip = filterPaymentAmount($event)"></span>
-            </label>
-            <div class="payment-tip-options">
-              <button v-for="rate in [5, 10, 15, null]" :key="rate ?? 'other'" type="button"
-                :aria-pressed="tipRate === rate" @click="chooseTipRate(rate)">{{ rate === null ? 'Otro' : rate + '%' }}</button>
-            </div>
-          </section>
-          <dl class="payment-summary payment-totals">
-            <div>
-              <dt>{{ paymentTaxSummary ? 'Subtotal sin ISV' : 'Subtotal' }}</dt>
-              <dd>{{ money.format(paymentTaxSummary?.subtotal ?? paymentSubtotal / 100) }}</dd>
-            </div>
-            <div><dt>ISV 15 %</dt><dd>{{ paymentTaxSummary ? money.format(paymentTaxSummary.isv15) : '—' }}</dd></div>
-            <div><dt>ISV 18 %</dt><dd>{{ paymentTaxSummary ? money.format(paymentTaxSummary.isv18) : '—' }}</dd></div>
-            <div><dt>Propina{{ tipRate === null ? '' : ' (' + tipRate + '%)' }}</dt><dd>{{ tipCents === null ? '—' : money.format(tipCents / 100) }}</dd></div>
-            <div><dt>Total a cobrar</dt><dd>{{ money.format(paymentTotal / 100) }}</dd></div>
-          </dl>
-          <section v-if="paymentMethod !== 'transfer'" class="payment-fields" :class="{ 'payment-card-fields': paymentMethod === 'card' }" aria-labelledby="payment-details-title">
-            <h3 id="payment-details-title"><IconoAplicacion :name="paymentDetails.icon" />{{ paymentDetails.title }}</h3>
-            <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
-            <template v-if="paymentMethod === 'cash'">
-              <label class="payment-field"><span>Monto recibido <b>*</b></span><span class="payment-with-icon"><span>L</span><input :value="cashReceived" @input="cashReceived = filterPaymentAmount($event)" inputmode="decimal" maxlength="10" required></span></label>
-              <label class="payment-field"><span>{{ changeCents < 0 ? 'Monto faltante' : 'Cambio' }}</span><output>{{ changeCents === null ? '—' : money.format(Math.abs(changeCents) / 100) }}</output></label>
-            </template>
-            <template v-else-if="paymentMethod === 'card'">
-              <label class="payment-field"><span>Marca de la tarjeta</span><select name="brand"><option value="">Seleccionar tipo</option><option>Visa</option><option>Mastercard</option><option>American Express</option><option>Otra</option></select></label>
-              <label class="payment-field"><span>Banco / Emisor</span><select name="bank"><option value="">Seleccionar banco</option><option v-for="bank in cardBanks" :key="bank">{{ bank }}</option></select></label>
-              <label class="payment-field"><span>Últimos 4 dígitos</span><input name="lastFour" inputmode="numeric" @input="digitsOnly" pattern="[0-9]{4}" maxlength="4" placeholder="Ej. 1234" autocomplete="off"></label>
-              <label class="payment-field"><span class="payment-authorization-label">Número de autorización</span><input name="authorization" inputmode="numeric" @input="digitsOnly" pattern="[0-9]{1,10}" maxlength="10" placeholder="Ej. 654321" autocomplete="off"></label>
-              <label class="payment-field payment-wide">
-                <span>Adjuntar voucher (opcional)</span>
-                <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.pdf" aria-describedby="payment-voucher-hint" @change="validateAttachment($event.target)">
-                <small id="payment-voucher-hint">PNG, JPG o PDF (máx. 5 MB)</small>
-              </label>
-            </template>
-          </section>
-          <label class="payment-field payment-notes">
-            <span><IconoAplicacion name="list" />Notas (opcional)</span>
-            <textarea v-model="paymentNotes" maxlength="200" :placeholder="paymentDetails.note" :rows="paymentMethod === 'transfer' ? 1 : 2"></textarea>
-            <small>{{ paymentNotes.length }} / 200</small>
-          </label>
-          <p v-if="paymentError" role="alert">{{ paymentError }}</p>
-          <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
-          <footer>
-            <!-- Botón «Cancelar». Conserva la referencia de la ventana de cobro y los datos de la cuenta que se está cobrando. -->
-            <button type="button" class="secondary-button" :disabled="savingPayment" @click="paymentDialog.close()">Cancelar</button>
-            <button type="submit" class="primary-button" :disabled="savingPayment || tipCents === null || paymentTotal > 999999999 || paymentMethod === 'cash' && (changeCents === null || changeCents < 0)"><IconoAplicacion name="check" />{{ savingPayment ? 'Registrando…' : 'Registrar cobro' }}</button>
-          </footer>
-        </form>
-      </dialog>
+
     </main>
   </EstructuraSistema>
 </template>
@@ -1033,18 +1179,6 @@ onBeforeUnmount(() => {
 .cashier-facts dd { margin: 2px 0 0; font-size: .79rem; font-weight: 700; overflow-wrap: anywhere; }
 /* Ajusta el tamaño y el espacio de «cajero · detalle». */
 .cashier-detail h3 { margin: 0 0 10px; font-size: 1rem; }
-.cashier-items { border: 1px solid var(--cash-border); border-radius: 8px; }
-.cashier-items table { border-collapse: collapse; min-width: 280px; }
-.cashier-items thead { background: var(--cash-accent); color: #fff; }
-.cashier-items tbody th { font-weight: 600; }
-.cashier-line-tax {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 12px;
-  margin-top: 4px;
-  color: var(--cash-muted);
-  font-weight: 400;
-}
 .cashier-tax-summary { margin: 10px 0 0; }
 .cashier-tax-summary div {
   display: flex;
@@ -1053,8 +1187,6 @@ onBeforeUnmount(() => {
   padding: 4px 10px;
 }
 .cashier-tax-summary dd { margin: 0; font-weight: 600; }
-.cashier-items tbody tr + tr { border-top: 1px solid var(--cash-border); }
-.cashier-items tr > :not(:first-child) { text-align: end; white-space: nowrap; }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · total». */
 .cashier-total {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 12px;
@@ -1072,6 +1204,8 @@ onBeforeUnmount(() => {
 .cashier-pdf-pages img + img { margin-top: 8px; }
 /* Ajusta el aspecto de «cajero · página». */
 .cashier-page :focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
+.cashier-page .cashier-select:focus { outline: none; }
+.cashier-page .cashier-select:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .cashier-page :is(input, select, textarea):focus-visible { outline-offset: 0; }
 .cashier-filters label:focus-within { border-color: var(--cash-muted); }
 .cashier-filters label :is(input, select):focus-visible { outline: none; }
@@ -1093,19 +1227,24 @@ onBeforeUnmount(() => {
   /* Ajusta la posición y la distribución de «cajero · filtros». */
   .cashier-filters { grid-template-columns: minmax(0, 1fr); }
 }
-.cashier-payment {
-  width: min(650px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
-  padding: clamp(14px, 2.4vw, 26px);
+.cashier-checkout .cashier-payment {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  padding: clamp(12px, 1.5vw, 22px);
+  container-type: inline-size;
+  overscroll-behavior: contain;
   border-radius: 18px;
   overflow: auto;
 }
-.cashier-payment form { display: grid; gap: 14px; }
+.cashier-payment form { display: grid; gap: 10px; }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
 .payment-heading, .payment-heading h2, .payment-summary div, .payment-fields h3 {
   display: flex; align-items: center; gap: 10px;
 }
-.payment-heading { justify-content: space-between; margin-bottom: 16px; }
+.payment-heading { justify-content: space-between; margin-bottom: 8px; }
+.cashier-payment .payment-heading h2 { margin: 0; }
 .payment-heading h2 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.85rem); }
 .payment-heading h2 svg { width: 32px; height: 32px; color: var(--cash-accent); }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pago». */
@@ -1156,6 +1295,37 @@ onBeforeUnmount(() => {
   font-size: 1rem;
 }
 .payment-tip h3 svg { width: 24px; height: 24px; color: var(--cash-accent); }
+.payment-discount-panel { padding-block: 6px 10px; gap: 4px; }
+.payment-discount-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.payment-discount-switch {
+  position: relative; width: 44px; min-height: 44px; border: 0; padding: 0; background: transparent;
+}
+.payment-discount-switch::before, .payment-discount-switch::after {
+  content: ''; position: absolute; border-radius: 20px;
+}
+.payment-discount-switch::before { inset: 11px 0; background: var(--cash-muted); }
+.payment-discount-switch::after { width: 16px; height: 16px; inset: 14px auto auto 3px; background: white; }
+.payment-discount-switch[aria-checked="true"]::before { background: var(--cash-accent); }
+.payment-discount-switch[aria-checked="true"]::after { inset-inline-start: 25px; }
+.payment-discount-collapse { display: grid; grid-template-rows: 0fr; }
+.payment-discount-collapse.is-expanded { grid-template-rows: 1fr; }
+.payment-discount-clip { min-height: 0; overflow: clip; overflow-clip-margin: 4px; opacity: 0; }
+.payment-discount-collapse.is-expanded > .payment-discount-clip { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .payment-discount-collapse { transition: grid-template-rows 220ms cubic-bezier(.2, .7, .3, 1); }
+  .payment-discount-clip { transition: opacity 160ms ease; }
+}
+.payment-discount-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.senior-consumption { width: 100%; }
+.payment-discount-preview { grid-column: 1 / -1; justify-self: start; }
+.payment-discount-total dd, .payment-field .senior-eligible { color: #12704d; }
+.payment-field #senior-birth-date-status .field-error { color: #b91c28; }
+:global(html[data-theme="dark"]) .payment-discount-total dd,
+:global(html[data-theme="dark"]) .payment-field .senior-eligible { color: #a1ebcb; }
+:global(html[data-theme="dark"]) .payment-field #senior-birth-date-status .field-error { color: #ff8d9d; }
+@media (max-width: 440px) {
+  .payment-discount-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .payment-tip .payment-with-icon { gap: 14px; }
 .payment-tip-transfer .payment-with-icon {
   width: clamp(min(100%, 160px), 40%, 100%);
@@ -1225,14 +1395,26 @@ onBeforeUnmount(() => {
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · notas». */
 .payment-notes > span { display: flex; gap: 6px; align-items: center; }
 .cashier-payment p { margin: 0; }
-.cashier-payment footer { flex-wrap: wrap; }
-.cashier-payment footer button { min-height: 44px; min-width: min(135px, 100%); }
-.cashier-payment footer .primary-button { min-width: min(220px, 100%); }
+.cashier-payment footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 8px; }
+.cashier-payment footer button { min-height: 44px; min-width: 0; padding-inline: 8px; }
+.cashier-payment footer .secondary-button { background: var(--cash-border); color: var(--cash-ink); }
+.payment-heading .payment-close { flex: 0 0 44px; border: 1px solid var(--cash-border); border-radius: 50%; }
+.cashier-payment > form > .payment-summary:not(.payment-totals) { padding: 5px 10px; }
+.cashier-payment .payment-summary:not(.payment-totals) svg { width: 18px; height: 18px; }
+.cashier-payment .payment-summary:not(.payment-totals) dd { font-size: 1rem; }
+.cashier-payment .payment-totals { padding: 6px; gap: 0; }
+.cashier-payment .payment-totals > div { padding-block: 2px; }
+.cashier-payment .payment-totals > div:last-child { margin-top: 3px; padding-block: 5px; }
+.cashier-payment .payment-change-positive { background: #d9f4e6; border-color: #a1d9bd; }
+:global(html[data-theme="dark"]) .cashier-payment .payment-change-positive { background: #183e32; border-color: #346956; }
+.payment-extras { font-size: .875rem; color: var(--cash-muted); }
+.payment-extras summary { cursor: pointer; padding-block: 5px; }
+.payment-extras > label { margin-top: 8px; }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 480px) {
   /* Ajusta la posición y la distribución de «pago · campos». */
   .payment-fields { grid-template-columns: minmax(0, 1fr); }
-  .cashier-payment footer button { flex: 1 1 auto; }
+  .cashier-payment footer .primary-button svg { width: 18px; height: 18px; }
 }
 /* Cobradas */
 .cashier-paid .cashier-card { padding: clamp(12px, 1.4vw, 20px); }
@@ -1246,8 +1428,8 @@ onBeforeUnmount(() => {
 .cashier-recent-dialog { width: min(650px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: var(--cash-ink); }
 .cashier-ticket {
   --ticket-edge: 8px;
-  width: min(38rem, calc(100% - 1.5rem));
-  max-height: calc(100dvh - 1.5rem);
+  min-width: 0;
+  max-height: inherit;
   border: 0;
   border-radius: 0;
   color: var(--cash-ink);
@@ -1260,17 +1442,75 @@ onBeforeUnmount(() => {
   padding: calc(10px + var(--ticket-edge)) clamp(10px, 3vw, 20px);
 }
 .cashier-ticket:focus { outline: none; }
-.cashier-ticket::backdrop { background: #17243d55; }
+.cashier-checkout {
+  --checkout-gutter: clamp(12px, 2vw, 24px);
+  width: min(38rem, calc(100% - 2 * var(--checkout-gutter)));
+  max-width: none;
+  max-height: calc(100dvh - max(var(--checkout-gutter), env(safe-area-inset-top)) - max(var(--checkout-gutter), env(safe-area-inset-bottom)));
+  position: fixed;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cash-ink);
+}
+.cashier-checkout::backdrop { background: #17243d55; }
+.cashier-checkout.is-processing-payment { display: grid; gap: 12px; }
+.payment-success { margin-block: 0 12px; color: #12704d; }
+:global(html[data-theme="dark"]) .payment-success { color: #a1ebcb; }
+@media (min-width: 65rem) {
+  .cashier-checkout[open] {
+    --checkout-gap: 12px;
+    display: grid;
+    width: min(81rem, calc(100% - 2 * var(--checkout-gutter)));
+    gap: var(--checkout-gap);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .cashier-checkout.is-processing-payment { height: calc(100dvh - 2 * var(--checkout-gutter)); }
+  .cashier-checkout .cashier-ticket { transform: translateX(calc(50% + var(--checkout-gap) / 2)); }
+  .cashier-checkout.is-processing-payment .cashier-ticket { transform: translateX(0); }
+}
+@container (min-width: 390px) {
+  .payment-tip:has(.payment-tip-options) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: end;
+  }
+  .payment-tip:has(.payment-tip-options) h3 { grid-column: 1 / -1; }
+  .payment-tip-transfer .payment-with-icon { width: 100%; }
+}
+@media (max-width: 64.999rem) {
+  .cashier-checkout.is-processing-payment { overflow: auto; }
+  .cashier-checkout.is-processing-payment > :is(.cashier-ticket, .cashier-payment) {
+    max-height: none;
+    overflow: visible;
+  }
+}
 .cashier-ticket .cashier-detail-heading { padding-bottom: 8px; border-bottom: 1px dashed var(--cash-border); }
 .cashier-ticket .cashier-detail-heading h2 { font-size: clamp(1.25rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
 .cashier-ticket .cashier-pending::before { content: none; }
 .cashier-ticket .paid-header-facts > div { grid-template-columns: minmax(0, 1fr); }
 .cashier-ticket .paid-header-facts :is(dt, dd) { grid-column: 1; }
 .cashier-ticket .cashier-items { max-height: min(18rem, 40dvh); overflow: auto; }
-.cashier-ticket .cashier-actions { border-top-style: dashed; }
+.cashier-ticket .cashier-tax-summary {
+  margin-top: 16px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--cash-border);
+}
+.cashier-ticket .cashier-actions {
+  justify-content: center;
+  border-top-style: dashed;
+}
 .cashier-preview-action { --action-ink: #23479a; --action-bg: #e9efff; }
 .cashier-print-action { --action-ink: #85400c; --action-bg: #fff4e5; }
 .cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action) {
+  flex: 0 1 12.5rem;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 12px;
+  white-space: normal;
   background: var(--action-bg);
   color: var(--action-ink);
   border: 1px solid var(--action-ink);
@@ -1279,7 +1519,15 @@ onBeforeUnmount(() => {
   filter: brightness(.94);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cashier-ticket[open] { animation: cashier-ticket-in 230ms ease-out; }
+  .cashier-checkout[open] { animation: cashier-ticket-in 230ms ease-out; }
+  @media (min-width: 65rem) {
+    .cashier-checkout .cashier-ticket { transition: transform 240ms ease-out; }
+    .cashier-checkout .cashier-payment { animation: cashier-payment-reveal 240ms ease-out; }
+    @keyframes cashier-payment-reveal {
+      from { clip-path: inset(0 0 0 calc(50% - var(--checkout-gap) / 2)); }
+      to { clip-path: inset(0); }
+    }
+  }
   @keyframes cashier-ticket-in {
     from { opacity: 0; transform: translateY(-12px); }
   }
@@ -1296,6 +1544,10 @@ onBeforeUnmount(() => {
 .cashier-date-line { display: block; white-space: nowrap; }
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container (max-width: 420px) {
+  .cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action) { flex: 1 1 8.5rem; }
+  .cashier-ticket .cashier-actions .primary-button { flex-basis: 100%; }
+  .cashier-payment footer button { white-space: normal; }
+  .payment-options label { overflow-wrap: anywhere; }
   /* Ajusta la posición y la distribución de «cajero». */
   .cashier-facts.paid-header-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .paid-header-facts div:nth-child(3) { border-inline-start: 0; }

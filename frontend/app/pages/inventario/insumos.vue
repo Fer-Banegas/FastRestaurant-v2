@@ -653,6 +653,7 @@ async function registerSupply(changes){
  }
 }
 await initialRead
+const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePagedList(categoryRows,10,[categorySearch])
 </script>
 <template>
  <!-- Usa el componente EstructuraSistema para el funcionamiento de insumos. -->
@@ -802,9 +803,9 @@ await initialRead
     <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
     <table class="inventory-list-table">
      <thead><tr><th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Modalidad de almacenamiento</th><th scope="col">Conservación permitida</th><th scope="col">Unidad de medida</th><th scope="col">Comentarios</th><th scope="col">Acciones</th></tr></thead>
-     <tbody>
+     <tbody v-preserve-table-scroll="categoryPage">
       <!-- Repite esta fila una vez por cada registro disponible. -->
-      <tr v-for="category in categoryRows" :key="category.id">
+      <tr v-for="category in visibleCategoryRows" :key="category.id">
        <td class="supply-code">{{ category.code }}</td><td><strong>{{ category.name }}</strong><small v-if="category.inactive" class="supply-row-status">Inactiva</small></td>
        <td>{{ categoryModeLabel(category.mode) }}</td>
        <td>{{ categoryOptionLabels(category.conservation,conservationOptions) }}</td>
@@ -823,6 +824,7 @@ await initialRead
      </tbody>
     </table>
    </div>
+<PaginacionSistema v-if="categoryPages>1" v-model="categoryPage" :pages="categoryPages" label="Paginación de categorías"></PaginacionSistema>
    <p class="supply-manager-total"><strong>Total de categorías: {{ categoriesInMode.length }}</strong><span v-if="categorySearch.trim()"> · Mostrando {{ categoryRows.length }}</span></p>
   </section>
  </dialog>
@@ -899,7 +901,7 @@ await initialRead
     <thead>
      <tr><th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Categoría</th><th scope="col">Modalidad</th><th scope="col">Unidad</th><th scope="col">Stock mínimo</th><th scope="col">Proveedor de referencia</th><th scope="col">Perecedero</th><th v-if="canCreate || canEdit" scope="col">Acciones</th></tr>
     </thead>
-    <tbody>
+    <tbody v-preserve-table-scroll="page">
      <!-- Repite esta fila una vez por cada registro disponible. -->
      <tr v-for="p in visibleRows" :key="p.id">
       <td class="supply-code">{{ p.code }}</td>

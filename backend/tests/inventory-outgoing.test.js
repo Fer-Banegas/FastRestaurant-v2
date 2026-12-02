@@ -128,7 +128,8 @@ test('baja parcial por lote queda pendiente y solo otro supervisor puede aplicar
  await c.query("INSERT INTO usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)",[s.empresa_id,s.sucursal_id,approver.id,role.id]);
  const reviewer={...s,usuario_id:approver.id};
  const lot=(await lossCatalog(s,input.source,c)).lots[0];
- const body={operation:randomUUID(),location:input.source,reason:'Parte del lote dañada',rows:[{id:lot.id,version:lot.version,quantity:'4.5'}]};
+ const body={operation:randomUUID(),location:input.source,reason:'Producto dañado',comment:'Parte del lote dañada',rows:[{id:lot.id,version:lot.version,quantity:'4.5'}]};
+ await assert.rejects(requestLoss(reviewer,validateLoss({...body,direct:true}),c),{status:403});
  const request=await requestLoss(s,validateLoss(body),c);
  const stock=async()=>(await c.query('SELECT cantidad::text FROM existencias WHERE id=$1',[lot.id])).rows[0].cantidad;
  assert.equal(await stock(),'30.000000');
@@ -147,6 +148,39 @@ test('baja parcial por lote queda pendiente y solo otro supervisor puede aplicar
  await c.query('SET CONSTRAINTS ALL IMMEDIATE');
  assert.equal((await c.query('SELECT count(*)::int n FROM movimientos_inventario WHERE clave_operacion=$1',[body.operation])).rows[0].n,1);
  assert.equal((await c.query('SELECT count(*)::int n FROM movimientos_inventario WHERE clave_operacion=$1',[stale.codigo.slice(5)])).rows[0].n,0);
+
+ const freshLot=(await lossCatalog(s,input.source,c)).lots[0];
+ const pendingWhileValid=await requestLoss(s,validateLoss({...body,operation:randomUUID(),
+  rows:[{id:lot.id,version:freshLot.version,quantity:'1'}]}),c);
+ await c.query(`UPDATE lotes_insumos SET fecha_vencimiento=CURRENT_DATE-2
+  WHERE id=(SELECT lote_id FROM existencias WHERE id=$1)`,[lot.id]);
+ await assert.rejects(reviewLoss(reviewer,pendingWhileValid.id,{decision:'approve'},c),{status:409,message:/retiro completo/});
+ await assert.rejects(requestLoss(s,validateLoss({...body,operation:randomUUID(),
+  rows:[{id:lot.id,version:freshLot.version,quantity:'1'}]}),c),{status:409,message:/retiro completo/});
+ const expired=await requestLoss(s,validateLoss({...body,operation:randomUUID(),
+  rows:[{id:lot.id,version:freshLot.version,quantity:'25.5'}]}),c);
+ assert.equal((await reviewLoss(reviewer,expired.id,{decision:'approve'},c)).estado,'aplicado');
+ assert.equal(await stock(),'0.000000');
+}));
+
+test('baja directa autorizada aplica una sola vez y conserva el responsable',()=>fixture(async(c,s,input)=>{
+ const {lossCatalog,requestLoss,validateLoss}=await import('../src/repositories/inventory-loss.repository.js');
+ const catalog=await lossCatalog(s,input.source,c);
+ assert.equal(catalog.directLoss,true);
+ const lot=catalog.lots[0];
+ const body=validateLoss({direct:true,operation:randomUUID(),location:input.source,
+  reason:'Producto dañado',comment:'Prueba transaccional',rows:[{id:lot.id,version:lot.version,quantity:'4.5'}]});
+ const result=await requestLoss(s,body,c);
+ assert.equal(result.estado,'aplicado');
+ assert.deepEqual(await requestLoss(s,body,c),result);
+ await assert.rejects(requestLoss(s,{...body,direct:false},c),{status:409});
+ await c.query('SET CONSTRAINTS ALL IMMEDIATE');
+ const {rows:[adjustment]}=await c.query('SELECT baja_directa,solicitado_por,revisado_por FROM ajustes_inventario WHERE id=$1',[result.id]);
+ assert.deepEqual(adjustment,{baja_directa:true,solicitado_por:s.usuario_id,revisado_por:s.usuario_id});
+ const {rows:[stock]}=await c.query('SELECT cantidad::text FROM existencias WHERE id=$1',[lot.id]);
+ assert.equal(stock.cantidad,'25.500000');
+ const {rows:movements}=await c.query('SELECT usuario_id FROM movimientos_inventario WHERE clave_operacion=$1',[body.operation]);
+ assert.deepEqual(movements,[{usuario_id:s.usuario_id}]);
 }));
 
 test('El destino incompatible bloquea salida y cierre sin descontar stock',()=>fixture(async(c,s,input,catalog)=>{

@@ -1,6 +1,21 @@
 /* Composición fluida compartida: tabletas en ambas orientaciones, sin zoom de página. */
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con dashboard-workspace. */
-.dashboard-workspace{container:sistema/inline-size;min-width:0}.dashboard-shell{--shell-sidebar-width:clamp(184px,17vw,236px)}
+.dashboard-workspace{container:sistema/inline-size;min-width:0}.dashboard-shell{--shell-sidebar-width:clamp(208px,17vw,236px)}
+@media (781px <= width <= 1200px) {
+  .dashboard-shell > .dashboard-sidebar .sidebar-content { padding-inline: 12px; }
+  .dashboard-shell > .dashboard-sidebar .dashboard-nav .nav-children { margin-inline-start: 9px; }
+  .dashboard-shell > .dashboard-sidebar .dashboard-nav .nav-children > :is(a, button) {
+    gap: 8px;
+    padding-inline: 8px;
+    font-size: .9375rem;
+    min-height: 44px;
+  }
+  .dashboard-shell > .dashboard-sidebar .dashboard-nav .nav-children > :is(a, button) > svg {
+    width: 16px;
+    height: 16px;
+  }
+  .dashboard-shell > .dashboard-sidebar .dashboard-nav .nav-count { flex-shrink: 0; }
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(min-width:781px){/* Ajusta la posición y la distribución de los elementos que coinciden con dashboard-shell. */ .dashboard-shell:not(.sidebar-hidden){grid-template-columns:var(--shell-sidebar-width) minmax(0,1fr)}.dashboard-shell>.dashboard-sidebar{width:var(--shell-sidebar-width)}.sidebar-brand .brand-name{font-size:clamp(15px,1.2vw,18px)}/* Ajusta la posición y la distribución de los elementos que coinciden con dashboard-shell. */ .dashboard-shell.sidebar-hidden{grid-template-columns:0px minmax(0,1fr)}}
 :is(.dashboard-main,.new-order-main,.tables-main,.inventory-main,.management-main){min-width:0;width:100%;padding:clamp(14px,1.7vw,26px)}
@@ -72,7 +87,12 @@
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(pointer:coarse){/* Ajusta el tamaño y el espacio de los elementos que coinciden con management-main. */ :is(.management-main,.inventory-main,.new-order-main,.tables-main,.dashboard-main) :is(button,input:not([type=checkbox]):not([type=radio]),select){min-height:44px}.quantity-control{min-height:44px}.quantity-control button{min-width:34px}}
 /* Ventanas: aprovechan el alto disponible y mantienen acceso al cierre. */
-dialog{box-sizing:border-box;max-width:calc(100vw - 20px);max-height:calc(100dvh - 20px);overscroll-behavior:contain}
+dialog {
+  box-sizing: border-box;
+  max-width: calc(100vw - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right)));
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom)));
+  overscroll-behavior: contain;
+}
 .inventory-entry-modal{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);padding:clamp(10px,1.2vw,18px)}
 .inventory-entry-modal .inventory-modal-heading{top:calc(-1 * clamp(10px,1.2vw,18px));padding:7px 0;margin-bottom:8px;min-height:44px}
 .inventory-entry-modal .inventory-page-heading h1{font-size:clamp(23px,2.2vw,30px)}
@@ -96,7 +116,7 @@ dialog{box-sizing:border-box;max-width:calc(100vw - 20px);max-height:calc(100dvh
  .form-section{padding:16px}.login-card{padding:36px 20px 24px}.login-header .brand-name{font-size:23px}.login-header .brand-mark{width:45px;height:47px}.login-header .brand-subtitle{font-size:13px}.login-header h2{font-size:25px}.login-header>p{font-size:16px}/* Ajusta el tamaño y el espacio de «formulario · opciones». */ .form-options{flex-wrap:wrap;gap:12px;font-size:13px}
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:649px){/* Ajusta el tamaño y el espacio de «inventario». */ :is(.inventory-heading-actions,.management-controls,.tables-heading-actions){width:100%;flex-wrap:wrap}dialog{max-width:calc(100vw - 12px)}.inventory-entry-modal{width:calc(100vw - 12px)}.inventory-entry-modal .inventory-pack-grid>label:nth-child(-n+2){display:flex}.inventory-entry-modal .inventory-pack-grid textarea{min-height:100px}}
+@media(max-width:649px){/* Ajusta el tamaño y el espacio de «inventario». */ :is(.inventory-heading-actions,.management-controls,.tables-heading-actions){width:100%;flex-wrap:wrap}.inventory-entry-modal{width:calc(100vw - 12px)}.inventory-entry-modal .inventory-pack-grid>label:nth-child(-n+2){display:flex}.inventory-entry-modal .inventory-pack-grid textarea{min-height:100px}}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(prefers-reduced-motion:reduce){/* Ajusta el aspecto de los elementos que coinciden con dashboard-shell. */ .dashboard-shell,.dashboard-sidebar{transition:none}}
 /* Login compacto: conserva ambos paneles también en ventanas de tableta de poca altura. */
@@ -370,3 +390,22 @@ html[data-theme=dark] .storage-manager{--storage-bg:#22232e;--storage-row:#282b3
 .mobile-navigation .sidebar-content{box-sizing:border-box;min-height:100%;padding-bottom:max(18px,env(safe-area-inset-bottom,0px))}
 
 .mobile-navigation{height:100vh;height:100dvh;max-height:100dvh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}
+
+/* Los módulos se adaptan al ancho útil del área de trabajo con la barra lateral abierta. */
+@container sistema (max-width: 620px) {
+  :is(.stat-grid, .report-metrics, .device-preview-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.financial-charts, .supply-charts, .users-columns, .order-layout, .order-review-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .order-layout .current-order { position: static; }
+}
+@container sistema (max-width: 350px) {
+  .device-preview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) and (max-width: 1024px) {
+  :is(.dashboard-workspace, .login-shell) :is(input:not([type="range"]), select, textarea) {
+    font-size: max(1rem, 16px);
+  }
+}

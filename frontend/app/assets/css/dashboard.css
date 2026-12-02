@@ -11,9 +11,54 @@
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:780px){/* Ajusta la posición y la distribución de los elementos que coinciden con sidebar-toggle. */ .sidebar-toggle{display:none}.dashboard-shell.sidebar-hidden{grid-template-columns:minmax(0,1fr)}}
 
-/* Mantiene ambas pistas del grid para interpolar el ancho sin saltos. */
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(min-width:781px){/* Ajusta la posición y la distribución de los elementos que coinciden con dashboard-shell. */ .dashboard-shell{grid-template-columns:236px minmax(0,1fr);transition:grid-template-columns 240ms cubic-bezier(.2,.65,.3,1)}.dashboard-shell.sidebar-hidden{grid-template-columns:0px minmax(0,1fr)}.dashboard-shell>.dashboard-sidebar,.dashboard-shell.sidebar-hidden>.dashboard-sidebar{display:block;width:var(--shell-sidebar-width,236px);min-width:0;overflow-x:hidden;transition:transform 240ms cubic-bezier(.2,.65,.3,1),opacity 200ms ease,visibility 240ms;transform:translateX(0);opacity:1;visibility:visible}.dashboard-shell.sidebar-hidden>.dashboard-sidebar{transform:translateX(-100%);opacity:0;visibility:hidden;pointer-events:none}}
+/* La barra conserva su ancho mientras se desliza y la cuadrícula acompaña su borde. */
+@media(min-width:781px){
+ .dashboard-shell{grid-template-columns:var(--shell-sidebar-width,236px) minmax(0,1fr)}
+ .dashboard-shell.sidebar-hidden{grid-template-columns:0px minmax(0,1fr)}
+ .dashboard-shell>.dashboard-sidebar,.dashboard-shell.sidebar-hidden>.dashboard-sidebar{
+  display:block;
+  width:var(--shell-sidebar-width,236px);
+  min-width:0;
+  overflow-x:hidden;
+  transform:translateX(0);
+ }
+ .dashboard-shell.sidebar-hidden>.dashboard-sidebar{
+  transform:translateX(-100%);
+  visibility:hidden;
+  pointer-events:none;
+ }
+ .dashboard-shell.animate-sidebar:not(.compact-navigation){
+  --sidebar-duration:330ms;
+  --sidebar-easing:cubic-bezier(.22,.8,.22,1);
+  transition:grid-template-columns var(--sidebar-duration) var(--sidebar-easing);
+ }
+ .dashboard-shell.animate-sidebar:not(.compact-navigation)>.dashboard-sidebar{
+  transition:transform var(--sidebar-duration) var(--sidebar-easing),visibility 0s;
+ }
+ .dashboard-shell.animate-sidebar.sidebar-hidden:not(.compact-navigation)>.dashboard-sidebar{
+  transition-delay:0s,var(--sidebar-duration);
+ }
+ .sidebar-toggle-line{
+  transform-box:view-box;
+  transition:transform 240ms cubic-bezier(.22,.8,.22,1);
+ }
+ .sidebar-toggle-line-top{transform-origin:12px 6px}
+ .sidebar-toggle-line-middle{transform-origin:12px 12px}
+ .sidebar-toggle-line-bottom{transform-origin:12px 18px}
+ .sidebar-toggle:is(:hover,:focus-visible),.animate-sidebar .sidebar-toggle{
+  --arrow-top:translate(-4px,3px) rotate(-45deg) scaleX(.53);
+  --arrow-bottom:translate(-4px,-3px) rotate(45deg) scaleX(.53);
+  --arrow-shaft:scaleX(.875);
+ }
+ .sidebar-hidden .sidebar-toggle{
+  --arrow-top:translate(4px,3px) rotate(45deg) scaleX(.53);
+  --arrow-bottom:translate(4px,-3px) rotate(-45deg) scaleX(.53);
+  --arrow-shaft:scaleX(.875);
+ }
+ .sidebar-toggle-line-top{transform:var(--arrow-top,none)}
+ .sidebar-toggle-line-middle{transform:var(--arrow-shaft,none)}
+ .sidebar-toggle-line-bottom{transform:var(--arrow-bottom,none)}
+}
 .mobile-navigation[open]{animation:sidebar-enter 240ms cubic-bezier(.2,.65,.3,1)}/* Define las etapas de la animación para que el cambio se vea continuo. */ @keyframes sidebar-enter{from{transform:translateX(-100%);opacity:0}to{transform:translateX(0);opacity:1}}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(prefers-reduced-motion:reduce){/* Ajusta el aspecto de los elementos que coinciden con dashboard-shell. */ .dashboard-shell,.dashboard-shell>.dashboard-sidebar,.dashboard-shell.sidebar-hidden>.dashboard-sidebar{transition:none}.mobile-navigation[open]{animation:none}}
+@media(prefers-reduced-motion:reduce){/* Ajusta el aspecto de los elementos que coinciden con dashboard-shell. */ .dashboard-shell.animate-sidebar:not(.compact-navigation),.dashboard-shell.animate-sidebar:not(.compact-navigation)>.dashboard-sidebar,.sidebar-toggle-line{transition:none}.mobile-navigation[open]{animation:none}}

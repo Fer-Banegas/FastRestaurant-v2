@@ -3,14 +3,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {notificationPopoverPlacement} from '../../frontend/app/utils/notificationPopoverPlacement.js';
 /* Comprueba el caso descrito y falla si el resultado no coincide. */
-test('Notificaciones: ancho 20% mayor, borde derecho alineado con la campana y altura limitada al menú',()=>{
- const p=notificationPopoverPlacement({left:1200,right:1244,bottom:70},{width:1600,height:1000},340);
- assert.equal(p.width,'251px');assert.equal(Number.parseFloat(p.left)+251,1244);assert.equal(p.top,'70px');assert.equal(p.maxHeight,'270px');
+test('Notificaciones: panel amplio con el borde derecho alineado con la campana',()=>{
+ const p=notificationPopoverPlacement({left:1200,right:1244,bottom:70},{width:1600,height:1000});
+ assert.equal(p.width,'420px');assert.equal(Number.parseFloat(p.left)+420,1244);assert.equal(p.top,'70px');assert.equal(p.maxHeight,'540px');
 });
 test('El panel no se sale de pantallas móviles ni crece por encima del límite compacto',()=>{
  for(const width of [280,360,768]){
   const p=notificationPopoverPlacement({left:20,right:64,bottom:70},{width,height:700});
-  assert.ok(parseFloat(p.left)>=12);assert.ok(parseFloat(p.left)+parseFloat(p.width)<=width-12);assert.ok(parseFloat(p.maxHeight)<=320);
+  assert.ok(parseFloat(p.left)>=12);assert.ok(parseFloat(p.left)+parseFloat(p.width)<=width-12);assert.ok(parseFloat(p.maxHeight)<=540);
  }
 });
 

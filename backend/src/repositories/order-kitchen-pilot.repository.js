@@ -118,7 +118,7 @@ export async function dispatchKitchenPilot(session,body,connection){
    JOIN sucursales s ON (s.empresa_id,s.id)=(x.empresa_id,x.sucursal_id)
    WHERE x.empresa_id=$1 AND x.sucursal_id=$2 AND x.ubicacion_id=$3 AND x.insumo_id=ANY($4)
     AND x.cantidad-x.cantidad_reservada>=1 AND NOT l.bloqueado
-    AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= (clock_timestamp() AT TIME ZONE s.zona_horaria)::date)
+    AND NOT lote_inventario_vencido(l.fecha_vencimiento,s.zona_horaria,statement_timestamp())
    ORDER BY x.insumo_id,l.fecha_vencimiento NULLS LAST,l.creado_en,x.id FOR UPDATE OF x,l`,[...scope,origins[0].id,ingredients.map(item=>item.id)]);
   const consumption=[];
   for(const item of ingredients){

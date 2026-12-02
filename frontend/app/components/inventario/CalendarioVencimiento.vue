@@ -11,6 +11,8 @@ const props = defineProps({
   hastaHoy: Boolean,
   zonaHoraria: { type: String, default: 'America/Tegucigalpa' },
   ocultarTextoVacio: Boolean,
+  invalid: Boolean,
+  describedBy: String,
 })
 const emit = defineEmits(['opening'])
 const fecha = defineModel({ type: String, default: '' })
@@ -144,6 +146,7 @@ function aplicarFechaYHora() {
     <span>{{ label }}{{ required ? ' *' : '' }}</span>
     <button type="button" class="calendario-entrada" aria-haspopup="dialog"
       :aria-label="label + ': ' + valorVisible"
+      :aria-invalid="invalid || undefined" :aria-describedby="describedBy"
       @click="abrir">
       <span v-if="fecha || !ocultarTextoVacio">{{ valorVisible }}</span>
       <IconoAplicacion name="calendar" class="calendario-icono" aria-hidden="true" />

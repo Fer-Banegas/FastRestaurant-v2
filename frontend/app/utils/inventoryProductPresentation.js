@@ -15,9 +15,9 @@ const normalized=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').to
 /* Prepara los datos de inventario, producto que usa esta operación. */
 export function inventoryProductPresentation(product){
  if(product.presentacion_tipo&&product.contenido_presentacion&&product.unidad_contenido){
-  if(product.presentacion_tipo==='caja'&&product.unidad?.toUpperCase()==='UNIDAD'&&product.unidad_contenido.toUpperCase()==='UNIDAD')return {...product,nombreVisible:product.nombre,unidadVisible:`Caja/cartón de ${plain(product.contenido_presentacion)} unidades`,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:'unidades'}
+  if(product.presentacion_tipo==='caja'&&product.unidad?.toUpperCase()==='UNIDAD'&&product.unidad_contenido.toUpperCase()==='UNIDAD')return {...product,nombreVisible:product.nombre,unidadVisible:`Caja/cartón de ${plain(product.contenido_presentacion)} unidades`,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),vencidoVisible:plain(product.vencido??null),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:'unidades'}
   const suffix=product.unidad_contenido.toLowerCase(),count=product.presentacion_tipo!=='granel'
-  return {...product,nombreVisible:product.nombre,unidadVisible:count?`${plain(product.contenido_presentacion)} ${suffix} / ${product.presentacion_tipo}`:suffix,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:count?({caja:'cajas',bote:'botes',saco:'sacos',arroba:'arrobas',porcion:'porciones',unidad:'unidades'}[product.presentacion_tipo]):suffix}
+  return {...product,nombreVisible:product.nombre,unidadVisible:count?`${plain(product.contenido_presentacion)} ${suffix} / ${product.presentacion_tipo}`:suffix,fisicoVisible:plain(product.fisico),disponibleVisible:plain(product.disponible),vencidoVisible:plain(product.vencido??null),minimoVisible:plain(product.minimo),esConteo:false,pesoDefinido:true,etiquetaCantidad:count?({caja:'cajas',bote:'botes',saco:'sacos',arroba:'arrobas',porcion:'porciones',unidad:'unidades'}[product.presentacion_tipo]):suffix}
  }
  const weight=product.nombre.match(/\s+(\d+(?:[.,]\d+)?)\s*g\s*$/i)
  const name=product.nombre.replace(/\s+\d+(?:[.,]\d+)?\s*g\s*$/i,'').replace(/\b(?:porcionad[oa]s?|brut[oa]s?|crud[oa]s?|congelad[oa]s?)\b/gi,'').replace(/\ba granel\b/gi,'').replace(/\s+/g,' ').trim()
@@ -33,5 +33,5 @@ export function inventoryProductPresentation(product){
    convert=value=>{const q=scaled(value);if(q===null)return value===null?'Sin definir':'—';const grams=base==='KG'?q*1000n:q;return useOunces?gramsToOunces(grams):decimal(grams)}
   }else unit=base.toLowerCase()
  }
- return {...product,nombreVisible:name,unidadVisible:unit,fisicoVisible:convert(product.fisico),disponibleVisible:convert(product.disponible),minimoVisible:convert(product.minimo),esConteo:isCount,pesoDefinido:!isCount||Boolean(weight)}
+ return {...product,nombreVisible:name,unidadVisible:unit,fisicoVisible:convert(product.fisico),disponibleVisible:convert(product.disponible),vencidoVisible:convert(product.vencido??null),minimoVisible:convert(product.minimo),esConteo:isCount,pesoDefinido:!isCount||Boolean(weight)}
 }

@@ -2,8 +2,9 @@
 import {readCashShifts,writeCashShift} from '../repositories/cash-shift.repository.js';
 import {registerCashierPayment} from '../repositories/cashier-payment.repository.js';
 import {getTestAccount,addTestConsumption,printTestAccount} from '../repositories/test-accounts.repository.js';
-import {listOrderHistory,getOrderHistoryDetail,getOrderAccount,listActiveAccounts,countActiveAccounts,countPendingCashierAccounts,listPendingCashierAccounts,getPendingCashierAccount,listPaidCashierAccounts,getPaidCashierAccount,getTransferAttachment,requestPrebill,finishAccountService} from '../repositories/active-accounts.repository.js';
+import {listOrderHistory,getOrderHistoryDetail,printExternalOrderDocument,getOrderAccount,listActiveAccounts,countActiveAccounts,countPendingCashierAccounts,listPendingCashierAccounts,getPendingCashierAccount,listPaidCashierAccounts,getPaidCashierAccount,getTransferAttachment,printInternalCashierReceipt,requestPrebill,finishAccountService} from '../repositories/active-accounts.repository.js';
 import {requestKitchenPrint} from '../repositories/kitchen-print.repository.js';
+import {cancelTableReservation,listUpcomingTableReservations,reserveOrderTable} from '../repositories/order-draft.repository.js';
 import * as drafts from '../controllers/order-draft.controller.js';
 import {Router} from 'express';
 import {requireBrowserIntent,requireSession} from '../middleware/auth.js';
@@ -24,14 +25,22 @@ router.post('/mesas/ubicaciones',requireBrowserIntent,drafts.saveLocation);
 const operational=(action, send = (res,result) => res.json(result))=>async(req,res,next)=>{
  try{send(res.set('Cache-Control','private, no-store'),await action(req.session,req.body,req))}
  catch(error){
-  if(error instanceof ReceiptError)return res.status(error.status).json({message:error.message,...(error.reason?{code:error.reason}:{}),...(error.recoverSelection?{recoverSelection:error.recoverSelection}:{})});
+  if(error.constraint==='lote_inventario_vencido')return res.status(409).json({message:'Un lote venció. Vuelve a consultar la disponibilidad.'});
+  if(error instanceof ReceiptError)return res.status(error.status).json({message:error.message,...(error.reason?{code:error.reason}:{}),...(error.recoverSelection?{recoverSelection:error.recoverSelection}:{}),
+    ...(error.insufficientSupplyIds?{insufficientSupplyIds:error.insufficientSupplyIds}:{})});
   next(error);
  }
 };
 /* Reúne las cuentas abiertas y las vistas de prueba que el usuario puede consultar. */
+router.get('/mesas/:id/reservas',operational((session,_body,req)=>listUpcomingTableReservations(session,req.params.id)));
+router.post('/mesas/:id/reservas/:reservaId/cancelar',requireBrowserIntent,
+ operational((session,_body,req)=>cancelTableReservation(session,req.params.id,req.params.reservaId)));
+router.post('/mesas/reservas',requireBrowserIntent,operational((session,body)=>reserveOrderTable(session,body)));
 router.get('/cuentas',operational(listActiveAccounts));
 router.get('/cuentas/activas/contador',operational(countActiveAccounts));
-router.get('/historial',operational((session,_body,req)=>listOrderHistory(session,req.query.pagina)));
+router.get('/externos/activos/:id',operational((session,_body,req)=>getOrderHistoryDetail(session,req.params.id,'external-active')));
+router.post('/externos/:id/imprimir',requireBrowserIntent,operational((session,body,req)=>printExternalOrderDocument(session,req.params.id,body)));
+router.get('/historial',operational((session,_body,req)=>listOrderHistory(session,req.query.pagina,req.query)));
 router.get('/historial/:id',operational((session,_body,req)=>getOrderHistoryDetail(session,req.params.id)));
 /* Consulta las cajas asignadas, los turnos propios, los cierres de la sucursal y los cobros recientes del turno. */
 router.get('/caja/turnos',operational(readCashShifts));
@@ -45,6 +54,8 @@ router.get('/caja/pendientes/:id',operational((session,_body,req)=>getPendingCas
 router.get('/caja/cobradas',operational(listPaidCashierAccounts));
 /* Carga la cuenta cobrada junto con la precuenta archivada, las comandas y el comprobante disponible. */
 router.get('/caja/cobradas/:id',operational((session,_body,req)=>getPaidCashierAccount(session,req.params.id)));
+router.post('/caja/cobradas/:id/comprobante-interno/imprimir',requireBrowserIntent,
+  operational((session,body,req)=>printInternalCashierReceipt(session,req.params.id,body)));
 /* Entrega el comprobante del cobro para abrirlo o descargarlo. */
 router.get('/caja/cobradas/:id/comprobante',operational(
   async (session,_body,req)=>({file:await getTransferAttachment(session,req.params.id), download:req.query.descargar === '1'}),
@@ -86,6 +97,7 @@ router.get('/piloto/estado',(req,res)=>res.json({product:canDispatchKitchenPilot
 router.post('/piloto/enviar',requireBrowserIntent,async(req,res,next)=>{
  try{res.json(await dispatchKitchenPilot(req.session,req.body))}
  catch(error){
+  if(error.constraint==='lote_inventario_vencido')return res.status(409).json({message:'Un lote venció. Vuelve a consultar la disponibilidad.'});
   if(error instanceof ReceiptError)return res.status(error.status).json({message:error.message,...(error.reason?{code:error.reason}:{})});
   next(error);
  }

@@ -803,6 +803,8 @@ function finishReceipt(){successDialog.value?.close();if(props.embedded)emit('co
 async function newReceipt(){receiptDetailRequest=null;receiptFile.value=null;receiptPrintError.value='';clearStoredDraft();draftNotice.value='';lastEdit=0;emit('draft');Object.assign(sharedSupplier,{enabled:false,name:''});rows.value=[fresh()];errors.value={};snapshot.value=null;saved.value=null;requestBody=null;saveError.value='';header.hora=horaLocal();header.documento='';header.observaciones='';header.adjunto=null;await remoteDraft.load();refreshCatalog();refreshLocations()}
 await Promise.all([initialLocations, initialCatalog])
 capturaCompacta.value = pantallaCaptura?.matches ?? false
+const reviewPageSize = 10
+const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedList(() => snapshot.value?.rows ?? [], reviewPageSize, [snapshot])
 </script>
 <template>
  <component :is="embedded?'div':EstructuraSistema" v-if="session" view="inventario"><main class="inventory-main inventory-entry-main" :class="{'entry-compact-capture':capturaCompacta}"><header class="inventory-page-heading entry-page-heading">
@@ -954,7 +956,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
   <div><dt>Comentarios:</dt> <dd>{{ snapshot.header.observaciones?.trim() || 'N/A' }}</dd></div>
  </dl>
  <div class="entry-review-summary">
- <div class="entry-review-table-scroll entry-desktop-only"><table class="entry-review-table"><thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Inventario actual</th><th>A ingresar</th><th>Inventario nuevo</th><th>Costo unitario</th><th>Total de ingreso</th><th>Proveedor</th><th>Vencimiento</th><th>Observaciones</th></tr></thead><tbody><tr v-for="(r,index) in snapshot.rows" :key="r.id" class="inventory-entry-review"><td>{{ index+1 }}</td><td>{{ r.codigo }}</td><td><strong>{{ r.nombre }}</strong></td><td><strong>{{ r.currentLabel }} {{ r.unitLabel }}</strong></td><td>{{ r.cantidad }} {{ r.incomingUnit }}</td><td>{{ r.projectedLabel }} {{ r.unitLabel }}</td><td>L {{ r.costo }} / {{ r.priceUnit }}</td><td><strong>{{ r.lineTotal }}</strong></td><td>{{ r.proveedor }}</td><td>{{ r.vencimiento || 'No declarado' }}</td><td>{{ combinedObservations(r) || 'Sin observaciones' }}<small v-if="r.lote">Lote: {{ r.lote }}</small></td></tr></tbody></table></div>
+ <div class="entry-review-table-scroll entry-desktop-only"><table class="entry-review-table"><thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Inventario actual</th><th>A ingresar</th><th>Inventario nuevo</th><th>Costo unitario</th><th>Total de ingreso</th><th>Proveedor</th><th>Vencimiento</th><th>Observaciones</th></tr></thead><tbody v-preserve-table-scroll="reviewPage"><tr v-for="(r,index) in reviewRows" :key="r.id" class="inventory-entry-review"><td>{{ (reviewPage - 1) * reviewPageSize + index + 1 }}</td><td>{{ r.codigo }}</td><td><strong>{{ r.nombre }}</strong></td><td><strong>{{ r.currentLabel }} {{ r.unitLabel }}</strong></td><td>{{ r.cantidad }} {{ r.incomingUnit }}</td><td>{{ r.projectedLabel }} {{ r.unitLabel }}</td><td>L {{ r.costo }} / {{ r.priceUnit }}</td><td><strong>{{ r.lineTotal }}</strong></td><td>{{ r.proveedor }}</td><td>{{ r.vencimiento || 'No declarado' }}</td><td>{{ combinedObservations(r) || 'Sin observaciones' }}<small v-if="r.lote">Lote: {{ r.lote }}</small></td></tr></tbody></table></div>
  <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
  <table class="receipt-mobile-review" aria-label="Listado de productos de la carga">
   <thead>
@@ -966,10 +968,10 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
     <th scope="col">Subtotal</th>
    </tr>
   </thead>
-  <tbody>
+  <tbody v-preserve-table-scroll="reviewPage">
    <!-- Repite esta fila una vez por cada registro disponible. -->
-   <tr v-for="(r,index) in snapshot.rows" :key="r.id">
-    <td>{{ index + 1 }}</td>
+   <tr v-for="(r,index) in reviewRows" :key="r.id">
+    <td>{{ (reviewPage - 1) * reviewPageSize + index + 1 }}</td>
     <th scope="row">{{ r.nombre }}</th>
     <td>{{ r.cantidad }} {{ r.incomingUnit }}</td>
     <td class="entry-review-unit-cost">
@@ -991,6 +993,7 @@ capturaCompacta.value = pantallaCaptura?.matches ?? false
  </table>
  <div class="entry-review-total entry-desktop-only"><span class="entry-review-count"><IconoAplicacion name="box" aria-hidden="true" />{{ snapshot.rows.length }} {{ snapshot.rows.length === 1 ? 'producto' : 'productos' }}</span><strong>Total: {{ snapshot.total }}</strong></div>
  </div>
+ <PaginacionSistema v-if="reviewPages > 1" v-model="reviewPage" :pages="reviewPages" label="Paginación de insumos en revisión" />
  <p class="inventory-preview-note entry-review-note">Al confirmar declaras que los productos recibidos están íntegros. Se registrarán en la ubicación indicada; la fecha y hora definitivas las asignará el servidor.</p></div>
  <p v-if="saveError" role="alert" class="inventory-validation-banner">{{ saveError }}</p><footer class="entry-review-footer"><BotonRegresarInventario  :disabled="saving" @click="dialog.close()">Volver a Editar</BotonRegresarInventario><button type="button" class="inventory-primary-button" :disabled="saving||!canReceive" @click="confirm">{{ saving?'Registrando…':'Confirmar y Registrar Inventario' }}</button></footer></dialog>
  </main></component>

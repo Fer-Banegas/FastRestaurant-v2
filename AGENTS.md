@@ -110,3 +110,7 @@ El 09/11/2026 el propietario autorizó salidas documentadas de materia prima en 
 ## Preferencia de interfaz
 
 Al cambiar entre pestañas o categorías, usar cuando encaje una transición breve y perceptible como la del Historial de inventario. Deslizar el indicador activo y mostrar el contenido con un fundido y un desplazamiento vertical suave de unos 200 ms. Respetar la preferencia de movimiento reducido. Reutilizar el patrón en vistas similares o cuando el usuario lo solicite.
+
+## Excepción temporal autorizada para bajas de inventario
+
+Solo las bajas de inventario pueden aplicarse directamente con el permiso efectivo `inventario.bajas.aplicar_directa`. En esta etapa se concede exclusivamente a `admin.prueba` en test mediante la semilla manual 027 y un rol de uso específico. Las demás cuentas y los demás ajustes conservan la revisión por un supervisor distinto. Cuando estén listas las cuentas individuales de Don Marco, Judith y Sebastián, retirar la concesión provisional y asignar el permiso únicamente a esas tres identidades verificadas en su ámbito autorizado. Mantener confirmación explícita, versiones de lote, idempotencia, transacción y auditoría. La migración 034 mantiene la estructura equivalente en test/dev y la concesión de test no se promueve a dev.

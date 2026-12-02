@@ -1,14 +1,16 @@
 /* Este archivo reúne la consulta de las cuentas de mesa y el paso de una precuenta a Caja. */
 import {prebillLines} from '../../../shared/prebill.mjs';
 import {loadCashierCommands} from './cashier-document.repository.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { pool } from '../config/database.js';
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
+import { orderHistoryBounds } from '../services/order-history-period.js';
 import { draftUuid } from '../services/order-draft.validation.js';
-import { queuePrebill } from './kitchen-print.repository.js';
+import { queuePrebill, queuePrebillStationTicket } from './kitchen-print.repository.js';
 
 const active = "('confirmado','en_preparacion','listo','servido')";
 const completedService = 'terminar_servicio_mesa';
+const externalCheckout = 'finalizar_con_precuenta';
 const fail = (status, message) => { throw new ReceiptError(status, message); };
 const scoped = s => {
   const permissions = s.branch.permisos;
@@ -106,6 +108,9 @@ export async function getPaidCashierAccount(s,id) {
   const {rows:[payment]} = await pool.query(`SELECT e.ocurrido_en AS pagado_en,
     e.datos->>'method' AS metodo,e.datos->>'total' AS total,e.datos->>'propina' AS propina,cashier.nombre_completo AS cajero,
     NULLIF(e.datos->>'notes','') AS notas,
+    e.datos->'comprobante_interno' AS comprobante_interno,
+    e.datos->'descuento_tercera_edad' AS descuento_tercera_edad,
+    e.datos->'descuento_promocion' AS descuento_promocion,
     CASE e.datos->>'method'
       WHEN 'card' THEN jsonb_build_object(
         'marca',NULLIF(e.datos#>>'{details,brand}',''),
@@ -123,15 +128,18 @@ export async function getPaidCashierAccount(s,id) {
     LEFT JOIN respaldos_cobro r ON (e.empresa_id,e.sucursal_id,e.id)=(r.empresa_id,r.sucursal_id,r.evento_cobro_id)
     WHERE e.empresa_id=$1 AND e.sucursal_id=$2 AND e.pedido_id=$3 AND e.accion='cobrar_cuenta_mesa'`,
   [s.empresa_id,s.sucursal_id,id]);
-  const {precuenta,comandas,...paymentInfo} = payment;
+  const {precuenta,comandas,comprobante_interno,...paymentInfo} = payment;
   const accountWithEstimates = await addEstimatedIsv(s,account,pool);
   const hasBreakdown = accountWithEstimates.items.some(item => item.tasa_isv !== null || item.isv_estimado);
-  const precuenta_caja = hasBreakdown || paymentInfo.propina != null
+  const precuenta_caja = (comprobante_interno || paymentInfo.descuento_tercera_edad) && precuenta ? precuenta : (hasBreakdown || paymentInfo.propina != null
     ? prebillLines({
       ...accountWithEstimates,propina:paymentInfo.propina,total_con_propina:paymentInfo.total,
     },{includeEstimates:true})
-    : precuenta?.filter(line => !line.startsWith('Destino: '));
-  return {...account, precuenta_caja, cobro:paymentInfo, comprobante:attachment ?? null,
+    : precuenta?.filter(line => !line.startsWith('Destino: ')));
+  const recibo = comprobante_interno ?? prebillLines({
+    ...accountWithEstimates, descuento_tercera_edad:paymentInfo.descuento_tercera_edad, propina:paymentInfo.propina,
+  }, {includeEstimates:true,payment:{...paymentInfo,recibido:paymentInfo.datos_pago?.recibido}});
+  return {...account, precuenta_caja, comprobante_interno:recibo, cobro:paymentInfo, comprobante:attachment ?? null,
     respaldo:precuenta ? {precuenta,comandas} : null,
     comandas_historicas:precuenta ? [] : await loadCashierCommands(pool,[s.empresa_id,s.sucursal_id],account)};
 }
@@ -178,9 +186,13 @@ export async function listAccounts(s, pendingOnly = false, db = pool) {
   return rows;
 }
 
+const externalActiveOrder = `p.empresa_id=$1 AND p.sucursal_id=$2
+  AND ($4::boolean OR $3 IN (p.tomado_por,p.creado_por,p.confirmado_por))
+  AND p.tipo IN ('delivery','pickup') AND p.estado IN ${active}`;
+
 export async function countActiveAccounts(s, db = pool) {
   const {rows:[result]} = await db.query(`WITH cuentas AS (${roots})
-    SELECT count(*)::int AS count FROM cuentas a
+    SELECT (count(*) + (SELECT count(*) FROM pedidos p WHERE ${externalActiveOrder}))::int AS count FROM cuentas a
     WHERE NOT EXISTS (
       SELECT 1 FROM pedidos_eventos ev WHERE ev.empresa_id=$1 AND ev.sucursal_id=$2
         AND ev.pedido_id=a.id AND ev.accion=$5
@@ -226,24 +238,43 @@ export async function listActiveAccounts(s) {
       WHERE ev.empresa_id=$1 AND ev.sucursal_id=$2 AND ev.pedido_id=a.id AND ev.accion=$5) servicio ON true
     WHERE (COALESCE(servicio.ocurrido_en,cobro.ocurrido_en) AT TIME ZONE a.zona_horaria)::date
       = (CURRENT_TIMESTAMP AT TIME ZONE a.zona_horaria)::date AND ${cashShiftPending}`,[...scoped(s),completedService]);
-  return {accounts:[...new Map([...accounts,...paidToday].map(account=>[account.id,account])).values()]};
+  const {rows: external} = await pool.query(`SELECT p.id,p.codigo,b.resultado->>'folio' AS folio,
+    p.tipo,p.cliente_nombre AS cliente,p.confirmado_en,p.estado,u.nombre_completo AS mesero,
+    CASE WHEN $5::boolean THEN (SELECT sum(d.importe_original)::text FROM pedidos_detalle d
+      WHERE (d.empresa_id,d.sucursal_id,d.pedido_id)=(p.empresa_id,p.sucursal_id,p.id) AND d.estado<>'cancelado') END AS total,
+    false AS servicio_terminado
+    FROM pedidos p JOIN usuarios u ON (u.empresa_id,u.id)=(p.empresa_id,p.tomado_por)
+    LEFT JOIN borradores_pedido b ON (b.empresa_id,b.sucursal_id,b.usuario_id,b.operacion)
+      =(p.empresa_id,p.sucursal_id,p.confirmado_por,p.clave_operacion)
+    WHERE ${externalActiveOrder} ORDER BY p.confirmado_en DESC NULLS LAST,p.id LIMIT 100`,
+  [...scoped(s),s.branch.permisos.includes('dashboard.finanzas.ver')]);
+  return {accounts:[...new Map([...accounts,...paidToday,...external].map(account=>[account.id,account])).values()]};
 }
 
-/* La lista y el detalle comparten el mismo corte de caja y alcance de pedidos. */
-const archivedOrder = `p.empresa_id=$1 AND p.sucursal_id=$2 AND p.estado='finalizado'
+const historyScope = `p.empresa_id=$1 AND p.sucursal_id=$2
   AND ($4::boolean OR $3 IN (p.tomado_por,p.creado_por,p.confirmado_por))`;
+const archivedState = `(p.estado='finalizado' OR (p.tipo IN ('delivery','pickup') AND p.estado='cancelado'))`;
+const archivedOrder = `${historyScope} AND ${archivedState}`;
+const historicalOrder = `${historyScope} AND (${archivedState} OR (
+  p.estado<>'borrador' AND coalesce(p.confirmado_en,p.creado_en) <
+    ((CURRENT_TIMESTAMP AT TIME ZONE sc.zona_horaria)::date::timestamp AT TIME ZONE sc.zona_horaria)
+))`;
 
-/* Lista los pedidos finalizados más recientes, de diez en diez y según el alcance del usuario. */
-export async function listOrderHistory(s,pageValue) {
+/* Lista pedidos archivados y pedidos de días anteriores según el alcance del usuario. */
+export async function listOrderHistory(s,pageValue,filters) {
   const page = Number(pageValue ?? '1');
   if (!Number.isSafeInteger(page) || page<1 || page>214748364) fail(400,'Página de historial inválida.');
+  const scope = scoped(s);
+  const bounds = orderHistoryBounds(filters,s.branch.zona_horaria);
   const {rows:[result]} = await pool.query(`WITH archivados AS MATERIALIZED (
     SELECT p.id,p.codigo,b.resultado->>'folio' AS folio,p.tipo,p.cliente_nombre AS cliente,p.confirmado_en,
+      coalesce(p.confirmado_en,p.creado_en) AS fecha_pedido,
       p.estado,u.nombre_completo AS mesero,mesa.numero AS mesa,
       COALESCE(b.resultado#>>'{impresion,tableNumber}',mesa.numero_area::text,mesa.numero) AS numero_mesa,
       COALESCE(b.resultado#>>'{impresion,tableLocation}',mesa.ubicacion) AS ubicacion_mesa,
       cobro.id IS NOT NULL AS pagada
     FROM pedidos p
+    JOIN sucursales sc ON (sc.empresa_id,sc.id)=(p.empresa_id,p.sucursal_id)
     JOIN usuarios u ON (u.empresa_id,u.id)=(p.empresa_id,p.tomado_por)
     LEFT JOIN borradores_pedido b ON (b.empresa_id,b.sucursal_id,b.usuario_id,b.operacion)
       =(p.empresa_id,p.sucursal_id,p.confirmado_por,p.clave_operacion)
@@ -256,7 +287,9 @@ export async function listOrderHistory(s,pageValue) {
     ) mesa ON true
     LEFT JOIN pedidos_eventos cobro ON (cobro.empresa_id,cobro.sucursal_id,cobro.pedido_id)
       =(p.empresa_id,p.sucursal_id,COALESCE(p.pedido_cuenta_id,p.id)) AND cobro.accion='cobrar_cuenta_mesa'
-    WHERE ${archivedOrder}
+    WHERE ${historicalOrder}
+      AND ($7::date IS NULL OR coalesce(p.confirmado_en,p.creado_en) >= ($7::date::timestamp AT TIME ZONE sc.zona_horaria))
+      AND ($8::date IS NULL OR coalesce(p.confirmado_en,p.creado_en) < ($8::date::timestamp AT TIME ZONE sc.zona_horaria))
   )
   SELECT (SELECT count(*)::integer FROM archivados) AS total,
     COALESCE((SELECT jsonb_agg(to_jsonb(pagina) || jsonb_build_object('total',
@@ -266,19 +299,31 @@ export async function listOrderHistory(s,pageValue) {
           WHERE (c.empresa_id,c.sucursal_id,c.pedido_id)=($1,$2,pagina.id)),
         (SELECT sum(d.importe_original)::text FROM pedidos_detalle d
           WHERE (d.empresa_id,d.sucursal_id,d.pedido_id)=($1,$2,pagina.id) AND d.estado<>'cancelado')) END)
-      ORDER BY confirmado_en DESC NULLS LAST,id) FROM
-      (SELECT * FROM archivados ORDER BY confirmado_en DESC NULLS LAST,id LIMIT 10 OFFSET $5) pagina),'[]'::jsonb) AS orders`,
-  [...scoped(s),(page-1)*10,s.branch.permisos.includes('dashboard.finanzas.ver')]);
+      ORDER BY fecha_pedido DESC,id) FROM
+      (SELECT * FROM archivados ORDER BY fecha_pedido DESC,id LIMIT 10 OFFSET $5) pagina),'[]'::jsonb) AS orders`,
+  [...scope,(page-1)*10,s.branch.permisos.includes('dashboard.finanzas.ver'),...bounds]);
   return {...result,page,pageSize:10};
 }
 
-/* Abre un pedido finalizado y recupera sus documentos de consulta. */
-export async function getOrderHistoryDetail(s,id) {
+/* Abre un pedido del historial y recupera sus documentos de consulta. */
+export async function getOrderHistoryDetail(s,id,view='history') {
   if (!draftUuid(id)) fail(404,'Pedido histórico no disponible.');
-  const {rows:[order]} = await pool.query(`SELECT p.id,p.codigo,
+  const orderScope = view === 'external-active' ? externalActiveOrder : view === 'external-document'
+    ? `(${externalActiveOrder} OR (p.tipo IN ('delivery','pickup') AND ${archivedOrder}))` : historicalOrder;
+  const {rows:[order]} = await pool.query(`SELECT p.id,p.codigo,p.tipo,p.estado,p.cliente_nombre,p.confirmado_en,
+    b.resultado->>'folio' AS folio,u.nombre_completo AS mesero,
     COALESCE(p.pedido_cuenta_id,p.id) AS cuenta_id,cobro.id AS evento_id,
-    cobro.usuario_id AS cajero_id,sc.zona_horaria,e.nombre AS restaurante,mesa.numero AS mesa,mesa.numero_area AS numero_mesa,mesa.ubicacion AS ubicacion_mesa
+    cierre.datos->'precuenta' AS precuenta_cierre,cierre.datos->>'revision' AS revision_cierre,
+    cobro.usuario_id AS cajero_id,cobro.ocurrido_en AS pagado_en,
+    cobro.datos->>'total' AS total_pagado,cobro.datos->>'method' AS metodo_pago,
+    cobro.datos->>'propina' AS propina,cobro.datos#>>'{details,received}' AS efectivo_recibido,
+    cobro.datos->'descuento_tercera_edad' AS descuento_tercera_edad,
+    cobro.datos->'descuento_promocion' AS descuento_promocion,
+    cobro.datos->'comprobante_interno' AS comprobante_interno,sc.zona_horaria,e.nombre AS restaurante,mesa.numero AS mesa,mesa.numero_area AS numero_mesa,mesa.ubicacion AS ubicacion_mesa
     FROM pedidos p
+    JOIN usuarios u ON (u.empresa_id,u.id)=(p.empresa_id,p.tomado_por)
+    LEFT JOIN borradores_pedido b ON (b.empresa_id,b.sucursal_id,b.usuario_id,b.operacion)
+      =(p.empresa_id,p.sucursal_id,p.confirmado_por,p.clave_operacion)
     JOIN empresas e ON e.id=p.empresa_id
     JOIN sucursales sc ON (sc.empresa_id,sc.id)=(p.empresa_id,p.sucursal_id)
     LEFT JOIN LATERAL (
@@ -290,13 +335,16 @@ export async function getOrderHistoryDetail(s,id) {
     ) mesa ON true
     LEFT JOIN pedidos_eventos cobro ON (cobro.empresa_id,cobro.sucursal_id,cobro.pedido_id)
       =(p.empresa_id,p.sucursal_id,COALESCE(p.pedido_cuenta_id,p.id)) AND cobro.accion='cobrar_cuenta_mesa'
-    WHERE ${archivedOrder} AND p.id=$5`, [...scoped(s),id]);
+    LEFT JOIN pedidos_eventos cierre ON (cierre.empresa_id,cierre.sucursal_id,cierre.pedido_id)
+      =(p.empresa_id,p.sucursal_id,p.id) AND cierre.accion='${externalCheckout}'
+    WHERE ${orderScope} AND p.id=$5`, [...scoped(s),id]);
   if (!order) fail(404,'Pedido histórico no disponible.');
 
   const scope = [s.empresa_id,s.sucursal_id];
   const financial = s.branch.permisos.includes('dashboard.finanzas.ver');
-  const canViewPrebill = order.evento_id && financial && s.branch.permisos.includes('pedidos.ver_sucursal')
+  const canViewPayment = order.evento_id && financial && s.branch.permisos.includes('pedidos.ver_sucursal')
     && (canAuditCashier(s) || order.cajero_id===s.usuario_id);
+  const canViewPrebill = order.tipo === 'local' && canViewPayment;
   // La precuenta reúne toda la cuenta. Las comandas de esta vista corresponden solo al pedido elegido.
   const {rows:[archive]} = order.evento_id && process.env.DB_NAME==='fastrestaurant_v2_test'
     ? await pool.query(`SELECT CASE WHEN $4::boolean THEN precuenta END AS precuenta,
@@ -305,8 +353,8 @@ export async function getOrderHistoryDetail(s,id) {
         WHERE doc->>'codigo'=$5) AS comandas
       FROM respaldos_cobro WHERE empresa_id=$1 AND sucursal_id=$2 AND evento_cobro_id=$3`,
     [...scope,order.evento_id,Boolean(canViewPrebill),order.codigo]) : {rows:[]};
-  let precuenta = archive?.precuenta ?? null;
-  let reimpresion = null;
+  let precuenta = order.precuenta_cierre ?? archive?.precuenta ?? null;
+  let reimpresion = order.precuenta_cierre ? {id:order.id,revision:order.revision_cierre,pagada:false} : null;
   let cobro = null;
   if (canViewPrebill && process.env.DB_NAME==='fastrestaurant_v2_test') {
     const account = await getPaidCashierAccount(s,order.cuenta_id);
@@ -317,12 +365,29 @@ export async function getOrderHistoryDetail(s,id) {
     const account = await getActiveAccount(s,order.cuenta_id,pool,false,true);
     precuenta = prebillLines(account);
   }
-  const {rows:items} = await pool.query(`SELECT nombre_producto AS producto,cantidad::text,observaciones,
+  const {rows:items} = await pool.query(`SELECT id AS detalle_id,nombre_producto AS producto,cantidad::text,observaciones,
+    CASE WHEN $4::boolean THEN jsonb_path_query_first(impuestos_snapshot,'$[*] ? (@.codigo == "ISV" && (@.tasa == 15 || @.tasa == 18))') -> 'tasa' END AS tasa_isv,
+    CASE WHEN $4::boolean THEN importe_impuesto::text END AS importe_isv,
+    CASE WHEN $4::boolean THEN (importe_original-importe_impuesto)::text END AS subtotal_sin_isv,
+    CASE WHEN $4::boolean THEN precio_unitario::text END AS precio_unitario,
     CASE WHEN $4::boolean THEN importe_original::text END AS importe
     FROM pedidos_detalle WHERE empresa_id=$1 AND sucursal_id=$2 AND pedido_id=$3 AND estado<>'cancelado'
     ORDER BY secuencia,id`, [...scope,id,financial]);
+  let comprobante_interno = null;
+  if (order.tipo !== 'local' && financial && order.estado !== 'cancelado') {
+    const total = (items.reduce((sum,item)=>sum+Math.round(Number(item.importe)*100),0)/100).toFixed(2);
+    const account = await addEstimatedIsv(s,{...order,items,total},pool);
+    precuenta = prebillLines({...account,propina:null,descuento_tercera_edad:null,descuento_promocion:null},{includeEstimates:true});
+    if (canViewPayment && order.total_pagado != null) {
+      comprobante_interno = order.comprobante_interno ?? prebillLines(account,{includeEstimates:true,payment:{
+        pagado_en:order.pagado_en,metodo:order.metodo_pago,total:order.total_pagado,recibido:order.efectivo_recibido,
+      }});
+    }
+  }
   const commands = archive?.comandas ?? await loadCashierCommands(pool,scope,order,{includeRelated:false});
-  return {items,precuenta,reimpresion,cobro,comandas:commands.map(({id,folio,codigo,estacion,revision,lineas,enviado_en}) =>
+  return {id:order.id,codigo:order.codigo,folio:order.folio,tipo:order.tipo,estado:order.estado,
+    cliente_nombre:order.cliente_nombre,confirmado_en:order.confirmado_en,mesero:order.mesero,
+    items,precuenta,comprobante_interno,reimpresion,cobro,comandas:commands.map(({id,folio,codigo,estacion,revision,lineas,enviado_en}) =>
     ({id,folio,codigo,estacion,revision,lineas,enviado_en}))};
 }
 
@@ -334,7 +399,7 @@ export async function getOrderAccount(s,id,paid,previewIsv = false,db = pool) {
   return showPreview && account.servicio_terminado ? addEstimatedIsv(s,account,db) : account;
 }
 
-async function addEstimatedIsv(s,account,db) {
+export async function addEstimatedIsv(s,account,db) {
   const legacyIds = account.items.filter(item => item.tasa_isv === null).map(item => item.detalle_id);
   if (!legacyIds.length) return account;
 
@@ -413,7 +478,16 @@ export async function assertAccountAcceptsConsumption(db,s,id) {
   if (await hasCompletedService(db,s,id)) fail(409,'El servicio de esta cuenta ya terminó y está pendiente de cobro.');
 }
 
-/* Marca el servicio como terminado después de comprobar que la precuenta sigue vigente. */
+async function closedPrebill(db,s,id) {
+  const {rows:[document]} = await db.query(`SELECT e.datos->>'revision' AS revision,e.datos->'precuenta' AS precuenta
+    FROM pedidos p JOIN pedidos_eventos e
+      ON (e.empresa_id,e.sucursal_id,e.pedido_id)=(p.empresa_id,p.sucursal_id,p.id)
+    WHERE ${historyScope} AND p.id=$5 AND p.estado='finalizado' AND e.accion=$6`,
+  [...scoped(s),id,externalCheckout]);
+  return document;
+}
+
+/* Cierra el servicio de mesa y conserva la precuenta para el cobro externo. */
 export async function finishAccountService(s,id,command,connection) {
   const {revision} = command ?? {};
   if (process.env.DB_NAME!=='fastrestaurant_v2_test' || !s.branch.permisos.includes('pedidos.enviar_cocina')) {
@@ -433,19 +507,23 @@ export async function finishAccountService(s,id,command,connection) {
     await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo',$3,true)",
       [s.usuario_id,s.id || '','Solicitar cuenta y liberar mesa']);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('finanzas:'||$1::uuid::text,0))",[s.empresa_id]);
+    const prior = await closedPrebill(client,s,id);
+    if (prior) {
+      if (prior.revision !== revision) fail(409,'La cuenta ya se finalizó con otra versión de la precuenta.');
+      const {rowCount} = await client.query(`SELECT 1 FROM cola_comandas_lan
+        WHERE empresa_id=$1 AND sucursal_id=$2 AND pedido_cuenta_id=$3 AND destino='prebill' AND clave=$3`,
+      [s.empresa_id,s.sucursal_id,id]);
+      if (!connection) await client.query('COMMIT');
+      return { servicio_terminado:true, queued:rowCount > 0, precuenta:prior.precuenta };
+    }
     // El envío de consumos también bloquea primero la sesión de mesa.
     const {rows:[locked]} = await client.query(`${roots} AND p.id=$5 FOR UPDATE OF sm`, scope);
     if (!locked) fail(404,'La cuenta ya no está activa o no puedes consultarla.');
     await getActiveAccount(s,id,client,true);
     const account = await getActiveAccount(s,id,client);
-    if (!account.servicio_terminado) {
-      if (account.revision !== revision) fail(409,'La cuenta cambió. Abre de nuevo la precuenta antes de terminar el servicio.');
-      if (!account.items.length) fail(409,'La cuenta no tiene consumos para entregar a caja.');
-      await client.query(`
-        INSERT INTO pedidos_eventos (empresa_id,sucursal_id,pedido_id,usuario_id,accion,datos,clave_evento)
-        VALUES ($1,$2,$3,$4,$5,$6,gen_random_uuid())
-      `, [s.empresa_id,s.sucursal_id,id,s.usuario_id,completedService,{ revision }]);
-    }
+    if (account.revision !== revision) fail(409,'La cuenta cambió. Abre de nuevo la precuenta antes de finalizar el pedido.');
+    if (!account.items.length) fail(409,'La cuenta no tiene consumos para generar la precuenta.');
+    const precuenta = prebillLines(account);
     const sessionScope = [s.empresa_id,s.sucursal_id,locked.sesion];
     const {rows:[otherOrders]} = await client.query(`SELECT EXISTS (
       SELECT 1 FROM pedidos WHERE empresa_id=$1 AND sucursal_id=$2 AND sesion_mesa_id=$3
@@ -462,21 +540,25 @@ export async function finishAccountService(s,id,command,connection) {
       [...sessionScope,closed.cerrada_en]);
     }
 
-    // Un fallo de impresión conserva la cuenta pendiente de cobro y la mesa liberada.
+    await client.query(`UPDATE pedidos SET estado='finalizado',modificado_por=$4,version=version+1
+      WHERE empresa_id=$1 AND sucursal_id=$2 AND COALESCE(pedido_cuenta_id,id)=$3 AND estado IN ${active}`,
+    [s.empresa_id,s.sucursal_id,id,s.usuario_id]);
+    await client.query(`INSERT INTO pedidos_eventos
+      (empresa_id,sucursal_id,pedido_id,usuario_id,accion,estado_anterior,estado_nuevo,datos,clave_evento)
+      VALUES ($1,$2,$3,$4,$5,$6,'finalizado',$7,gen_random_uuid())`,
+    [s.empresa_id,s.sucursal_id,id,s.usuario_id,externalCheckout,account.estado,{revision,precuenta}]);
+
     let queued = true;
     await client.query('SAVEPOINT imprimir_precuenta');
     try {
-      const {rowCount} = await client.query(`SELECT 1 FROM cola_comandas_lan
-        WHERE empresa_id=$1 AND sucursal_id=$2 AND pedido_cuenta_id=$3 AND destino='prebill' AND clave=$3`,
-      [s.empresa_id,s.sucursal_id,id]);
-      if (!rowCount) await queuePrebill(client,s,id,id,account);
+      await queuePrebillStationTicket(client,s,id,id,precuenta,{label:'La precuenta'});
     } catch {
       await client.query('ROLLBACK TO SAVEPOINT imprimir_precuenta');
       queued = false;
     }
     await client.query('RELEASE SAVEPOINT imprimir_precuenta');
     if (!connection) await client.query('COMMIT');
-    return { servicio_terminado:true, queued };
+    return { servicio_terminado:true, queued, precuenta };
   } catch (error) {
     /* Revierte los cambios pendientes cuando la operación falla. */
     if (!connection) await client.query('ROLLBACK');
@@ -492,6 +574,14 @@ export async function requestPrebill(s,id,{key,revision,isvVistaPrevia,pagada}={
   try {
     /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
     if (!connection) await client.query('BEGIN');
+    if (!draftUuid(id)) fail(400,'Cuenta inválida.');
+    const closed = pagada !== true ? await closedPrebill(client,s,id) : null;
+    if (closed) {
+      if (closed.revision !== revision) fail(409,'Actualiza la precuenta antes de imprimir.');
+      await queuePrebillStationTicket(client,s,id,key,closed.precuenta,{label:'La precuenta'});
+      if (!connection) await client.query('COMMIT');
+      return {queued:true};
+    }
     if (pagada !== true) await getActiveAccount(s,id,client,true);
     const includeEstimates = isvVistaPrevia === true;
     const account = pagada === true
@@ -507,4 +597,46 @@ export async function requestPrebill(s,id,{key,revision,isvVistaPrevia,pagada}={
     if (!connection) await client.query('ROLLBACK');
     throw error;
   } finally { if (!connection) client.release(); }
+}
+
+export async function printInternalCashierReceipt(s,id,{retryJob}={}) {
+  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') fail(403,'La impresión de Caja solo está habilitada en test.');
+  if (retryJob !== undefined && !draftUuid(retryJob)) fail(400,'Envío anterior inválido.');
+  const account = await getPaidCashierAccount(s,id);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const job = await queuePrebillStationTicket(client,s,id,retryJob ?? randomUUID(),account.comprobante_interno,{once:true,retryJob});
+    await client.query('COMMIT');
+    return job;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function printExternalOrderDocument(s,id,{key,document='precuenta'}={}) {
+  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') fail(403,'La impresión de pedidos solo está habilitada en test.');
+  if (!draftUuid(key) || !['precuenta','comprobante_interno'].includes(document)) fail(400,'Solicitud de impresión inválida.');
+  const order = await getOrderHistoryDetail(s,id,'external-document');
+  const lines = order[document];
+  if (!lines?.length) fail(409,'El documento no está disponible. El comprobante requiere un cobro confirmado.');
+  if (document === 'precuenta') {
+    await queuePrebillStationTicket(pool,s,id,key,lines,{label:'La precuenta'});
+    return {estado:'pendiente'};
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const job = await queuePrebillStationTicket(client,s,id,key,lines,{once:true});
+    await client.query('COMMIT');
+    return job;
+  } catch(error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }

@@ -22,20 +22,12 @@ const pageSize=10
 const expandedProduct = ref(null)
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const lotPage = ref(1)
-const productPageBody = ref(null), detailPageBody = ref(null), lotPageBody = ref(null)
-useTabPanelMotion(productPage, productPageBody)
-useTabPanelMotion(detailPage, detailPageBody)
-useTabPanelMotion(lotPage, lotPageBody)
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(detailPage, () => { expandedProduct.value = null })
 
 function toggleLots(productKey) {
  expandedProduct.value = expandedProduct.value === productKey ? null : productKey
  lotPage.value = 1
-}
-/* Fija los datos que corresponden a lote, página. */
-function setLotPageBody(productKey, element) {
- if (expandedProduct.value === productKey) lotPageBody.value = element
 }
 const productPageSize=15
 /* Guarda valores que pueden cambiar mientras se usa la pantalla. */
@@ -380,7 +372,7 @@ defineExpose({open, loading})
        <th scope="col">Costo de salida</th>
       </tr>
      </thead>
-     <tbody ref="detailPageBody">
+     <tbody v-preserve-table-scroll="detailPage">
       <template v-for="(product, index) in pageDetails" :key="product.key">
        <tr :class="{ 'outgoing-product-expanded': expandedProduct === product.key }">
         <td>{{ (detailPage - 1) * pageSize + index + 1 }}</td>
@@ -412,7 +404,7 @@ defineExpose({open, loading})
              <th scope="col">Subtotal</th>
             </tr>
            </thead>
-           <tbody :ref="element => setLotPageBody(product.key, element)">
+           <tbody v-preserve-table-scroll="lotPage">
             <!-- Repite esta fila una vez por cada registro disponible. -->
             <tr v-for="(lot, lotIndex) in product.lots.slice((lotPage - 1) * pageSize, lotPage * pageSize)"
              :key="(lotPage - 1) * pageSize + lotIndex">
@@ -521,7 +513,7 @@ defineExpose({open, loading})
          <th scope="col" class="outgoing-available-column">Stock<br> disponible</th>
          <th scope="col" class="outgoing-quantity-column">Cantidad<br> a retirar</th>
         </tr></thead>
-        <tbody ref="productPageBody">
+        <tbody v-preserve-table-scroll="productPage">
          <!-- Repite esta fila una vez por cada registro disponible. -->
          <tr v-for="p in pageProducts" :key="p.id">
           <td><label class="outgoing-checkbox"><input v-model="selected[p.id]" type="checkbox" :disabled="p.unknownCost" :aria-label="`Seleccionar ${p.name}`" /></label></td>

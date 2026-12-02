@@ -18,51 +18,10 @@ const selected = ref(null)
 const detail = ref(null)
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const requestAccountDialog = ref(null)
-const expandedOrders = ref(new Set())
-const quantityFormat = new Intl.NumberFormat('es-HN', { maximumFractionDigits: 6 })
-/* Da formato a los datos que corresponden a cantidad. */
-const formatQuantity = value => quantityFormat.format(value)
-/* Prepara los datos de pedido, código que usa esta operación. */
-function shortOrderCode(code, id) {
-  const prefix = code?.match(/^[a-z]{3}/i)?.[0].toUpperCase() ?? 'PED'
-  let hash = 0
-  for (const character of id) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0
-  const letters = Math.floor(hash / 100) % 676
-  return prefix + String(hash % 100).padStart(2, '0') + String.fromCharCode(65 + Math.floor(letters / 26), 65 + letters % 26)
-}
-/* Mantiene al día los datos de grupos cuando cambia la información de la que dependen. */
-const consumptionGroups = computed(() => {
-  const groups = new Map()
-  for (const item of selected.value?.items ?? []) {
-    const id = item.pedido ?? selected.value.id
-    if (!groups.has(id)) {
-      const code = item.codigo_pedido || selected.value.folio || selected.value.codigo
-      groups.set(id, { id, code, shortCode: shortOrderCode(code, id), date: item.confirmado_en, items: [] })
-    }
-    groups.get(id).items.push(item)
-  }
-  return [...groups.values()].map(group => ({
-    ...group,
-    quantity: group.items.reduce((sum, item) => sum + Number(item.cantidad), 0),
-    total: group.items.reduce((sum, item) => sum + Math.round(Number(item.importe) * 100), 0) / 100,
-    prices: [...new Set(group.items.map(item => Number(item.precio_unitario)))],
-    names: [...new Set(group.items.map(item => item.producto))],
-  }))
-})
-const consumptionQuantity = computed(() => consumptionGroups.value.reduce((sum, group) => sum + group.quantity, 0))
-const distinctProducts = computed(() => new Set((selected.value?.items ?? []).map(item => item.producto)).size)
-function toggleConsumption(groupId) {
-  if (!expandedOrders.value.delete(groupId)) expandedOrders.value.add(groupId)
-}
-/* Prepara los datos de ingrediente que usa esta operación. */
-function ingredientSummary(ingredients) {
-  return ingredients.map(({ nombre, porciones }) => porciones > 1 ? `${nombre} × ${porciones}` : nombre).join(', ')
-}
 /* Confirma los datos que corresponden a cuenta. */
 function confirmAccountRequest() {
   requestAccountDialog.value?.close()
-  if (selected.value?.test) void preview()
-  else void finishService()
+  void finishService()
 }
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const loadingAccount = ref(false)
@@ -81,9 +40,11 @@ const quantity = ref(1)
 const adding = ref(false)
 let consumptionKey
 /* Prepara los datos de ruta de API que usa esta operación. */
+const accountType = account => account.test ? 'Prueba' : ({delivery:'Delivery',pickup:'Pickup'})[account.tipo] ?? 'Local'
 const endpoint = account => `/api/pedidos/cuentas/${account.test?'prueba/':''}${encodeURIComponent(account.id)}`
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const dialog = ref(null)
+const prebillSummary = ref(null)
 const pdf = ref('')
 const pages = ref([])
 const message = ref('')
@@ -91,6 +52,8 @@ const message = ref('')
 const errorMessage = ref('')
 const busy = ref(false)
 const printedPrebill = ref(false)
+const receiptPreview = ref(false)
+const previewTitle = computed(() => receiptPreview.value ? 'Comprobante interno de cobro' : 'Precuenta')
 let printKey
 /* Consulta /api/pedidos/cuentas para obtener los datos que muestra esta vista. */
 const { data, status, error, refresh } = await useFetch('/api/pedidos/cuentas', { server: false })
@@ -101,6 +64,7 @@ const states = [
 ]
 /* Prepara los datos de cuenta, etiqueta que usa esta operación. */
 function accountStateLabel(account) {
+  if (account.tipo) return ({confirmado:'Confirmado',en_preparacion:'En preparación',listo:'Listo',servido:'Entregado'})[account.estado] ?? 'Activo'
   if (account.test) return 'Cuenta de prueba'
   if (account.servicio_terminado) return 'Finalizado'
   return 'Activo'
@@ -119,7 +83,7 @@ const accountCollator = new Intl.Collator('es', { numeric: true, sensitivity: 'b
 function sortValue(account, column) {
   if (column === 'codigo') return account.folio || account.codigo
   if (column === 'mesa') return account.numero_mesa ?? account.mesa
-  if (column === 'tipo') return account.test ? 'Prueba' : 'Local'
+  if (column === 'tipo') return accountType(account)
   if (column === 'estado') return accountStateLabel(account)
   return account[column]
 }
@@ -139,7 +103,7 @@ const orderTime = computed(() => new Intl.DateTimeFormat('es-HN', { timeStyle: '
 const calendarDate = computed(() => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: timezone.value }))
 const matchingAccounts = computed(() => [...(data.value?.accounts ?? [])].filter(account =>
   matches(account) &&
-  (typeFilter.value === 'todos' || typeFilter.value === 'local') &&
+  (typeFilter.value === 'todos' || typeFilter.value === (account.tipo ?? 'local')) &&
   (!dateFilter.value || ((account.terminado_en ?? account.confirmado_en) && calendarDate.value.format(new Date(account.terminado_en ?? account.confirmado_en)) === dateFilter.value)),
 ))
 const tabs = computed(() => states.map(state => ({
@@ -187,11 +151,11 @@ watch([search, dateFilter, typeFilter, stateFilter, pageSize], () => { page.valu
 watch(pageCount, count => { page.value = Math.min(page.value, count) })
 const tablePanel = ref(null)
 useTabPanelMotion(stateFilter, tablePanel)
-const money = value => new Intl.NumberFormat('es-HN', { style: 'currency', currency: 'HNL' }).format(value)
+const money = value => value == null ? '—' : new Intl.NumberFormat('es-HN', { style: 'currency', currency: 'HNL' }).format(value)
 
 let accountRequest = 0
 /* Abre los datos que corresponden a cuenta. */
-async function openAccount(id, test = false, paid = false) {
+async function openAccount(id, test = false, paid = false, external = false) {
   const request = ++accountRequest
   loadingAccount.value = true
   adding.value = false
@@ -199,7 +163,8 @@ async function openAccount(id, test = false, paid = false) {
   message.value = ''
   selected.value = null
   try {
-    const account = await $fetch(endpoint({ id, test }), { query: paid ? { pagada: '1' } : undefined })
+    const url = external ? `/api/pedidos/externos/activos/${encodeURIComponent(id)}` : endpoint({ id, test })
+    const account = await $fetch(url, { query: paid ? { pagada: '1' } : undefined })
     if (request !== accountRequest) return false
     selected.value = account
     return true
@@ -213,7 +178,7 @@ async function openAccount(id, test = false, paid = false) {
 /* Prepara los datos de vista previa, cuenta que usa esta operación. */
 async function previewAccount(account) {
   if (busy.value || loadingAccount.value) return
-  if (await openAccount(account.id, account.test, account.pagada)) await preview()
+  if (await openAccount(account.id, account.test, account.pagada, Boolean(account.tipo))) showPrebillSummary()
 }
 function startTestConsumption() {
   product.value=''
@@ -251,11 +216,26 @@ function releasePreview() {
 }
 async function closePrebill() {
   releasePreview()
+  if (prebillSummary.value?.open) return
+  await leaveFinalizedAccount()
+}
+async function leaveFinalizedAccount() {
   stateFilter.value = 'activo'
-  if (accountId.value) await navigateTo('/pedidos/activos', { replace: true })
+  if (accountId.value && selected.value?.estado === 'finalizado' && !selected.value.pagada && !selected.value.tipo) {
+    await navigateTo('/pedidos/activos', { replace: true })
+  }
 }
 /* Prepara los datos de vista previa que usa esta operación. */
-async function preview(handoff) {
+function showPrebillSummary() {
+  if (!selected.value || prebillSummary.value?.open) return
+  errorMessage.value = ''
+  message.value = ''
+  printKey = operationUuid()
+  printedPrebill.value = Boolean(selected.value.precuenta_en_cola)
+  receiptPreview.value = false
+  prebillSummary.value?.showModal()
+}
+async function preview(receipt = false) {
   if (busy.value || !selected.value) return
   const id = selected.value.id
   busy.value = true
@@ -263,23 +243,19 @@ async function preview(handoff) {
   message.value = ''
   releasePreview()
   try {
-    const account = await $fetch(endpoint(selected.value), { query: selected.value.pagada ? { pagada: '1' } : undefined })
-    if (selected.value?.id !== id) return
-    const result = await ticketDocument(prebillLines(account, { taxExample: Boolean(account.test) }), 215.43)
-    if (selected.value?.id !== id || !dialog.value) return
-    selected.value = account
+    const account = selected.value
+    const lines = receipt ? account.comprobante_interno
+      : account.precuenta ?? prebillLines(account, { taxExample: Boolean(account.test) })
+    if (!lines?.length) throw new Error('El documento no está disponible.')
+    const result = await ticketDocument(lines, 215.43)
+    if (selected.value?.id !== id || !dialog.value || (!receipt && !prebillSummary.value?.open)) return
+    receiptPreview.value = receipt
+    if (receipt) printKey = operationUuid()
     pdf.value = URL.createObjectURL(result.pdf)
     pages.value = result.previews.map(blob => URL.createObjectURL(blob))
-    printKey = operationUuid()
-    printedPrebill.value = handoff?.queued ?? account.precuenta_en_cola ?? false
-    if (handoff) {
-      message.value = handoff.queued
-        ? 'Cuenta pendiente de cobro en Caja. Precuenta enviada a la cola de impresión.'
-        : 'Cuenta pendiente de cobro en Caja. La impresión automática falló. Puedes imprimir desde aquí.'
-    }
     dialog.value.showModal()
   } catch (error) {
-    errorMessage.value = error.data?.message || 'No se pudo generar la precuenta.'
+    errorMessage.value = error.data?.message || error.message || 'No se pudo generar el documento.'
   } finally { busy.value = false }
 }
 /* Prepara para imprimir los datos que corresponden a precuenta. */
@@ -289,13 +265,19 @@ async function printPrebill() {
   errorMessage.value = ''
   message.value = ''
   try {
-    await $fetch(`${endpoint(selected.value)}/precuenta`, {
+    const external = Boolean(selected.value.tipo)
+    const url = external ? `/api/pedidos/externos/${encodeURIComponent(selected.value.id)}/imprimir`
+      : `${endpoint(selected.value)}/precuenta`
+    const result = await $fetch(url, {
       method: 'POST', headers: { 'X-FastRestaurant-Request': '1' },
-      body: { key: printKey, revision: selected.value.revision },
+      body: external ? { key: printKey, document: receiptPreview.value ? 'comprobante_interno' : 'precuenta' }
+        : { key: printKey, revision: selected.value.revision },
     })
     printedPrebill.value = true
     printKey = operationUuid()
-    message.value = 'Precuenta enviada a la cola de impresión.'
+    message.value = result?.estado === 'enviado' ? 'El comprobante ya fue enviado al servicio de impresión.'
+      : ['fallido', 'incierto'].includes(result?.estado) ? 'Revisa el estado de la impresora de precuentas.'
+      : previewTitle.value + ' en cola de impresión.'
   } catch (error) {
     errorMessage.value = error.data?.message || 'No se pudo confirmar la solicitud. Puedes reintentar desde esta vista.'
   } finally { busy.value = false }
@@ -305,18 +287,21 @@ async function finishService() {
   if (!account?.canFinish || busy.value) return
   busy.value = true
   errorMessage.value = ''
-  let handoff
   try {
-    handoff = await $fetch(`${endpoint(account)}/terminar-servicio`, {
+    const handoff = await $fetch(`${endpoint(account)}/terminar-servicio`, {
       method: 'POST', headers: { 'X-FastRestaurant-Request': '1' },
       body: { revision: account.revision },
     })
     if (selected.value?.id === account.id) {
-      selected.value = { ...account, servicio_terminado: true, canFinish: false, canAdd: false }
+      selected.value = { ...account, precuenta: handoff.precuenta, servicio_terminado: true, estado: 'finalizado', canFinish: false, canAdd: false }
+      printedPrebill.value = handoff.queued
+      message.value = handoff.queued
+        ? 'Pedido finalizado. Mesa liberada y precuenta en cola de impresión.'
+        : 'Pedido finalizado y mesa liberada. Puedes volver a enviar la precuenta a la impresora desde aquí.'
     }
     void refresh()
   } catch (error) {
-    errorMessage.value = error.data?.message || 'No se pudo enviar la cuenta a Caja. Reintenta.'
+    errorMessage.value = error.data?.message || 'No se pudo finalizar el pedido. Reintenta.'
     if (error.statusCode === 409 && selected.value?.id === account.id) {
       const errorText = errorMessage.value
       await openAccount(account.id)
@@ -325,12 +310,10 @@ async function finishService() {
   } finally {
     busy.value = false
   }
-  if (handoff && selected.value?.id === account.id) await preview(handoff)
 }
 /* Sincroniza los datos que corresponden a cuenta, vista. */
 async function syncAccountView() {
   requestAccountDialog.value?.close()
-  expandedOrders.value.clear()
   if (!accountId.value) {
     accountRequest++
     selected.value = null
@@ -339,15 +322,15 @@ async function syncAccountView() {
     void refresh()
     return
   }
-  const openRequest = openAccount(accountId.value, isTestAccount.value, isPaidAccount.value)
+  const openRequest = openAccount(accountId.value, isTestAccount.value, isPaidAccount.value, route.query.externo === '1')
   await nextTick()
   detail.value?.focus()
   if (await openRequest && route.query.accion === 'solicitar-cuenta' && selected.value?.canFinish && selected.value.items.length) {
-    requestAccountDialog.value?.showModal()
+    showPrebillSummary()
   }
 }
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
-watch([accountId, isTestAccount, isPaidAccount, () => route.query.accion], syncAccountView)
+watch([accountId, isTestAccount, isPaidAccount, () => route.query.externo, () => route.query.accion], syncAccountView)
 /* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 /* Si Caja está abierta en otra pantalla, recoge allí los cierres sin salir del listado. */
 let accountsRefreshTimer
@@ -379,7 +362,7 @@ onBeforeUnmount(() => {
       <template v-if="accountId">
         <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header class="account-heading customer-account-heading">
-          <h1 ref="detail" tabindex="-1">Cuenta del cliente</h1>
+          <h1 ref="detail" tabindex="-1">{{ selected?.tipo ? 'Detalle del pedido' : 'Cuenta del cliente' }}</h1>
           <NuxtLink class="account-back" :to="route.query.origen === 'mesas' ? '/mesas' : '/pedidos/activos'">
             <IconoAplicacion name="arrow" />{{ route.query.origen === 'mesas' ? 'Mesas' : 'Pedidos activos' }}
           </NuxtLink>
@@ -387,69 +370,13 @@ onBeforeUnmount(() => {
         <p v-if="loadingAccount" role="status">Consultando la cuenta…</p>
         <!-- Agrupa la parte de la pantalla llamada «Consumos de la cuenta». -->
         <section v-if="selected" class="customer-account" aria-label="Consumos de la cuenta">
-          <dl class="customer-summary">
-            <div><dt>Cliente:</dt> <dd>{{ selected.cliente_nombre?.trim() || 'Consumidor final' }}</dd></div>
-            <div><dt>Mesa:</dt> <dd>{{ selected.numero_mesa ?? selected.mesa ?? '—' }}</dd></div>
-            <div v-if="selected.ubicacion_mesa"><dt>Ubicación:</dt> <dd>{{ selected.ubicacion_mesa }}</dd></div>
-            <div><dt>Inicio del consumo:</dt> <dd>{{ selected.confirmado_en ? orderTime.format(new Date(selected.confirmado_en)) : '—' }}</dd></div>
-            <div><dt>Mesero:</dt> <dd>{{ selected.mesero || '—' }}</dd></div>
-            <div><dt>Cantidad de comandas:</dt> <dd>{{ selected.test ? '—' : (selected.comandas?.length ?? '—') }}</dd></div>
-            <div><dt>Estado:</dt> <dd>{{ selected.test ? 'Cuenta de prueba' : selected.pagada ? 'Cuenta pagada' : selected.servicio_terminado ? 'Servicio finalizado · Pendiente de cobro' : 'Cuenta activa' }}</dd></div>
-          </dl>
-          <h2 class="customer-consumption-heading">Detalle de consumo</h2>
-          <div class="account-detail">
-            <p v-if="!selected.items.length" class="account-payment-note">Todavía no hay consumos en esta cuenta.</p>
-            <div v-else class="account-table-scroll customer-table-scroll" tabindex="0" role="region" aria-label="Detalle de consumo por pedido">
-              <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-              <table class="account-table customer-consumption-table">
-                <colgroup><col><col><col class="customer-product-column"><col><col><col></colgroup>
-                <thead><tr><th scope="col">Pedido</th><th scope="col">Hora</th><th scope="col">Producto</th><th scope="col">Cant.</th><th scope="col">Precio</th><th scope="col">Subtotal</th></tr></thead>
-                <tbody>
-                  <!-- Repite esta fila una vez por cada registro disponible. -->
-                  <tr v-for="group in consumptionGroups" :key="group.id">
-                    <th scope="row">
-                      <button type="button" class="customer-expand" :aria-expanded="expandedOrders.has(group.id)"
-                        :aria-label="`Detalles del pedido ${group.code || group.shortCode}`" :aria-controls="`items-${group.id}`" :title="group.code" @click="toggleConsumption(group.id)">
-                        <IconoAplicacion name="chevron" />{{ group.shortCode }}
-                      </button>
-                    </th>
-                    <td><span class="customer-row-value">{{ group.date ? orderTime.format(new Date(group.date)) : '—' }}</span></td>
-                    <td class="customer-product">
-                      <span class="customer-row-value">{{ group.names.slice(0, 3).join(', ') }}<template v-if="group.names.length > 3">…</template></span>
-                      <div :id="`items-${group.id}`" class="customer-product-details"
-                        :class="{ 'is-expanded': expandedOrders.has(group.id) }" :inert="!expandedOrders.has(group.id)">
-                        <ul>
-                          <li v-for="(item, index) in group.items" :key="item.detalle_id ?? index">
-                            <strong>{{ formatQuantity(item.cantidad) }} × {{ item.producto }}</strong>
-                            <span v-if="group.prices.length > 1" class="customer-line-price">{{ money(item.precio_unitario) }} por unidad</span>
-                            <small v-if="item.ingredientes?.length">Incluye {{ ingredientSummary(item.ingredientes) }}</small>
-                            <small v-else-if="Array.isArray(item.ingredientes)">Sin ingredientes registrados en la preparación</small>
-                            <small v-if="item.observaciones">{{ item.observaciones }}</small>
-                          </li>
-                        </ul>
-                      </div>
-                    </td>
-                    <td><span class="customer-row-value">{{ formatQuantity(group.quantity) }}</span></td>
-                    <td><span class="customer-row-value">{{ group.prices.length === 1 ? money(group.prices[0]) : 'Varios' }}</span></td>
-                    <td><strong class="customer-row-value">{{ money(group.total) }}</strong></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="account-total">
-              <div>
-                <strong>Total de la cuenta</strong>
-                <span class="customer-total-summary">{{ formatQuantity(consumptionQuantity) }} {{ consumptionQuantity === 1 ? 'producto pedido' : 'productos pedidos' }} · {{ distinctProducts }} {{ distinctProducts === 1 ? 'producto distinto' : 'productos distintos' }}</span>
-              </div>
-              <strong>{{ money(selected.total) }}</strong>
-            </div>
-          </div>
+          <DetalleConsumoPedido :order="selected" :date="orderDate" :time="orderTime" />
           <div class="account-actions">
+            <button v-if="!selected.tipo || selected.precuenta" type="button" class="secondary-button" :disabled="busy || !selected.items.length" @click="showPrebillSummary"><IconoAplicacion name="print" />Ver precuenta</button>
+            <button v-if="selected.comprobante_interno" type="button" class="secondary-button" :disabled="busy" @click="preview(true)"><IconoAplicacion name="receipt" />Ver comprobante interno</button>
             <!-- Botón «Agregar consumo». Permite usar esta acción con el ratón o el teclado. -->
             <button v-if="selected.test && !adding" type="button" class="primary-button add-consumption" :disabled="busy" @click="startTestConsumption"><IconoAplicacion name="plus" />Agregar consumo</button>
             <NuxtLink v-if="selected.canAdd" class="primary-button add-consumption" :to="{path:'/pedidos/nuevo',query:{cuenta:selected.id}}"><IconoAplicacion name="plus" />Agregar consumo</NuxtLink>
-            <!-- Botón «Solicitar cuenta». Solicita los datos que corresponden a cuenta, ventana. -->
-            <button type="button" v-if="selected.canFinish || selected.test" class="secondary-button request-account" aria-haspopup="dialog" :disabled="busy || !selected.items.length" @click="requestAccountDialog.showModal()"><IconoAplicacion name="receipt" />Solicitar cuenta</button>
           </div>
           <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
           <form v-if="selected.test && adding" class="account-test-form" @submit.prevent="addTestConsumption">
@@ -475,11 +402,11 @@ onBeforeUnmount(() => {
       <template v-else>
         <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header class="account-heading">
-          <div><h1>Pedidos activos</h1><p>Cuentas de consumo en mesa</p></div>
+          <div><h1>Pedidos activos</h1><p>Pedidos en mesa, Delivery y Pickup</p></div>
           <div class="account-filters" role="group" aria-label="Filtros de pedidos activos">
             <label class="account-search"><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" aria-label="Buscar por código, cliente, mesa o mesero" placeholder="Código, cliente, mesa o mesero…"></label>
             <label class="account-filter"><span>Fecha</span><input v-model="dateFilter" type="date"></label>
-            <label class="account-filter"><span>Tipo</span><select v-model="typeFilter"><option value="todos">Todos los tipos</option><option value="local">Local</option></select></label>
+            <label class="account-filter"><span>Tipo</span><select v-model="typeFilter"><option value="todos">Todos los tipos</option><option value="local">Local</option><option value="delivery">Delivery</option><option value="pickup">Pickup</option></select></label>
             <NuxtLink class="primary-button" to="/pedidos/nuevo">Nuevo pedido</NuxtLink>
           </div>
         </header>
@@ -514,12 +441,12 @@ onBeforeUnmount(() => {
                         <template v-else>{{ label }}</template>
                       </th>
                     </tr></thead>
-                    <tbody>
+                    <tbody v-preserve-table-scroll="page">
                       <!-- Repite esta fila una vez por cada registro disponible. -->
                       <tr v-for="account in visibleAccounts" :key="account.id" :class="{ 'account-row-selected': selected?.id === account.id }">
                         <th scope="row"><strong>{{ account.folio || account.codigo || '—' }}</strong><small v-if="account.confirmado_en">{{ orderDate.format(new Date(account.confirmado_en)) }}</small></th>
                         <td class="account-nowrap">{{ account.confirmado_en ? orderTime.format(new Date(account.confirmado_en)) : '—' }}</td>
-                        <td>{{ account.test ? 'Prueba' : 'Local' }}</td>
+                        <td>{{ accountType(account) }}</td>
                         <td>{{ account.ubicacion_mesa ?? '—' }}</td>
                         <td class="account-table-number">{{ account.numero_mesa ?? account.mesa ?? '—' }}</td>
                         <td>{{ account.cliente || 'Sin nombre de cliente' }}<small v-if="account.personas">{{ account.personas }} {{ Number(account.personas) === 1 ? 'persona' : 'personas' }}</small></td>
@@ -530,27 +457,21 @@ onBeforeUnmount(() => {
                         <td class="account-nowrap"><strong>{{ money(account.total) }}</strong></td>
                         <td>{{ account.mesero || '—' }}</td>
                         <td><div class="row-actions">
-                          <NuxtLink class="icon-button" :to="{ path: '/pedidos/activos', query: { cuenta: account.id, pagada: account.pagada ? '1' : undefined } }" :aria-label="`Ver cuenta de ${account.cliente || 'mesa ' + account.mesa}`" title="Ver cuenta"><IconoAplicacion name="eye" /></NuxtLink>
+                          <NuxtLink class="icon-button" :to="{ path: '/pedidos/activos', query: { cuenta: account.id, externo: account.tipo ? '1' : undefined, pagada: account.pagada ? '1' : undefined } }" :aria-label="`Ver cuenta de ${account.cliente || account.folio || account.codigo}`" title="Ver cuenta"><IconoAplicacion name="eye" /></NuxtLink>
                           <!-- Botón «Ver precuenta». Prepara los datos de vista previa, cuenta que usa esta operación. -->
-                          <button type="button" class="icon-button" :disabled="busy || loadingAccount" :aria-label="`Ver precuenta de ${account.cliente || 'mesa ' + account.mesa}`" title="Ver precuenta" @click="previewAccount(account)"><IconoAplicacion name="print" /></button>
+                          <button v-if="!account.tipo || account.total != null" type="button" class="icon-button" :disabled="busy || loadingAccount" :aria-label="`Ver precuenta de ${account.cliente || account.folio || account.codigo}`" title="Ver precuenta" @click="previewAccount(account)"><IconoAplicacion name="print" /></button>
                         </div></td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
                 <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
-                <footer class="account-pagination">
-                  <span>Mostrando {{ pageStart + 1 }} a {{ pageStart + visibleAccounts.length }} de {{ accounts.length }} pedidos</span>
-                  <!-- Navegación que permite cambiar de sección o de página de resultados. -->
-                  <nav aria-label="Paginación de pedidos">
-                    <!-- Botón «Página anterior». Prepara los datos de página que usa esta operación. -->
-                    <button type="button" class="icon-button page-previous" aria-label="Página anterior" :disabled="page === 1" @click="page--"><IconoAplicacion name="chevron" /></button>
-                    <span aria-live="polite">{{ page }} de {{ pageCount }}</span>
-                    <!-- Botón «Página siguiente». Prepara los datos de página que usa esta operación. -->
-                    <button type="button" class="icon-button page-next" aria-label="Página siguiente" :disabled="page === pageCount" @click="page++"><IconoAplicacion name="chevron" /></button>
-                  </nav>
+                <PaginacionSistema v-model="page" :pages="pageCount" label="Paginación de pedidos">
+                  Mostrando {{ pageStart + 1 }} a {{ pageStart + visibleAccounts.length }} de {{ accounts.length }} pedidos
+                  <template #options>
                   <label class="account-filter"><span>Pedidos por página</span><select v-model.number="pageSize"><option :value="10">10</option><option :value="20">20</option><option :value="50">50</option></select></label>
-                </footer>
+                  </template>
+                </PaginacionSistema>
               </template>
             </div>
           </section>
@@ -558,12 +479,31 @@ onBeforeUnmount(() => {
       </template>
       <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
       <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
+      <dialog ref="prebillSummary" class="cart-confirm-dialog order-prebill-summary" aria-labelledby="order-prebill-summary-title" @cancel="busy && $event.preventDefault()" @close="leaveFinalizedAccount">
+        <template v-if="selected">
+          <header>
+            <div>
+              <h2 id="order-prebill-summary-title">Precuenta {{ selected.folio || selected.codigo }}</h2>
+              <span v-if="selected.estado === 'finalizado'" class="order-prebill-status">Pedido finalizado</span>
+            </div>
+            <button type="button" class="icon-button" autofocus aria-label="Cerrar precuenta" :disabled="busy" @click="prebillSummary.close()"><IconoAplicacion name="close" /></button>
+          </header>
+          <DetalleConsumoPedido :order="selected" :date="orderDate" :time="orderTime" />
+          <p v-if="message" role="status">{{ message }}</p>
+          <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
+          <footer class="account-actions">
+            <button type="button" class="secondary-button order-preview-action" :disabled="busy || !selected.items.length" @click="preview()"><IconoAplicacion name="eye" />Visualizar precuenta</button>
+            <button v-if="!selected.pagada && (selected.canFinish || selected.servicio_terminado || selected.tipo || selected.test)" type="button" class="secondary-button order-print-action" :disabled="busy || !selected.items.length"
+              @click="selected.canFinish ? requestAccountDialog.showModal() : printPrebill()">
+              <IconoAplicacion name="print" />{{ printedPrebill ? 'Reimprimir precuenta' : 'Imprimir precuenta' }}
+            </button>
+          </footer>
+        </template>
+      </dialog>
       <dialog ref="requestAccountDialog" class="cart-confirm-dialog" aria-labelledby="request-account-title" aria-describedby="request-account-description">
-        <h2 id="request-account-title">Solicitar cuenta</h2>
+        <h2 id="request-account-title">Imprimir precuenta y cerrar pedido</h2>
         <p id="request-account-description">
-          <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
-          <template v-if="selected?.test">Al confirmar se abrirá la precuenta de prueba.</template>
-          <template v-else>Al confirmar, la cuenta quedará pendiente de cobro en Caja, se liberará la mesa y se imprimirá la precuenta.</template>
+          Al confirmar, se generará la precuenta, se finalizará el pedido y se liberará la mesa. El cobro se registra en el sistema de caja externo.
         </p>
         <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
         <footer class="account-actions">
@@ -576,17 +516,16 @@ onBeforeUnmount(() => {
       <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
       <dialog ref="dialog" class="cart-confirm-dialog prebill-dialog" aria-labelledby="prebill-title" @close="closePrebill">
         <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-        <header><h2 id="prebill-title">Precuenta</h2><button class="icon-button prebill-close" type="button" aria-label="Cerrar precuenta" @click="dialog.close()"><IconoAplicacion name="close" /></button></header>
-        <div class="prebill-pages" tabindex="0" aria-label="Vista previa de la precuenta">
-          <img v-for="(page, index) in pages" :key="page" :src="page" :alt="`Precuenta, página ${index + 1}`">
+        <header><h2 id="prebill-title">{{ previewTitle }}</h2><button class="icon-button prebill-close" type="button" aria-label="Cerrar documento" @click="dialog.close()"><IconoAplicacion name="close" /></button></header>
+        <div class="prebill-pages" tabindex="0" :aria-label="`Vista previa de ${previewTitle}`">
+          <img v-for="(page, index) in pages" :key="page" :src="page" :alt="`${previewTitle}, página ${index + 1}`">
         </div>
         <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
         <p v-if="message" role="status">{{ message }}</p>
         <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
         <footer class="account-actions">
-          <a v-if="pdf" :href="pdf" download="precuenta.pdf" class="secondary-button">Descargar PDF</a>
-          <!-- Botón de esta sección. Prepara para imprimir los datos que corresponden a precuenta. -->
-          <button v-if="selected && !selected.pagada" type="button" class="primary-button" :disabled="busy" @click="printPrebill">{{ printedPrebill ? 'Reimprimir precuenta' : 'Imprimir precuenta' }}</button>
+          <a v-if="pdf" :href="pdf" :download="previewTitle + '.pdf'" class="secondary-button">Descargar PDF</a>
+          <button v-if="receiptPreview && selected && !selected.pagada" type="button" class="primary-button" :disabled="busy" @click="printPrebill">{{ receiptPreview ? 'Imprimir comprobante' : printedPrebill ? 'Reimprimir precuenta' : 'Imprimir precuenta' }}</button>
         </footer>
       </dialog>
     </main>
@@ -595,7 +534,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta». */
-.account-heading, .account-total, .prebill-dialog header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.account-heading, .prebill-dialog header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .account-page { --account-accent: #1767cb; --account-surface: #fff; --account-header: #f5f8fd; min-width: 0; }
 :global(html[data-theme="dark"] .account-page) { --account-accent: #8ebfff; --account-surface: #22222d; --account-header: #1a2434; }
 /* Ajusta el tamaño y el espacio de «cuenta». */
@@ -664,7 +603,6 @@ onBeforeUnmount(() => {
 .account-empty { margin:0; padding:20px; border:1px dashed var(--border); border-radius:10px; color:var(--muted); }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «cuenta · lista». */
 .account-list { border:1px solid var(--border); border-radius:12px; padding:16px; }
-.account-detail { min-width:0; }
 .account-list { display:grid; gap:8px; }
 /* Ajusta el tamaño y el espacio de «cuenta». */
 .account-previews { margin-top:16px; overflow-wrap:anywhere; }
@@ -672,72 +610,16 @@ onBeforeUnmount(() => {
 .account-previews summary { padding:10px 0; cursor:pointer; }
 .account-previews ul { margin-block-start:0; }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · lista». */
-.account-list small, .account-detail small { display:block; margin-top:4px; white-space:pre-wrap; }
+.account-list small { display:block; margin-top:4px; white-space:pre-wrap; }
 .customer-account-heading { flex-wrap:nowrap; }
 .customer-account-heading h1 { min-width:0; }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cuenta». */
 .account-back { display:flex; flex:none; align-items:center; gap:8px; min-height:44px; color:var(--muted); white-space:nowrap; }
 .account-back svg { transform:rotate(180deg); }
-.customer-account { --customer-tint:#fce9eb; display:grid; gap:14px; }
-:global(html[data-theme="dark"] .customer-account) { --customer-tint:#39252e; }
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «cliente». */
-.customer-summary { display:grid; gap:5px; margin:0; font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
-.customer-summary dt { display:inline; font-weight:700; }
-.customer-summary dd { display:inline; margin:0; }
-/* Ajusta el tamaño y el espacio de «cliente». */
-.customer-consumption-heading { margin:4px 0 0; font-size:18px; }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
-  /* Ajusta el tamaño y el espacio de «cliente». */
-  .customer-summary { font-size:16px; }
-  .customer-consumption-heading { font-size:19px; }
-}
-.customer-consumption-table { min-width:720px; }
-.customer-product-column { width:49%; }
-/* Ajusta el aspecto de «cliente · mesa». */
-.customer-consumption-table :is(th,td) { text-align:center; vertical-align:middle; }
-.customer-consumption-table tbody :is(th,td) { vertical-align:top; }
-.customer-row-value { display:grid; align-items:center; min-height:44px; }
-/* Ajusta el aspecto de «cliente · mesa». */
-.customer-consumption-table thead th:nth-child(3), .customer-consumption-table .customer-product { text-align:start; }
-.customer-consumption-table td:not(.customer-product) { white-space:nowrap; }
-.customer-table-scroll:focus { outline:none; }
-.customer-table-scroll:focus-visible { outline:2px solid var(--muted); outline-offset:-3px; }
-/* Ajusta los colores y bordes de «cuenta · detalle». */
+.customer-account { display:grid; gap:14px; }
 .account-table .account-table-number { text-align:center; }
 .account-table-number .account-sort { justify-content:center; }
-.account-detail .account-table thead { background:#cb2432; color:#fff; }
-.account-detail .account-table thead th { height:52px; font-size:16px; }
-.customer-product { overflow-wrap:anywhere; }
-.customer-product-details {
-  display:grid;
-  grid-template-rows:0fr;
-  opacity:0;
-  transition:grid-template-rows 300ms ease-in-out, opacity 240ms ease-in-out;
-}
-.customer-product-details.is-expanded { grid-template-rows:1fr; opacity:1; }
-.customer-product-details ul { min-height:0; overflow:hidden; list-style:none; margin:0; padding:0; }
-.customer-product-details li:first-child { padding-top:8px; }
-.customer-product li + li { margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
-/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cliente · línea · precio». */
-.customer-line-price { display:block; margin-top:3px; color:var(--muted); font-size:12px; }
-.customer-expand { display:inline-flex; align-items:center; gap:6px; border:0; padding:0 4px; min-height:44px; background:transparent; color:inherit; font-weight:700; white-space:nowrap; }
-.customer-expand svg { width:16px; height:16px; transition:transform 300ms ease-in-out; }
-.customer-expand[aria-expanded="false"] svg { transform:rotate(-90deg); }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (prefers-reduced-motion: reduce) {
-  /* Ajusta el aspecto de «cliente · producto». */
-  .customer-product-details, .customer-expand svg { transition:none; }
-}
-.account-total { margin:14px 0 0; padding:12px 14px; border-radius:8px; background:var(--customer-tint); font-size:clamp(15px,2cqi,18px); }
-.account-total > strong { white-space:nowrap; }
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «cliente · total». */
-.customer-total-summary { display:block; margin-top:4px; font-size:15px; }
-.request-account { border-color:var(--primary); color:var(--primary); background:transparent; }
-.request-account:hover:not(:disabled) { background:var(--customer-tint); }
-/* Ajusta el tamaño y el espacio de los elementos que coinciden con add-consumption. */
-.add-consumption, .request-account { min-height:44px; }
-.account-payment-note { margin:12px 0 0; color:var(--muted); line-height:1.5; }
+.add-consumption { min-height:44px; }
 .account-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · formulario». */
 .account-test-form { display:grid; gap:10px; margin-top:16px; }
@@ -746,6 +628,15 @@ onBeforeUnmount(() => {
 /* Ajusta el aspecto de «cuenta · página». */
 .account-page a { text-decoration:none; }
 #request-account-description { font-size: clamp(1rem, 2vw, 1.125rem); }
+.order-prebill-summary { width: min(40rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
+.order-prebill-summary header { display: flex; align-items: start; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--border, #dfe5ef); padding-bottom: 10px; margin-bottom: 12px; }
+.order-prebill-summary header h2 { margin: 0; overflow-wrap: anywhere; }
+.order-prebill-summary header button { flex: none; width: 44px; height: 44px; }
+.order-prebill-status { display: inline-block; margin-top: 4px; border-radius: 1rem; padding: 3px 8px; background: #41a96524; }
+.order-prebill-summary footer { flex-wrap: wrap; border-top: 1px dashed var(--border, #dfe5ef); padding-top: 12px; }
+.order-prebill-summary footer button { min-height: 44px; white-space: normal; }
+.order-preview-action { border-color: #4464ae; }
+.order-print-action { border-color: #ab642e; }
 .prebill-dialog[open] { display:flex; flex-direction:column; gap:10px; }
 .prebill-dialog header h2, .prebill-dialog p { margin:0; }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «precuenta · páginas». */

@@ -21,7 +21,29 @@ function wrap(value) {
   return lines
 }
 
-export function kitchenTicketLines(order, destination = 'kitchen') {
+function unitChanges(unit) {
+  return unit.changes ?? (unit.options ? unit.options.split(/\r\n?|\n/).filter(Boolean).map(label => {
+    const substitution = /^Cambiar (.+) por (.+)$/u.exec(label)
+    return substitution && label.split(' por ').length === 2
+      ? { from: substitution[1], to: substitution[2], quantity: 1 }
+      : { label }
+  }) : [])
+}
+
+function substitutionRows(change, arrow) {
+  const prefix = `${change.from} ${arrow} `
+  const suffix = change.quantity > 1 ? ` (${change.quantity} porciones)` : ''
+  const text = `${prefix}${change.to}${suffix}`.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
+  const boldStart = prefix.normalize('NFC').length
+  let offset = 0
+  return wrap(text).map(line => {
+    const start = text.indexOf(line, offset)
+    offset = start + line.length
+    return offset > boldStart ? { text: line, boldFrom: Math.max(0, boldStart - start) } : line
+  })
+}
+
+export function kitchenTicketRows(order, destination = 'kitchen', arrow = '→') {
   const center = value => wrap(value).map(line => ' '.repeat(Math.floor((columns - line.length) / 2)) + line)
   const rule = '-'.repeat(columns)
   const lines = [
@@ -35,7 +57,7 @@ export function kitchenTicketLines(order, destination = 'kitchen') {
     ...(order.tableLocation
       ? [...wrap(`Mesa: ${order.tableNumber}`), ...wrap(`Ubicación: ${order.tableLocation}`)]
       : wrap(`${order.destinationLabel}: ${order.destination}`)),
-    ...wrap(order.channel),
+    ...(order.channel ? wrap(`Tipo de pedido: ${order.channel}`) : []),
     ...(order.people ? wrap(`Personas: ${order.people}`) : []),
     ...(order.schedule ? wrap(`Horario: ${order.schedule}`) : []),
     rule,
@@ -43,11 +65,16 @@ export function kitchenTicketLines(order, destination = 'kitchen') {
   ]
   for (const group of order.groups) {
     lines.push(...wrap(`${group.units.length} x ${group.name}`))
+    const changesByUnit = group.units.map(unitChanges)
+    if (changesByUnit.some(changes => changes.length)) lines.push('Cambios')
     group.units.forEach((unit, index) => {
-      if (unit.options || unit.notes) {
-        if (group.units.length > 1) lines.push(`  Unidad ${index + 1}`)
-        for (const value of [unit.options, unit.notes]) if (value) lines.push(...wrap(value))
+      const changes = changesByUnit[index]
+      if (!changes.length && !unit.notes) return
+      if (group.units.length > 1) lines.push(`  Unidad ${index + 1}`)
+      for (const change of changes) {
+        lines.push(...(change.label ? wrap(change.label) : substitutionRows(change, arrow)))
       }
+      if (unit.notes) lines.push(...wrap(unit.notes))
     })
   }
   for (const note of [order.customerNotes, order.instructions]) {
@@ -57,21 +84,26 @@ export function kitchenTicketLines(order, destination = 'kitchen') {
   return lines
 }
 
+export function kitchenTicketLines(order, destination) {
+  return kitchenTicketRows(order, destination, '->').map(row => row.text ?? row)
+}
+
 export function kitchenEscPos(order, destination) {
-  return encodeTicketLines(kitchenTicketLines(order, destination))
+  return encodeTicketLines(kitchenTicketRows(order, destination, '->'))
 }
 
 export function encodeTicketLines(lines, cut = true, feedLines = 3) {
   // ESC 2 selects nominal 1/6-inch spacing. Advance the requested lines after the last text.
-  const body = lines.join('\n') + '\n'
-  // Put a printable tear guide after the blank lines so they aren't trailing whitespace.
-  const text = cut
-    ? body + '\n'.repeat(Math.max(0, 15 - lines.length))
-    : body + '\n'.repeat(feedLines) + '-'.repeat(36) + '\n'
-  const encoded = Array.from(text, char => {
+  const encode = text => Array.from(text, char => {
     const code = char.charCodeAt(0)
     return spanish.get(char) ?? (code === 10 || (code >= 32 && code <= 126) ? code : 63)
   })
+  const encoded = lines.flatMap(row => typeof row === 'string'
+    ? [...encode(row), 10]
+    : [...encode(row.text.slice(0, row.boldFrom)), 0x1b, 0x45, 1,
+       ...encode(row.text.slice(row.boldFrom)), 0x1b, 0x45, 0, 10])
+  // Put a printable tear guide after the blank lines so they aren't trailing whitespace.
+  encoded.push(...encode(cut ? '\n'.repeat(Math.max(0, 15 - lines.length)) : '\n'.repeat(feedLines) + '-'.repeat(36) + '\n'))
   const advance = cut ? [...finish.slice(0, 2), feedLines, ...finish.slice(3)] : []
   return Uint8Array.from([...setup, ...encoded, ...advance])
 }

@@ -96,6 +96,7 @@ html:not([data-theme="dark"]) .inventory-history-panel :deep(table > thead > tr 
 .inventory-history-rows{animation:none}}
 .inventory-expiry-card{text-align:left;cursor:pointer;color:inherit}
 .inventory-activity-tabs {
+ --activity-tab-radius:8px 8px 0 0;
  position:relative;
  isolation:isolate;
  display:grid;
@@ -110,12 +111,12 @@ html:not([data-theme="dark"]) .inventory-history-panel :deep(table > thead > tr 
  z-index:-1;
  width:calc(100% / 3);
  height:auto;
- border-radius:8px 8px 0 0;
+ border-radius:var(--activity-tab-radius);
  background:#d61129;
  transform:translateX(calc(var(--active-tab-index) * 100%));
  pointer-events:none;
 }
-.inventory-activity-tabs button{border:0;background:transparent;color:inherit;padding:12px 18px;white-space:nowrap;font:inherit;font-weight:600;cursor:pointer}
+.inventory-activity-tabs button{border:0;border-radius:var(--activity-tab-radius);background:transparent;color:inherit;padding:12px 18px;white-space:nowrap;font:inherit;font-weight:600;cursor:pointer}
 .inventory-activity-tabs button[aria-selected=true]{color:#fff}
 .inventory-activity-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
@@ -233,101 +234,6 @@ html:not([data-theme="dark"]) .inventory-history-panel :deep(table > thead > tr 
 
 .inventory-entry-modal>.entry-close-only{border:0!important;margin:0!important;padding:0!important;height:0;min-height:0!important;position:relative;top:auto;overflow:visible;z-index:7}/* Ajusta la posición y la distribución de «entrada». */ .entry-close-only button{position:absolute;right:0;top:0}.inventory-entry-modal :deep(.inventory-page-heading){padding-right:130px}
 
-.receipt-history-dialog{width:min(1100px,calc(100% - 24px));max-height:90dvh;overflow:auto}
-.receipt-history-dialog{overscroll-behavior:contain}
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · detalle». */
-.receipt-detail-heading{align-items:flex-start;gap:12px;padding-top:0}
-.receipt-detail-heading > div{min-width:0}
-.receipt-detail-close{display:grid;place-items:center;width:44px;height:44px;flex:none}
-.receipt-detail-close :deep(svg){width:20px;height:20px}
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · datos». */
-.receipt-data-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.receipt-export-actions {
- display: flex;
- flex-wrap: wrap;
- justify-content: flex-end;
- gap: 8px;
- margin-top: 10px;
-}
-.receipt-export-actions button { min-height: 44px; }
-.receipt-export-desktop { margin-top: 0; }
-.receipt-export-mobile { display: none; }
-.receipt-export-actions .receipt-share-button {
- background: #ed1727;
- border-color: #ed1727;
- color: #fff;
-}
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (max-width: 780px), (pointer: coarse) {
- /* Ajusta la posición y la distribución de «recepción · escritorio». */
- .receipt-export-desktop { display: none; }
- .receipt-export-mobile {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
- }
- .receipt-export-mobile > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  padding: 5px 2px;
-  font-size: .75rem;
-  line-height: 1.2;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
- }
-}
-.receipt-data-heading h3{margin:0}
-.receipt-detail-heading h2{display:flex;align-items:center;gap:12px;margin:0;font-size:clamp(23px,3vw,32px);line-height:1.2}
-.receipt-detail-heading h2 :deep(svg){width:1.1em;height:1.1em;flex:none;color:#ef1028}
-.receipt-detail-heading p{margin:8px 0 0}
-.receipt-detail-data{border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:12px;padding:clamp(12px,2vw,20px);margin-bottom:20px}
-.receipt-detail-data h3{margin:0}
-.receipt-detail-data dl{display:grid;gap:8px;margin:0;font-size:13px}
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · detalle · datos». */
-.receipt-detail-data dl > div{display:flex;flex-wrap:wrap;gap:4px 8px}
-.receipt-detail-data dt{font-weight:700}
-.receipt-detail-data dd{margin:0;min-width:0;overflow-wrap:anywhere}
-/* Ajusta el tamaño y el espacio de «recepción · elementos». */
-.receipt-items-scroll {
- max-width: 100%;
- overflow-x: auto;
- overscroll-behavior-inline: contain;
-}
-.receipt-swipe-help { display: none; }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (any-pointer: coarse) {
- /* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción». */
- .receipt-swipe-help { display: block; margin: 0 0 8px; font-size: .8125rem; }
-}
-.receipt-items-scroll .receipt-items-table {
- width: max-content;
- min-width: 100%;
- table-layout: auto;
-}
-.receipt-items-table :is(th, td) {
- padding-inline: 8px;
- vertical-align: top;
- white-space: nowrap;
- overflow-wrap: normal;
- font-size: clamp(.875rem, 1.8cqi, 1rem);
- font-variant-numeric: tabular-nums;
-}
-.receipt-items-table tr > :nth-child(n+2):nth-child(-n+4) {
- text-align: center;
-}
-.receipt-items-total {
- display: flex;
- justify-content: space-between;
- flex-wrap: wrap;
- gap: 6px 12px;
- margin-top: 10px;
- padding: 10px 12px;
- border-radius: 8px;
- background: #7c91b415;
-}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «recepción · adjunto». */
 .receipt-attachment-link {
  padding: 0;
@@ -693,4 +599,68 @@ html[data-theme=dark] .inventory-home .inventory-pending-receipt{background:#352
  .inventory-home .inventory-storage-panel > .inventory-preview-note {
   font-size:14px;
  }
+}
+
+@container inventory-home (min-width: 1050px) {
+  .inventory-home .inventory-stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+.inventory-list-dialog .inventory-dialog-heading .expired-dialog-title { font-size: clamp(23px, 3.2cqi, 32px); }
+.expired-catalog-panel { container-type: inline-size; min-width: 0; }
+.expired-catalog-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.expired-catalog-heading .inventory-list-title { margin:0; }
+.expired-catalog-panel .expired-catalog-search {
+  display: block;
+  box-sizing: border-box;
+  width: min(100%, 530px);
+  min-height: 44px;
+  margin-block-end: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color, #dce4ef);
+  border-radius: 8px;
+  background: #f3f6fb;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+html[data-theme="dark"] .expired-catalog-panel .expired-catalog-search { background: #2b2e3e; border-color: #4b5870; }
+.expired-catalog-panel .inventory-list-scroll { overflow: auto; overscroll-behavior: contain; }
+.expired-catalog-panel .inventory-list-scroll:focus:not(:focus-visible) { outline: none; }
+.expired-catalog-panel .inventory-list-scroll:focus-visible { outline: 1px dashed currentColor; outline-offset: -1px; }
+.expired-catalog-panel .inventory-list-table { width: 100%; min-width: 860px; table-layout: fixed; }
+.expired-catalog-panel .inventory-list-table :is(th,td) { padding: 9px clamp(6px, .7cqi, 12px); }
+.expired-catalog-panel .inventory-list-table th { font-size: clamp(12px, 1.2cqi, 16px); }
+.expired-catalog-panel .inventory-list-table td { font-size: clamp(13px, 1.3cqi, 17px); }
+.expired-catalog-panel .inventory-list-table td:nth-child(-n+4) { overflow-wrap: anywhere; white-space: normal; }
+.expired-catalog-panel .inventory-list-table :is(th,td):nth-child(5) { white-space: nowrap; }
+.expired-catalog-panel .inventory-list-table :is(th,td):nth-child(4) > :is(span,strong) { position: relative; inset-inline-start: -6px; }
+.expired-catalog-panel .inventory-list-table :is(th,td):nth-child(n+4) { text-align: center; }
+.expired-lot-actions { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.expired-lot-actions > :is(button,a) { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; width: 44px; min-height: 44px; padding: 0; }
+.expired-lot-actions svg { width: 20px; height: 20px; }
+.expired-detail-dialog {
+ --expired-detail-surface: #f3f6fb;
+ --expired-detail-warning-surface: #fff0f2;
+ --expired-detail-warning: #a31b34;
+ width: min(640px, calc(100% - 24px));
+}
+.expired-detail-dialog .inventory-dialog-heading { justify-content: space-between; align-items: flex-start; }
+.expired-detail-dialog .inventory-dialog-heading h2 { font-size: clamp(22px, 3vw, 28px); }
+.expired-detail-dialog .inventory-status-close { flex: none; }
+.expired-lot-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 16px 0 0; }
+.expired-lot-detail dt { margin-bottom: 4px; font-size: 13px; font-weight: 700; }
+.expired-lot-detail dd { margin: 0; overflow-wrap: anywhere; }
+.expired-lot-summary { gap: 10px; }
+.expired-lot-summary > div { padding: 12px; border-radius: 10px; background: var(--expired-detail-surface); }
+.expired-lot-summary dd { font-size: 18px; font-weight: 700; }
+.expired-lot-summary .expired-lot-date { background: var(--expired-detail-warning-surface); color: var(--expired-detail-warning); }
+.expired-lot-date small { display: block; margin-top: 2px; font-size: 13px; }
+:global(html[data-theme="dark"] .expired-detail-dialog) {
+ --expired-detail-surface: #273344;
+ --expired-detail-warning-surface: #422b36;
+ --expired-detail-warning: #ffadb9;
+}
+@media (max-width: 520px) {
+ .expired-lot-detail:not(.expired-lot-summary) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+ .expired-lot-summary dd { font-size: 16px; }
 }

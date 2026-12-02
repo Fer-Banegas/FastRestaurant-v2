@@ -97,10 +97,21 @@ watch([() => props.order, destination], async ([order, target], _, onCleanup) =>
               <strong>{{ group.name }} × {{ group.units.length }}</strong>
               <strong>{{ money(group.subtotal) }}</strong>
             </div>
+            <p v-if="group.units.some(unit => unit.changes?.length)" class="dispatch-changes-title"><strong>Cambios</strong></p>
             <template v-for="(unit, index) in group.units" :key="index">
-              <div v-if="unit.options || unit.notes" class="dispatch-unit">
+              <div v-if="unit.changes?.length || unit.notes" class="dispatch-unit">
                 <strong v-if="group.units.length > 1">Unidad {{ index + 1 }}</strong>
-                <div v-if="unit.options">{{ unit.options }}</div>
+                <ul v-if="unit.changes?.length" class="dispatch-changes" aria-label="Cambios">
+                  <li v-for="(change, changeIndex) in unit.changes" :key="changeIndex">
+                    <span v-if="change.label">{{ change.label }}</span>
+                    <div v-else class="dispatch-substitution">
+                      <span class="dispatch-original">{{ change.from }}</span>
+                      <span aria-hidden="true">→</span>
+                      <span class="sr-only">se reemplaza por</span>
+                      <strong>{{ change.to }}<template v-if="change.quantity > 1"> ({{ change.quantity }} porciones)</template></strong>
+                    </div>
+                  </li>
+                </ul>
                 <div v-if="unit.notes">{{ unit.notes }}</div>
               </div>
             </template>
@@ -154,6 +165,17 @@ watch([() => props.order, destination], async ([order, target], _, onCleanup) =>
 .dispatch-product, .dispatch-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
 /* Ajusta el tamaño y el espacio de «unidad». */
 .dispatch-unit, .dispatch-note { margin-top: 6px; font-size: 15px; white-space: pre-wrap; }
+.dispatch-ticket .dispatch-changes-title { margin: 8px 0 0; font-size: 15px; }
+.dispatch-changes { list-style: none; margin: 0; padding: 0; white-space: normal; }
+.dispatch-changes li { padding-block: 4px; }
+.dispatch-changes li + li { border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+.dispatch-substitution {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
+  align-items: baseline;
+  gap: 8px;
+}
+.dispatch-original { color: color-mix(in srgb, currentColor 85%, transparent); }
 .dispatch-note { margin-bottom: 10px; }
 .dispatch-total { padding-bottom: 0; }
 </style>

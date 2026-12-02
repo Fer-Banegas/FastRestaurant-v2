@@ -7,10 +7,17 @@ definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Historial de pedidos | FastRestaurant' })
 const { session } = useAuth()
 const page = ref(1)
+const dateFilter = ref({ periodo: 'todos' })
+const query = computed(() => ({ pagina: page.value, ...dateFilter.value }))
+function applyDateFilter(filter) {
+  page.value = 1
+  dateFilter.value = filter
+}
 const { data, pending, error, refresh } = await useFetch('/api/pedidos/historial', {
-  server: false, cache: 'no-store', query: { pagina: page },
+  server: false, cache: 'no-store', query,
 })
 const pages = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / 10)))
+const renderedPage = computed(() => data.value?.page ?? 1)
 const orders = computed(() => data.value?.orders ?? [])
 watch(data, value => {
   if (value && page.value > pages.value) page.value = pages.value
@@ -19,6 +26,14 @@ const timeZone = computed(() => session.value?.sucursal.zonaHoraria || 'America/
 const date = computed(() => new Intl.DateTimeFormat('es-HN', { dateStyle: 'short', timeZone: timeZone.value }))
 const time = computed(() => new Intl.DateTimeFormat('es-HN', { timeStyle: 'short', timeZone: timeZone.value }))
 const money = new Intl.NumberFormat('es-HN', { style: 'currency', currency: 'HNL' })
+const stateNames = {
+  confirmado: 'Confirmado',
+  en_preparacion: 'En preparación',
+  listo: 'Listo',
+  servido: 'Servido',
+  finalizado: 'Finalizado',
+  cancelado: 'Cancelado',
+}
 const types = { local: 'Local', delivery: 'Delivery', pickup: 'Pickup' }
 
 /* El ojo abre el pedido seleccionado y obtiene sus documentos desde el historial. */
@@ -65,18 +80,18 @@ function clearDocument() {
   documentPreview.value = null
 }
 
-async function previewDocument(title, lines, prebill = false) {
+async function previewDocument(title, lines, prebill = false, receipt = false) {
   clearDocument()
   const request = documentRequest
   documentStatus.value = ''
   documentError.value = ''
-  documentPreview.value = {title,prebill}
+  documentPreview.value = {title,prebill,receipt}
   if (!detailDialog.value.open) detailDialog.value.showModal()
   try {
     const result = await ticketDocument(lines,215.43)
     if (request !== documentRequest) return
     documentPreview.value = {
-      title,prebill,url:URL.createObjectURL(result.pdf),
+      title,prebill,receipt,url:URL.createObjectURL(result.pdf),
       images:result.previews.map(image=>URL.createObjectURL(image)),
     }
   } catch {
@@ -99,7 +114,8 @@ async function printDocument(documentView = documentPreview.value) {
   documentError.value = ''
   documentStatus.value = ''
   const target = detail.value?.reimpresion
-  if ((documentView && !documentView.prebill) || !target) {
+  const external = order?.tipo !== 'local' && (!documentView || documentView.prebill)
+  if ((documentView && !documentView.prebill) || (!target && !external)) {
     const printWindow = window.open('', '_blank', 'popup')
     if (!printWindow) {
       report('Permite las ventanas emergentes para imprimir el documento.')
@@ -135,12 +151,17 @@ async function printDocument(documentView = documentPreview.value) {
   }
   printing.value = true
   try {
-    await $fetch(`/api/pedidos/cuentas/${encodeURIComponent(target.id)}/precuenta`,{
+    const url = external ? `/api/pedidos/externos/${encodeURIComponent(order.id)}/imprimir`
+      : `/api/pedidos/cuentas/${encodeURIComponent(target.id)}/precuenta`
+    const result = await $fetch(url,{
       method:'POST',headers:{'X-FastRestaurant-Request':'1'},
-      body:{key:printKey ??= operationUuid(),revision:target.revision,pagada:true},
+      body: external ? {key:printKey ??= operationUuid(),document:documentView?.receipt ? 'comprobante_interno' : 'precuenta'}
+        : {key:printKey ??= operationUuid(),revision:target.revision,pagada:target.pagada ?? true},
     })
     printKey = undefined
-    report('Precuenta enviada a la cola de impresión.', false)
+    report(result?.estado === 'enviado' ? 'El comprobante ya fue enviado al servicio de impresión.'
+      : ['fallido','incierto'].includes(result?.estado) ? 'Revisa el estado de la impresora de precuentas.'
+      : 'Documento en cola de impresión.', ['fallido','incierto'].includes(result?.estado))
   } catch (error) {
     report(error.data?.message || 'No se pudo imprimir la precuenta.')
   } finally {
@@ -250,12 +271,12 @@ function clearDetail() {
   <EstructuraSistema v-if="session" view="historial" :show-search="false">
     <main class="dashboard-main account-history">
       <h1>Historial de pedidos</h1>
+      <FiltroFechaHistorial :model-value="dateFilter" :time-zone="timeZone" @update:model-value="applyDateFilter" />
       <p v-if="error" role="alert">No se pudo cargar el historial. <button type="button" class="secondary-button" @click="refresh()">Reintentar</button></p>
-      <p v-else-if="pending" role="status">Consultando pedidos…</p>
-      <p v-else-if="!orders.length">Aún no hay pedidos en el historial.</p>
+      <p v-else-if="pending && !data" role="status">Consultando pedidos…</p>
+      <p v-else-if="!orders.length">{{ dateFilter.periodo === 'todos' ? 'Aún no hay pedidos en el historial.' : 'No hay pedidos en el periodo seleccionado.' }}</p>
       <template v-else>
-        <div class="history-list">
-        <!-- Cada fila muestra un pedido finalizado y su importe. -->
+        <div class="history-list" :aria-busy="pending">
         <div class="account-table-scroll" tabindex="0" role="region" aria-label="Historial de pedidos">
           <table class="account-table">
             <thead><tr>
@@ -263,12 +284,12 @@ function clearDetail() {
               <th scope="col">Cliente</th><th scope="col">Estado</th><th scope="col">Total</th><th scope="col">Mesero</th>
               <th scope="col">Acciones</th>
             </tr></thead>
-            <tbody>
+            <tbody v-preserve-table-scroll="renderedPage">
               <tr v-for="order in orders" :key="order.id">
-                <th scope="row"><strong>{{ order.folio || order.codigo }}</strong><small v-if="order.confirmado_en">{{ date.format(new Date(order.confirmado_en)) }}</small></th>
-                <td>{{ order.confirmado_en ? time.format(new Date(order.confirmado_en)) : '—' }}</td>
+                <th scope="row"><strong>{{ order.folio || order.codigo }}</strong><small v-if="order.fecha_pedido">{{ date.format(new Date(order.fecha_pedido)) }}</small></th>
+                <td>{{ order.fecha_pedido ? time.format(new Date(order.fecha_pedido)) : '—' }}</td>
                 <td>{{ types[order.tipo] ?? order.tipo }}</td><td>{{ order.numero_mesa ?? order.mesa ?? '—' }}</td>
-                <td>{{ order.cliente || 'Sin nombre de cliente' }}</td><td><span class="history-status">{{ order.pagada ? 'Pagado' : 'Finalizado' }}</span></td>
+                <td>{{ order.cliente || 'Sin nombre de cliente' }}</td><td><span class="history-status">{{ order.pagada && order.estado === 'finalizado' ? 'Pagado' : (stateNames[order.estado] ?? order.estado) }}</span></td>
                 <td><strong>{{ order.total == null ? '—' : money.format(order.total) }}</strong></td><td>{{ order.mesero }}</td>
                 <td><button type="button" class="icon-button history-action" title="Ver detalle"
                   :aria-busy="detailPending && selectedOrder?.id === order.id"
@@ -279,15 +300,9 @@ function clearDetail() {
             </tbody>
           </table>
         </div>
-        <!-- Las flechas solicitan la página anterior o siguiente al servidor. -->
-        <footer class="history-pages">
-          <span>Mostrando {{ (page - 1) * 10 + 1 }} a {{ (page - 1) * 10 + orders.length }} de {{ data.total }} pedidos</span>
-          <nav aria-label="Paginación del historial">
-            <button type="button" class="icon-button previous" aria-label="Página anterior" :disabled="page === 1" @click="page--"><IconoAplicacion name="chevron" /></button>
-            <span aria-live="polite">{{ page }} de {{ pages }}</span>
-            <button type="button" class="icon-button next" aria-label="Página siguiente" :disabled="page === pages" @click="page++"><IconoAplicacion name="chevron" /></button>
-          </nav>
-        </footer>
+        <PaginacionSistema v-model="page" :pages="pages" :busy="pending" label="Paginación del historial de pedidos">
+          Mostrando {{ (renderedPage - 1) * 10 + 1 }} a {{ (renderedPage - 1) * 10 + orders.length }} de {{ data.total }} pedidos
+        </PaginacionSistema>
         </div>
       </template>
       <dialog ref="orderDialog" class="history-ticket" :class="{ 'is-closing': closingTicket }"
@@ -299,7 +314,8 @@ function clearDetail() {
           </header>
           <div class="history-ticket-body" tabindex="0" role="region" aria-label="Contenido del pedido">
             <dl class="history-facts">
-              <div><dt>Mesa</dt><dd>{{ selectedOrder.numero_mesa ?? selectedOrder.mesa ?? '—' }}<small v-if="selectedOrder.ubicacion_mesa">{{ selectedOrder.ubicacion_mesa }}</small></dd></div>
+              <div v-if="selectedOrder.tipo !== 'local'"><dt>Canal</dt><dd>{{ types[selectedOrder.tipo] }}</dd></div>
+              <div v-else><dt>Mesa</dt><dd>{{ selectedOrder.numero_mesa ?? selectedOrder.mesa ?? '—' }}<small v-if="selectedOrder.ubicacion_mesa">{{ selectedOrder.ubicacion_mesa }}</small></dd></div>
               <div><dt>Cliente</dt><dd>{{ selectedOrder.cliente || 'Consumidor final' }}</dd></div>
               <div><dt>Mesero</dt><dd>{{ selectedOrder.mesero }}</dd></div>
               <div><dt>Fecha y hora</dt><dd v-if="selectedOrder.confirmado_en">{{ date.format(new Date(selectedOrder.confirmado_en)) }}<small>{{ time.format(new Date(selectedOrder.confirmado_en)) }}</small></dd><dd v-else>—</dd></div>
@@ -349,6 +365,7 @@ function clearDetail() {
           </div>
           <p v-if="ticketMessage" class="history-ticket-message" :role="ticketMessage.error ? 'alert' : 'status'">{{ ticketMessage.message }}</p>
           <footer v-if="detail?.precuenta" class="history-ticket-actions">
+            <button v-if="detail.comprobante_interno" type="button" class="secondary-button history-ticket-action" @click="previewDocument('Comprobante interno de cobro', detail.comprobante_interno, true, true)"><IconoAplicacion name="receipt" />Ver comprobante interno</button>
             <button type="button" class="secondary-button history-ticket-action history-view-action" @click="previewDocument(prebillTitle, detail.precuenta, true)"><IconoAplicacion name="receipt" />Ver precuenta</button>
             <button type="button" class="secondary-button history-ticket-action history-print-action" :disabled="printing" @click="printDocument(null)"><IconoAplicacion name="print" />{{ printing ? 'Enviando…' : 'Imprimir precuenta' }}</button>
             <button type="button" class="primary-button" :disabled="downloading" @click="downloadPrebill"><IconoAplicacion name="download" />{{ downloading ? 'Generando…' : 'Descargar PDF' }}</button>
@@ -369,7 +386,7 @@ function clearDetail() {
           <img v-for="(url,index) in documentPreview.images" :key="url" :src="url" :alt="'Vista previa, página ' + (index + 1)">
         </div>
         <footer v-if="documentPreview?.url" class="history-document-actions">
-          <button type="button" class="secondary-button" :disabled="printing" @click="printDocument()"><IconoAplicacion name="print" />{{ printing ? 'Enviando…' : documentPreview.prebill ? 'Imprimir precuenta' : 'Imprimir comanda' }}</button>
+          <button type="button" class="secondary-button" :disabled="printing" @click="printDocument()"><IconoAplicacion name="print" />{{ printing ? 'Enviando…' : documentPreview.receipt ? 'Imprimir comprobante' : documentPreview.prebill ? 'Imprimir precuenta' : 'Imprimir comanda' }}</button>
           <a class="primary-button" :href="documentPreview.url" :download="documentPreview.title + '.pdf'"><IconoAplicacion name="download" />Descargar PDF</a>
         </footer>
       </dialog>

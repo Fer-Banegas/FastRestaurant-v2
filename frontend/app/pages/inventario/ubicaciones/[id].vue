@@ -16,7 +16,7 @@ const {session}=useAuth()
 const locationManager=ref(null)
 const locationWorkspaceActive=ref(false)
 const canManageLocation=computed(()=>session.value?.permisos.includes('inventario.ubicaciones.gestionar'))
-const {data,pending,error,refresh,initialRead}=useInventoryRead(()=>`/api/inventario/ubicaciones/${encodeURIComponent(route.params.id)}`)
+const {data,pending,error,refresh,initialRead}=useInventoryRead(()=>`/api/inventario/ubicaciones/${encodeURIComponent(route.params.id)}`, { refreshInterval: 60_000 })
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const statusList=ref(null)
 const canEdit=computed(()=>session.value?.permisos.includes('inventario.insumos.editar'))
@@ -47,7 +47,7 @@ const location=computed(()=>data.value?inventoryLocationPresentation(data.value.
 const inventoryReturn=computed(()=>inventoryReceiptReturn({modalidad:route.query.modalidad},location.value?.modalidad_stock))
 /* Define el título que muestra el navegador. */
 useHead({title:()=>`${location.value?.name||'Detalle de ubicación'} | Inventario`})
-const search=ref(typeof route.query.insumo==='string'?route.query.insumo:''),availability=ref(route.query.estado==='bajo'?'bajo':'')
+const search=ref(typeof route.query.insumo==='string'?route.query.insumo:''),availability=ref(['bajo','sin_stock'].includes(route.query.estado)?route.query.estado:'')
 const sortKey=ref(null),sortDirection=ref('asc')
 const restore=supplyReturn.value?.returning&&supplyReturn.value.path===route.fullPath?supplyReturn.value:null
 if(restore?.snapshot)data.value=restore.snapshot
@@ -57,7 +57,7 @@ const productPage=ref(restore?.productPage??1)
 /* Prepara los datos de insumo que usa esta operación. */
 function rememberSupplyOrigin(){supplyReturn.value={path:route.fullPath,locationId:route.params.id,search:search.value,availability:availability.value,sortKey:sortKey.value,sortDirection:sortDirection.value,productPage:productPage.value,scrollY:window.scrollY,returning:false}}
 
-const columns=[['codigo','Código'],['nombreVisible','Nombre'],['unidadVisible','Peso / presentación'],['categoria','Categoría'],['fisico','Inventario actual'],['costo_unitario','Costo unitario'],['valor_inventario','Valor en inventario'],['minimo','Stock mínimo'],['ultima_edicion','Última edición'],['estado','Estado']].map(([key,label])=>({key,label}))
+const columns=[['codigo','Código'],['nombreVisible','Nombre'],['unidadVisible','Peso / presentación'],['categoria','Categoría'],['fisico','Saldo físico'],['costo_unitario','Costo unitario'],['valor_inventario','Valor en inventario'],['minimo','Stock mínimo'],['ultima_edicion','Última edición'],['estado','Estado']].map(([key,label])=>({key,label}))
 const productColumnWidths=[8,12,11,9,10,13,11,8,9,9]
 const numericFields=new Set(['fisico','costo_unitario','valor_inventario','minimo'])
 const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'})
@@ -263,6 +263,7 @@ async function exportLocation(action){
 watch(()=>route.params.id,()=>{clear();dismissedAlerts.value=[]})
 function clear(){search.value='';availability.value='';sortKey.value=null;sortDirection.value='asc'}
 await Promise.all([initialRead, initialExpiry])
+const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList(expiringLots)
 </script>
 <template>
  <!-- Usa el componente EstructuraSistema para el detalle de una ubicación de inventario seleccionada en la dirección. -->
@@ -338,9 +339,12 @@ await Promise.all([initialRead, initialExpiry])
         <span class="zone-sort-arrow" aria-hidden="true">{{ sortKey===column.key?(sortDirection==='asc'?'↑':'↓'):'↕' }}</span>
        </button>
       </th>
-     </tr></thead><tbody :key="productPage" class="zone-product-rows"><tr v-for="p in visibleProducts" :key="p.id">
+     </tr></thead><tbody v-preserve-table-scroll="productPage"><tr v-for="p in visibleProducts" :key="p.id">
 <td data-label="Código">{{ p.codigo }}</td><td data-label="Nombre"><span class="zone-product-name">{{ p.nombreVisible }}</span></td><td data-label="Peso / presentación">{{ p.unidadVisible }}</td><td data-label="Categoría">{{ p.categoria }}</td>
-<td class="zone-amount" data-label="Inventario actual"><strong>{{ quantity(p,p.fisicoVisible) }}</strong></td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ inventoryValueMoney(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
+<td class="zone-amount" data-label="Saldo físico"><strong>{{ quantity(p,p.fisicoVisible) }}</strong>
+  <small>Disponible: {{ quantity(p,p.disponibleVisible) }}</small>
+  <small v-if="Number(p.vencido)>0" class="zone-expired-stock">Vencido: {{ quantity(p,p.vencidoVisible) }}</small>
+</td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ inventoryValueMoney(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
 <td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="rememberSupplyOrigin" :to="editMinimumRoute(p.id)">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
 <td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table></div><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta zona' }}</h3></div></div>
      <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
@@ -352,8 +356,8 @@ await Promise.all([initialRead, initialExpiry])
       <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
       <table class="zone-compact-table inventory-list-table inventory-list-red-header" aria-labelledby="zone-compact-list-title">
        <colgroup><col class="zone-compact-index"><col class="zone-compact-name"><col><col class="zone-compact-value"><col></colgroup>
-       <thead><tr><th scope="col">#</th><th scope="col">Nombre</th><th scope="col">Inventario actual</th><th scope="col">Valor en inventario</th><th scope="col">Estado</th></tr></thead>
-       <tbody :key="productPage" class="zone-product-rows">
+       <thead><tr><th scope="col">#</th><th scope="col">Nombre</th><th scope="col">Saldo físico</th><th scope="col">Valor en inventario</th><th scope="col">Estado</th></tr></thead>
+       <tbody v-preserve-table-scroll="productPage">
         <!-- Repite esta fila una vez por cada registro disponible. -->
         <tr v-for="(p,index) in visibleProducts" :key="p.id">
          <td>{{ productOffset+index+1 }}</td>
@@ -362,6 +366,8 @@ await Promise.all([initialRead, initialExpiry])
           <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
           <template v-if="stackQuantity(p)"><span>{{ p.fisicoVisible }}</span> <span>{{ quantityUnit(p) }}</span></template>
           <template v-else>{{ quantity(p,p.fisicoVisible) }}</template>
+          <small>Disponible: {{ quantity(p,p.disponibleVisible) }}</small>
+          <small v-if="Number(p.vencido)>0" class="zone-expired-stock">Vencido: {{ quantity(p,p.vencidoVisible) }}</small>
          </td>
          <td>{{ inventoryValueMoney(p.valor_inventario) }}</td>
          <td><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
@@ -407,7 +413,8 @@ await Promise.all([initialRead, initialExpiry])
    <header class="inventory-dialog-heading"><div><h2 id="zone-expiry-title">Productos a vencer en {{ location?.name }}</h2><p>Lotes con existencias que vencen en los próximos 14 días.</p></div><button type="button" class="inventory-status-close" aria-label="Cerrar vencimientos" @click="expiryDialog.close()">×</button></header>
    <p v-if="expiryPending&&!expiry" role="status">Consultando vencimientos…</p>
    <p v-else-if="expiryError" role="alert">{{ expiryError }} <button type="button" class="inventory-secondary-button" @click="refreshExpiry">Reintentar</button></p>
-   <div v-else class="management-table"><table><thead><tr><th>Producto</th><th>Lote</th><th>Existencia</th><th>Vencimiento</th></tr></thead><tbody><tr v-for="lot in expiringLots" :key="lot.id"><td>{{ lot.nombre }}</td><td>{{ lot.lote }}</td><td>{{ lot.cantidad }} {{ lot.unidad }}</td><td>{{ lot.fecha_vencimiento }}</td></tr><tr v-if="!expiringLots.length"><td colspan="4">No hay lotes próximos a vencer en esta ubicación.</td></tr></tbody></table></div>
+   <div v-else class="management-table"><table><thead><tr><th>Producto</th><th>Lote</th><th>Existencia</th><th>Vencimiento</th></tr></thead><tbody v-preserve-table-scroll="expiryPage"><tr v-for="lot in visibleExpiryRows" :key="lot.id"><td>{{ lot.nombre }}</td><td>{{ lot.lote }}</td><td>{{ lot.cantidad }} {{ lot.unidad }}</td><td>{{ lot.fecha_vencimiento }}</td></tr><tr v-if="!expiringLots.length"><td colspan="4">No hay lotes próximos a vencer en esta ubicación.</td></tr></tbody></table>
+<PaginacionSistema v-if="expiryPages>1" v-model="expiryPage" :pages="expiryPages" label="Paginación de vencimientos"></PaginacionSistema></div>
   </dialog>
  </EstructuraSistema>
 </template>
@@ -606,15 +613,7 @@ await Promise.all([initialRead, initialExpiry])
  overscroll-behavior-inline: contain;
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (prefers-reduced-motion: no-preference) {
- /* Ajusta el aspecto de «producto · filas». */
- .zone-product-rows { animation: zone-product-page-in 200ms ease-out; }
-}
-/* Define las etapas de la animación para que el cambio se vea continuo. */
-@keyframes zone-product-page-in {
- from { opacity: .4; transform: translateY(5px); }
- to { opacity: 1; transform: translateY(0); }
-}
+
 
 /* The compact list is independent of the desktop grid and its striped rows. */
 .inventory-zone-main .zone-section-title{font-size:clamp(21.186px,2.9425cqi,28.248px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
@@ -671,4 +670,7 @@ html[data-theme=dark] .inventory-zone-main .zone-product-actions .inventory-loca
 .zone-heading .zone-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-back-arrow. */
 .zone-back-arrow { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.zone-compact-stock small, .zone-amount small { display: block; }
+.zone-expired-stock { color: #a31b34; font-weight: 600; }
+:global(html[data-theme="dark"]) .zone-expired-stock { color: #ff9aab; }
 </style>

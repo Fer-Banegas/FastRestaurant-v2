@@ -1,7 +1,7 @@
 <script setup>
 /* Este archivo reúne el funcionamiento de dialogo opciones producto. */
 import {compositionPricing} from '~/utils/orderCompositionPricing.js'
-import {compositionChanges,replacementOrigins} from '~/utils/orderComposition.js'
+import {compositionChangeRows,compositionChanges,replacementOrigins} from '~/utils/orderComposition.js'
 import { formatPreviewMoney as money } from '~/data/menuPreview'
 /* Recibe los datos que el componente padre le pasa a esta pieza. */
 const props=defineProps({reserve:Function,addDishes:Function,saveSelection:Function,maxUnits:{type:Number,default:100}})
@@ -56,6 +56,7 @@ const canSelectExtra=extra=>extra.availablePortions>=portionsNeeded.value
 const selectedReplacement=computed(()=>visibleExtras.value.find(extra=>extra.id===selectedReplacementId.value&&canSelectExtra(extra)))
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const changes=computed(()=>compositionChanges(product.value?.ingredients,composition.value.filter(i=>i.supplyId)))
+const changeRows=computed(()=>compositionChangeRows(product.value?.ingredients,composition.value.filter(i=>i.supplyId)))
 const selectedComposition=computed(()=>changes.value.length?composition.value.map(({supplyId,name,portions,replaces})=>({supplyId,name,portions,...(replaces?.length?{replaces}:{})})):null)
 const compositionKey=computed(()=>JSON.stringify(selectedComposition.value))
 const hasRecipe=computed(()=>Boolean(product.value?.ingredients?.length))
@@ -63,9 +64,20 @@ const hasRecipe=computed(()=>Boolean(product.value?.ingredients?.length))
 const recipeAvailability=ref(null)
 const availabilityPending=ref(false),availabilityError=ref('')
 let availabilitySequence=0
+const reservationShortages=ref([])
+const insufficientSupplyIds=computed(()=>{
+  if(props.reserve)return new Set(reservationShortages.value)
+  const availability=recipeAvailability.value
+  return new Set([
+    ...(availability?.insufficientSupplyIds ?? []),
+    ...(availability?.ingredientLimits ?? []).filter(item=>item.capacity<quantity.value).map(item=>item.supplyId),
+  ])
+})
+const hasMarkedShortages=computed(()=>!reviewingBatch.value&&composition.value.some(row=>insufficientSupplyIds.value.has(row.supplyId)))
 const availableAfterSelection=computed(()=>Math.max(0,(recipeAvailability.value?.capacity ?? 0)-(props.reserve?0:Math.max(0,Number(quantity.value)||0))))
 /* Mantiene al día los datos de existencias cuando cambia la información de la que dependen. */
 const insufficientStock=computed(()=>!props.reserve&&recipeAvailability.value!==null&&quantity.value>recipeAvailability.value.capacity)
+const drinkStockShortage=computed(()=>isDrink.value&&(insufficientStock.value||reservationShortages.value.length>0))
 const availabilityLabel=computed(()=>{
   const count=availableAfterSelection.value
   if(count===1)return `Queda 1 ${isDrink.value?'unidad':'platillo'} disponible`
@@ -120,6 +132,10 @@ function confirmReplacement(){
 async function chooseExtra(extra){
  const previousComposition=composition.value.map(row=>({...row}))
  const previousAvailability=recipeAvailability.value
+ const previousShortages=insufficientSupplyIds.value
+ const previousValidation=validation.value
+ const previousAvailabilityError=availabilityError.value
+ const previousRecoverableHold=recoverableHold.value
  applyingReplacement.value=true
  replacementError.value=''
  const ingredient=extra.ingredients[0]
@@ -138,15 +154,22 @@ async function chooseExtra(extra){
  else if(row)Object.assign(row,{supplyId:ingredient.supplyId,name:ingredient.name,replaces:origins})
  else if(composition.value.length<60)composition.value.push({key:nextKey++,supplyId:ingredient.supplyId,name:ingredient.name,portions:1})
  try{
-  if(await refreshCompositionAvailability()){
+  const confirmed=await refreshCompositionAvailability()
+  // Los cambios parciales quedan en el editor hasta poder confirmar la receta completa.
+  const remaining=insufficientSupplyIds.value
+  const canKeepReplacement=remaining.size>0&&!remaining.has(ingredient.supplyId)&&
+    [...remaining].every(id=>previousShortages.has(id))
+  if(confirmed||canKeepReplacement){
    replacementDialog.value.close()
    return
   }
   replacementError.value=validation.value||availabilityError.value||'No hay suficientes porciones para este cambio.'
   composition.value=previousComposition
   recipeAvailability.value=previousAvailability
-  validation.value=''
-  availabilityError.value=''
+  reservationShortages.value=[...previousShortages]
+  validation.value=previousValidation
+  availabilityError.value=previousAvailabilityError
+  recoverableHold.value=previousRecoverableHold
   void refreshExtraStock()
  }finally{applyingReplacement.value=false}
 }
@@ -179,7 +202,7 @@ async function loadSupplies(){
   const result=await $fetch('/api/menu/insumos-personalizacion',{query:{producto:product.value.id}})
   if(sequence===readSequence){
    extras.value=result.extras||[]
-   if(!props.reserve&&initialAvailability===availabilitySequence&&selectedComposition.value===null)recipeAvailability.value=result.availability??null
+   if(!props.reserve&&initialAvailability===availabilitySequence&&selectedComposition.value===null&&!otherDishes.value.length)recipeAvailability.value=result.availability??null
   }
  }
  catch{if(sequence===readSequence)suppliesError.value='No se pudieron consultar los extras disponibles. Reintenta para cambiar un ingrediente.'}
@@ -233,6 +256,7 @@ async function reserveQuantity(recoverSelection){
   recoverableHold.value=null
   reserving.value=true
   validation.value=''
+  reservationShortages.value=[]
   const requestedComposition=compositionKey.value
   const requestedQuantity=quantity.value
   try{
@@ -245,8 +269,11 @@ async function reserveQuantity(recoverSelection){
   }catch(error){
     if(sequence!==reservationSequence)return
     if(!batchMode.value&&compositionKey.value===reservedComposition.value)quantity.value=reservedQuantity.value
+    reservationShortages.value=error.data?.insufficientSupplyIds ?? []
     if(error.data?.code==='ORDER_HOLD_CONFLICT')recoverableHold.value=error.data.recoverSelection
-    validation.value=error.data?.message||'No se pudo confirmar la cantidad apartada. Reintenta.'
+    const allShortagesShown=drinkStockShortage.value||(reservationShortages.value.length>0&&!reviewingBatch.value&&
+      reservationShortages.value.every(id=>composition.value.some(row=>row.supplyId===id)))
+    if(!allShortagesShown)validation.value=error.data?.message||'No se pudo confirmar la cantidad apartada. Reintenta.'
     return false
   }finally{if(sequence===reservationSequence)reserving.value=false}
 }
@@ -292,7 +319,7 @@ function open(item,line=null,unitIndex=null,number=null,source=null,restoreTrigg
   if(props.reserve)optionIds.value=[]
   savedSelection=false;reservedQuantity.value=0;reservedComposition.value='';reserving.value=false
   extras.value=[];recipeAvailability.value=null;loadingSupplies.value=false;suppliesError.value=''
-  availabilityPending.value=false;availabilityError.value=''
+  availabilityPending.value=false;availabilityError.value='';reservationShortages.value=[]
   if(!props.reserve||hasRecipe.value)void loadSupplies()
   ingredientsOpen.value=true
   notesOpen.value=true
@@ -451,7 +478,14 @@ defineExpose({open})
         <p v-if="reserving || availabilityPending" role="status">{{ reserving ? 'Confirmando apartado…' : 'Calculando disponibilidad…' }}</p>
         <p v-if="availabilityError" class="field-error" role="alert">{{ availabilityError }} <button type="button" class="text-button" @click="refreshCompositionAvailability">Reintentar</button></p>
         <div v-if="isDrink" class="modal-quantity"><label for="product-quantity">Cantidad</label><div class="quantity-control"><button type="button" :disabled="reserving || quantity<=minimumQuantity" aria-label="Disminuir cantidad del producto" @click="adjustQuantity(-1)"><IconoAplicacion name="minus" /></button><input id="product-quantity" v-model.number="quantity" :disabled="reserving" type="number" @change="reserveQuantity()" :min="minimumQuantity" max="99" step="1" inputmode="numeric" :aria-invalid="Boolean(validation)"><button type="button" :disabled="reserving || availabilityPending || Boolean(availabilityError) || quantity>=99 || (recipeAvailability !== null && (reserve ? selectionConfirmed && availableAfterSelection === 0 : quantity >= recipeAvailability.capacity))" aria-label="Aumentar cantidad del producto" @click="adjustQuantity(1)"><IconoAplicacion name="plus" /></button></div></div>
-        <p v-if="validation" class="field-error" role="alert">{{ validation }} <button v-if="reserve && !reserving" type="button" class="text-button" @click="reserveQuantity(recoverableHold || undefined)">{{ recoverableHold ? 'Recuperar apartado' : 'Reintentar' }}</button></p>
+        <div v-if="drinkStockShortage || (!isDrink && hasMarkedShortages)" class="composition-stock-alert" role="alert">
+          <IconoAplicacion name="warning" />
+          <div>
+            <strong>{{ isDrink ? 'Producto sin stock' : 'Insumos insuficientes' }}</strong>
+            <p v-if="!isDrink">Selecciona otro insumo en las filas señaladas.</p>
+          </div>
+        </div>
+        <p v-if="validation" class="field-error" role="alert">{{ validation }} <button v-if="reserve && !reserving && !reservationShortages.length" type="button" class="text-button" @click="reserveQuantity(recoverableHold || undefined)">{{ recoverableHold ? 'Recuperar apartado' : 'Reintentar' }}</button></p>
         <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
         <section v-if="batchMode && reviewingBatch" class="dish-batch" aria-labelledby="dish-batch-title">
           <h3 id="dish-batch-title" ref="batchHeading" tabindex="-1">Platillos de esta selección</h3>
@@ -497,14 +531,48 @@ defineExpose({open})
                 <div class="composition-table-wrap">
                   <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
                   <table class="composition-table"><thead><tr><th>Ingrediente</th><th class="composition-portions">Porciones</th><th v-if="!reserve || hasRecipe">Acciones</th></tr></thead>
-                    <tbody><tr v-for="row in composition" :key="row.key"><td><strong>{{ row.name }}</strong><small v-if="removalErrorKey === row.key" :id="`ingredient-removal-error-${row.key}`" class="composition-removal-error" role="alert">No puedes eliminar este insumo. El platillo debe conservar al menos un ingrediente.</small><small class="composition-mobile-portions">{{ row.portions }} {{ row.portions===1?'porción':'porciones' }}</small></td><td class="composition-portions">{{ row.portions }}</td><td v-if="!reserve || hasRecipe" class="composition-actions-cell"><button type="button" class="composition-change" :disabled="reserving" :aria-label="`Cambiar ${row.name}`" @click="openReplacement(row,$event)"><IconoAplicacion name="refresh" /><span>Cambiar</span></button><button type="button" class="composition-delete" :disabled="reserving" :aria-describedby="removalErrorKey === row.key ? `ingredient-removal-error-${row.key}` : undefined" :aria-label="`Eliminar ${row.name}`" @click="deleteIngredient(row.key)"><IconoAplicacion name="trash" /><span>Eliminar</span></button></td></tr>
-                    <tr v-if="!composition.length"><td :colspan="reserve && !hasRecipe ? 2 : 3" class="composition-empty">Sin ingredientes en esta selección.</td></tr></tbody>
+                    <tbody>
+                      <tr v-for="row in composition" :key="row.key" :class="{ 'composition-stock-shortage': insufficientSupplyIds.has(row.supplyId) }">
+                        <td>
+                          <strong>{{ row.name }}</strong>
+                          <small v-if="insufficientSupplyIds.has(row.supplyId)" :id="`ingredient-stock-error-${row.key}`" class="composition-stock-note">
+                            <IconoAplicacion name="warning" />
+                            <span>Sin insumo suficiente. Selecciona otro insumo.</span>
+                          </small>
+                          <small v-if="removalErrorKey === row.key" :id="`ingredient-removal-error-${row.key}`" class="composition-removal-error" role="alert">No puedes eliminar este insumo. El platillo debe conservar al menos un ingrediente.</small>
+                          <small class="composition-mobile-portions">{{ row.portions }} {{ row.portions===1?'porción':'porciones' }}</small>
+                        </td>
+                        <td class="composition-portions">{{ row.portions }}</td>
+                        <td v-if="!reserve || hasRecipe" class="composition-actions-cell">
+                          <button type="button" class="composition-change" :disabled="reserving" :aria-label="`Cambiar ${row.name}`"
+                            :aria-describedby="insufficientSupplyIds.has(row.supplyId) ? `ingredient-stock-error-${row.key}` : undefined" @click="openReplacement(row,$event)">
+                            <IconoAplicacion name="refresh" /><span>Cambiar</span>
+                          </button>
+                          <button type="button" class="composition-delete" :disabled="reserving" :aria-label="`Eliminar ${row.name}`"
+                            :aria-describedby="removalErrorKey === row.key ? `ingredient-removal-error-${row.key}` : undefined" @click="deleteIngredient(row.key)">
+                            <IconoAplicacion name="trash" /><span>Eliminar</span>
+                          </button>
+                        </td>
+                      </tr>
+                      <tr v-if="!composition.length"><td :colspan="reserve && !hasRecipe ? 2 : 3" class="composition-empty">Sin ingredientes en esta selección.</td></tr>
+                    </tbody>
                   </table>
                 </div>
                 <div v-if="!reserve || hasRecipe" class="composition-actions"><button type="button" class="composition-add" :disabled="reserving || composition.length>=60" @click="openReplacement(null,$event)"><IconoAplicacion name="plus" /> Agregar extra</button></div>
                 <p v-if="loadingSupplies" role="status">Consultando extras…</p>
                 <p v-if="suppliesError" role="alert">{{ suppliesError }} <button type="button" class="composition-retry" @click="loadSupplies">Reintentar</button></p>
-                <div v-if="changes.length" class="composition-summary"><strong>Cambios de esta selección</strong><ul><li v-for="change in changes" :key="change">{{ change }}</li></ul>
+                <div v-if="changes.length" class="composition-summary"><strong>Cambios</strong>
+                  <ul class="composition-change-list" aria-label="Cambios">
+                    <li v-for="(change, index) in changeRows" :key="index">
+                      <span v-if="change.label">{{ change.label }}</span>
+                      <div v-else class="composition-substitution">
+                        <span>{{ change.from }}</span>
+                        <span aria-hidden="true">→</span>
+                        <span class="sr-only">se reemplaza por</span>
+                        <strong>{{ change.to }}<template v-if="change.quantity > 1"> ({{ change.quantity }} porciones)</template></strong>
+                      </div>
+                    </li>
+                  </ul>
                   <small v-if="pricing.missing.length">Sin precio de venta en Extras para: {{ pricing.missing.join(', ') }}. Se mantiene el precio base hasta configurar esas tarifas.</small>
                   <div v-else-if="pricing.valid && pricing.delta" class="product-price-comparison">
                     <small>Ajuste por ingredientes {{ signedMoney(pricing.delta) }} por platillo</small>
@@ -750,7 +818,11 @@ defineExpose({open})
 .composition-reset,.composition-retry{background:none;border:0;color:#2864b8;text-decoration:underline;cursor:pointer}
 .quick-notes{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.quick-notes button{min-height:36px;padding:7px 12px;border-radius:18px;border:1px solid var(--custom-border);background:var(--custom-field);color:var(--custom-text);font:inherit;font-size:13px}.quick-notes button:disabled{opacity:.55}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «composición». */
-.composition-summary{padding:12px;border-radius:8px;background:#2864b80d;font-size:14px;line-height:1.5}.composition-summary ul{margin:6px 0;padding-left:18px}.composition-summary small{color:var(--custom-muted)}
+.composition-summary{padding:12px;border-radius:8px;background:#2864b80d;font-size:14px;line-height:1.5}.composition-summary .composition-change-list{list-style:none;margin:6px 0;padding:0}
+.composition-change-list li{padding-block:4px}
+.composition-change-list li + li{border-top:1px solid var(--custom-border)}
+.composition-substitution{display:grid;grid-template-columns:minmax(0,2fr) auto minmax(0,3fr);gap:8px;align-items:baseline;overflow-wrap:anywhere}
+.composition-substitution > span:first-child{color:var(--custom-muted)}.composition-summary small{color:var(--custom-muted)}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «producto · opciones · ventana». */
 .product-options-dialog textarea{box-sizing:border-box;width:100%;font:inherit;font-size:16px;background:var(--custom-field);color:var(--custom-text);border:1px solid var(--custom-border);border-radius:8px;padding:12px;line-height:1.45}
 .product-options-dialog .modal-quantity{margin:16px 0 0;padding:8px 12px;border-radius:12px;background:var(--custom-field)}
@@ -928,6 +1000,36 @@ html[data-theme="dark"] .ingredient-replacement-dialog {
 html[data-theme="dark"] .composition-change{color:#96baff}
 /* Ajusta los colores y bordes de «composición». */
 html[data-theme="dark"] .composition-delete{color:#ff8c9e}
+.product-options-dialog {
+  --stock-alert-text: #a31b34;
+  --stock-alert-background: #fff0f2;
+}
+html[data-theme="dark"] .product-options-dialog {
+  --stock-alert-text: #ff9aab;
+  --stock-alert-background: #412835;
+}
+.composition-stock-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-block: 12px;
+  padding: 12px;
+  border-inline-start: 3px solid currentColor;
+  border-radius: 8px;
+  background: var(--stock-alert-background);
+  color: var(--stock-alert-text);
+}
+.composition-stock-alert p { margin: 4px 0 0; }
+.composition-table .composition-stock-shortage > td { background: var(--stock-alert-background); }
+.composition-stock-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-block-start: 4px;
+  color: var(--stock-alert-text);
+  line-height: 1.4;
+}
+.composition-stock-alert svg, .composition-stock-note svg { width: 16px; height: 16px; flex: none; }
 .composition-table .composition-removal-error {
   display: block;
   margin-block-start: .25rem;
