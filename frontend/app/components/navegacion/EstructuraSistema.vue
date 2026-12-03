@@ -5,7 +5,11 @@ const props=defineProps({showSearch:{type:Boolean,default:true},search:{type:Str
 const emit=defineEmits(['update:search','select'])
 const {session,logout}=useAuth()
 const route=useRoute()
+const unreadNotifications=ref(0)
 const {canPreviewInventory,canReadInventory,canViewCashier,hasPermission}=usePermissions()
+// Activa este valor para volver a mostrar Caja en la navegación.
+const showCashierInSidebar = false
+const showCashier = computed(() => showCashierInSidebar && canViewCashier.value)
 const canCountOrders = computed(() =>
   hasPermission('pedidos.ver_propios') || hasPermission('pedidos.ver_sucursal'))
 const { data: activeOrders, refresh: refreshActiveOrders } = useFetch('/api/pedidos/cuentas/activas/contador', {
@@ -18,12 +22,12 @@ const { data: pendingCashier, refresh: refreshCashierCount } = useFetch('/api/pe
   server: false,
   immediate: false,
 })
-const cashierCount = computed(() => canViewCashier.value ? pendingCashier.value?.count : undefined)
+const cashierCount = computed(() => showCashier.value ? pendingCashier.value?.count : undefined)
 function updateActiveCount() {
-  if (canViewCashier.value && document.visibilityState === 'visible') void refreshCashierCount({ dedupe: 'defer' })
+  if (showCashier.value && document.visibilityState === 'visible') void refreshCashierCount({ dedupe: 'defer' })
   if (canCountOrders.value && document.visibilityState === 'visible') void refreshActiveOrders({ dedupe: 'defer' })
 }
-watch([canCountOrders, canViewCashier, () => route.fullPath], () => {
+watch([canCountOrders, showCashier, () => route.fullPath], () => {
   if (import.meta.client) updateActiveCount()
 })
 let activeOrdersTimer
@@ -79,7 +83,9 @@ watch(topbar, (element, _, onCleanup) => {
 const compactNavigation=ref(false)
 const sidebarHidden=useState('sidebar-hidden',()=>false)
 const animateSidebar=ref(false)
+const sidebarArrowDismissed=ref(false)
 function toggleSidebar(){
+ sidebarArrowDismissed.value=true
  animateSidebar.value=true
  sidebarHidden.value=!sidebarHidden.value
  try{localStorage.setItem('fastrestaurant.sidebar-hidden',String(sidebarHidden.value))}catch{/* La navegación sigue disponible sin almacenamiento. */}
@@ -131,13 +137,13 @@ async function signOut(){
       <!-- Coloca visualmente este bloque en otro lugar de la página, manteniendo sus datos y eventos. -->
       <Teleport to="#mobile-sidebar" :disabled="!compactNavigation" defer>
         <!-- Usa el componente BarraLateral para la estructura compartida de las pantallas, con barra superior y menú lateral. -->
-        <BarraLateral :session="session" :view="view" :active-count="activeCount" :cashier-count="cashierCount" @select="selectView" @navigate="menu?.close()" />
+        <BarraLateral :session="session" :view="view" :active-count="activeCount" :show-cashier="showCashier" :cashier-count="cashierCount" :unread-notifications="unreadNotifications" @select="selectView" @navigate="menu?.close()" />
       </Teleport>
     </aside>
     <div class="dashboard-workspace">
       <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
       <header ref="topbar" class="dashboard-topbar">
-        <button type="button" class="icon-button sidebar-toggle" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @click="toggleSidebar">
+        <button type="button" class="icon-button sidebar-toggle" :class="{'arrow-dismissed':sidebarArrowDismissed}" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @pointerenter="sidebarArrowDismissed=false" @focus="sidebarArrowDismissed=false" @click="toggleSidebar">
           <svg class="sidebar-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <path class="sidebar-toggle-line sidebar-toggle-line-top" d="M4 6h16" />
             <path class="sidebar-toggle-line sidebar-toggle-line-middle" d="M4 12h16" />
@@ -149,7 +155,7 @@ async function signOut(){
         <label v-if="showSearch" class="dashboard-search"><IconoAplicacion name="search" /><span class="sr-only">{{ searchLabel }}</span><input :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)"></label>
         <div class="topbar-actions">
           <!-- Usa el componente NotificacionesCampana para la estructura compartida de las pantallas, con barra superior y menú lateral. -->
-          <NotificacionesCampana v-if="canReadInventory" />
+          <NotificacionesCampana v-if="canReadInventory" @unread-count="unreadNotifications=$event" />
           <!-- Usa el componente BotonModoOscuro para la estructura compartida de las pantallas, con barra superior y menú lateral. -->
           <BotonModoOscuro />
           <details class="profile-menu">
@@ -167,11 +173,34 @@ async function signOut(){
 </template>
 
 <style scoped>
+.dashboard-topbar {
+  --topbar-control-size: 41.8px;
+  min-height: 81.4px;
+}
+.dashboard-topbar :deep(.icon-button) {
+  width: var(--topbar-control-size);
+  height: var(--topbar-control-size);
+}
+.dashboard-topbar :deep(.icon-button svg) { width: 20.9px; height: 20.9px; }
+.dashboard-topbar :deep(.theme-icons) { inline-size: 28.6px; block-size: 28.6px; }
+.dashboard-topbar :deep(.notification-badge) { min-width: 19.8px; height: 19.8px; font-size: 11px; }
+.dashboard-topbar .dashboard-search { padding: 12.1px 14.3px; gap: 9.9px; }
+.dashboard-topbar .dashboard-search svg { width: 17.6px; height: 17.6px; flex: none; }
+.dashboard-topbar .dashboard-search input { font-size: 14.3px; }
+@media (min-width: 1101px) {
+  .dashboard-topbar > .dashboard-search { max-width: 396px; }
+}
+@media (max-width: 780px) {
+  .dashboard-topbar { --topbar-control-size: 40px; min-height: 72.6px; }
+  .dashboard-topbar .dashboard-search { padding: 9px; gap: 6px; }
+  .dashboard-topbar .dashboard-search input { font-size: 16px; }
+}
 /* Ajusta el tamaño y el espacio de «menú». */
-.profile-menu summary { min-height: 44px; }
-.profile-menu summary > svg { flex-shrink: 0; }
+.profile-menu summary { min-height: 48.4px; }
+.profile-menu summary > svg { flex-shrink: 0; width: 13.2px; height: 13.2px; }
 .profile-name {
   max-inline-size: min(33vw, 320px);
+  font-size: 1.1em;
   overflow-wrap: anywhere;
   line-height: 1.25;
 }
@@ -180,10 +209,13 @@ async function signOut(){
 .dashboard-sidebar :deep(.sidebar-brand) {
   display: flex;
   align-items: center;
-  min-height: var(--topbar-height, 74px);
+  min-height: var(--topbar-height, 81.4px);
   padding-block: 0;
   border-bottom-color: var(--border);
 }
+.dashboard-sidebar :deep(.sidebar-brand .brand-mark) { width: 39.6px; height: 41.8px; flex: none; }
+.dashboard-sidebar :deep(.sidebar-brand .brand-mark svg) { width: 30.8px; height: 30.8px; }
+.dashboard-sidebar :deep(.sidebar-brand .brand-name) { font-size: 19.8px; }
 :global(html:has(.dashboard-shell)) {
   scrollbar-gutter: stable;
 }

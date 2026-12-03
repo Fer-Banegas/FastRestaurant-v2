@@ -12,7 +12,7 @@ const {data:zoneData,pending:zonePending,error:zoneError,refresh:refreshZone,ini
 /* Mantiene al día los datos de ubicación cuando cambia la información de la que dependen. */
 const location=computed(()=>zoneData.value?inventoryLocationPresentation(zoneData.value.location):null)
 const discount=computed(()=>props.operation==='descuento')
-const title=computed(()=>discount.value?'Descontar inventario':'Cargar inventario')
+const title=computed(()=>discount.value?'Rebajar inventario':'Cargar inventario')
 const zoneProducts=computed(()=>(zoneData.value?.products??[]).map(p=>({id:p.id,name:p.nombre,code:p.codigo,category:p.categoria,unit:p.unidad,current:p.disponible,cost:''})))
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const lines=ref([]),reason=ref(''),errors=ref({}),search=ref(''),reviewDialog=ref(null),snapshot=ref(null)

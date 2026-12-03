@@ -171,9 +171,9 @@ async function ensureHeldLots(c,s,scope,selection,demand){
  }
 }
 
-/* Busca la sesión abierta de una mesa o crea una nueva, respetando su capacidad. */
+/* Busca la sesión abierta de la mesa seleccionada o crea una nueva. */
 async function openTable(c,scope,actor,details,accountLinked){
- const [table]=await rows(c,`SELECT m.id,m.capacidad FROM mesas m JOIN areas_mesas a
+ const [table]=await rows(c,`SELECT m.id FROM mesas m JOIN areas_mesas a
  ON (a.empresa_id,a.sucursal_id,a.id)=(m.empresa_id,m.sucursal_id,m.area_id)
  WHERE m.empresa_id=$1 AND m.sucursal_id=$2 AND m.numero=$3 AND m.activa AND a.activa FOR UPDATE OF m`,
  [...scope,String(details.tableId)]);
@@ -182,9 +182,6 @@ async function openTable(c,scope,actor,details,accountLinked){
   WHERE m.empresa_id=$1 AND m.sucursal_id=$2 AND m.id=$4`,[...scope,actor,table.id]);
  if(reservation.blocked)fail('La mesa está reservada. Elige otra mesa para enviar el pedido.');
  if(!accountLinked && reservation.held)fail('La mesa está apartada. Elige otra mesa.');
- if(details.people>table.capacidad){
-  fail(`La Mesa ${details.tableId} admite hasta ${table.capacidad} personas. Elige una mesa con mayor capacidad o corrige la cantidad.`);
- }
  const [existing]=await rows(c,`SELECT s.id,s.cerrada_en FROM sesiones_mesa_mesas sm JOIN sesiones_mesa s
  ON (s.empresa_id,s.sucursal_id,s.id)=(sm.empresa_id,sm.sucursal_id,sm.sesion_mesa_id)
  WHERE sm.empresa_id=$1 AND sm.sucursal_id=$2 AND sm.mesa_id=$3 AND sm.hasta IS NULL FOR UPDATE OF s`,[...scope,table.id]);

@@ -1,6 +1,6 @@
 /* Composición fluida compartida: tabletas en ambas orientaciones, sin zoom de página. */
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con dashboard-workspace. */
-.dashboard-workspace{container:sistema/inline-size;min-width:0}.dashboard-shell{--shell-sidebar-width:clamp(208px,17vw,236px)}
+.dashboard-workspace{container:sistema/inline-size;min-width:0}.dashboard-shell{--shell-sidebar-width:clamp(249.6px,20.4vw,283.2px)}
 @media (781px <= width <= 1200px) {
   .dashboard-shell > .dashboard-sidebar .sidebar-content { padding-inline: 12px; }
   .dashboard-shell > .dashboard-sidebar .dashboard-nav .nav-children { margin-inline-start: 9px; }

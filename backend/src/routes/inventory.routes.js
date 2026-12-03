@@ -23,6 +23,7 @@ router.get('/borradores-recepcion/:id',requirePermission('inventario.recibir'),d
 router.put('/borradores-recepcion/:id',requireBrowserIntent,requirePermission('inventario.recibir'),drafts.save);
 /* Consulta lo solicitado en «/bajas/catalogo». */
 router.get('/bajas/catalogo',losses.catalog);
+router.get('/bajas/solicitudes',losses.history);
 /* Recibe una solicitud para crear o ejecutar lo solicitado en «/bajas». */
 router.post('/bajas',requireBrowserIntent,losses.request);
 /* Recibe una solicitud para crear o ejecutar lo solicitado en «/bajas/:id/revision». */

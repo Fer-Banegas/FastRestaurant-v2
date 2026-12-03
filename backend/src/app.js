@@ -6,6 +6,7 @@ import inventoryRoutes from './routes/inventory.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import kitchenPilotRoutes from './routes/kitchen-pilot.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
+import reportsRoutes from './routes/reports.routes.js';
 /* Crea la aplicación Express que recibirá las solicitudes. */
 const app=express();
 app.disable('x-powered-by');
@@ -37,6 +38,7 @@ app.use('/api/menu',menuRoutes);
 app.use('/api/auth',authRoutes);
 /* Conecta las solicitudes de /api/dashboard con su grupo de rutas. */
 app.use('/api/dashboard',dashboardRoutes);
+app.use('/api/reportes',reportsRoutes);
 /* Conecta las solicitudes de /api/inventario con su grupo de rutas. */
 app.use('/api/inventario',inventoryRoutes);
 /* Conecta las solicitudes de /api/pedidos con su grupo de rutas. */

@@ -28,20 +28,31 @@ export async function dashboard(session,filters,transactionClient){
     const stats=(await client.query(`SELECT
       count(*) FILTER(WHERE (${active}))::integer AS activos,
       count(*) FILTER(WHERE p.estado='listo' AND workflow.servicio_terminado IS NULL)::integer AS listos,
+      count(*) FILTER(WHERE coalesce(p.confirmado_en,p.creado_en) >= $5 AND coalesce(p.confirmado_en,p.creado_en) < $6)::integer AS pedidos_hoy,
       count(*) FILTER(WHERE p.estado='finalizado' AND workflow.finalizado_en >= $5 AND workflow.finalizado_en < $6)::integer AS completados
       FROM pedidos p ${workflowJoin} WHERE ${scoped}`,[...scope,date.start,date.finish])).rows[0];
     let finance=null;
     if(canSeeMoney){
-      finance=(await client.query(`SELECT coalesce(sum(i.importe),0)::numeric(18,2)::text AS ventas,
-        count(DISTINCT pa.id)::integer AS cobros,
-        CASE WHEN count(DISTINCT pa.id)>0 THEN round(sum(i.importe)/count(DISTINCT pa.id),2)::text ELSE NULL END AS promedio
+      finance=(await client.query(`WITH principal AS (
+        SELECT (pa.pagado_en AT TIME ZONE $7)::date AS dia, pa.id, i.importe
         FROM pagos_imputaciones i
         JOIN pagos_partes pp ON pp.id=i.pago_parte_id AND pp.empresa_id=i.empresa_id AND pp.sucursal_id=i.sucursal_id
         JOIN pagos pa ON pa.id=pp.pago_id AND pa.empresa_id=pp.empresa_id AND pa.sucursal_id=pp.sucursal_id
         JOIN cuentas c ON (c.empresa_id,c.sucursal_id,c.id)=(pa.empresa_id,pa.sucursal_id,pa.cuenta_id)
         JOIN pedidos p ON (p.empresa_id,p.sucursal_id,p.id)=(c.empresa_id,c.sucursal_id,c.pedido_id)
-        WHERE ($5::boolean OR p.tomado_por=$6) AND pa.empresa_id=$1 AND pa.sucursal_id=$2 AND pa.pagado_en >= $3 AND pa.pagado_en < $4`,
-        [session.empresa_id,session.sucursal_id,date.start,date.finish,canSeeBranch,session.usuario_id])).rows[0];
+        WHERE ($5::boolean OR p.tomado_por=$6) AND pa.empresa_id=$1 AND pa.sucursal_id=$2
+          AND pa.pagado_en >= (date_trunc('week',$3::timestamptz AT TIME ZONE $7) AT TIME ZONE $7)
+          AND pa.pagado_en < $4
+        ), diario AS (
+        SELECT dia, sum(importe)::numeric(18,2) AS ventas, count(DISTINCT id)::int AS cobros
+        FROM principal GROUP BY dia
+        )
+        SELECT coalesce(hoy.ventas,0.00)::text AS ventas, coalesce(hoy.cobros,0) AS cobros,
+          round(hoy.ventas/nullif(hoy.cobros,0),2)::text AS promedio,
+          coalesce((SELECT jsonb_object_agg(dia,ventas::text) FROM diario),'{}'::jsonb) AS ventas_semana
+        FROM (SELECT ($3::timestamptz AT TIME ZONE $7)::date AS dia) actual
+        LEFT JOIN diario hoy USING (dia)`,
+        [session.empresa_id,session.sucursal_id,date.start,date.finish,canSeeBranch,session.usuario_id,session.branch.zona_horaria])).rows[0];
     }
     const params=[...scope,filters.search,filters.status,filters.type,date.start,date.finish];
     const where=`${scoped}

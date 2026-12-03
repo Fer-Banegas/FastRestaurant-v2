@@ -52,12 +52,12 @@ async function setupMenu(rows,company,branch,actor,ingredients){
 
 /* Prepara los datos de mesa, sesión que usa esta operación. */
 async function tableSession(rows,company,branch,actor,people){
- let [table]=await rows("SELECT id,capacidad,activa FROM mesas WHERE empresa_id=$1 AND sucursal_id=$2 AND numero='1' FOR UPDATE",[company,branch]);
+ let [table]=await rows("SELECT id,activa FROM mesas WHERE empresa_id=$1 AND sucursal_id=$2 AND numero='1' FOR UPDATE",[company,branch]);
  if(!table){
   const [area]=await rows("INSERT INTO areas_mesas(empresa_id,sucursal_id,nombre) VALUES($1,$2,'Salón de pruebas') RETURNING id",[company,branch]);
-  [table]=await rows("INSERT INTO mesas(empresa_id,sucursal_id,area_id,numero,capacidad) VALUES($1,$2,$3,'1',$4) RETURNING id,capacidad,activa",[company,branch,area.id,people]);
+  [table]=await rows("INSERT INTO mesas(empresa_id,sucursal_id,area_id,numero,capacidad) VALUES($1,$2,$3,'1',$4) RETURNING id,activa",[company,branch,area.id,people]);
  }
- if(!table.activa||table.capacidad<people)throw new ReceiptError(409,'Mesa 1 no está habilitada para esta cantidad de personas.');
+ if(!table.activa)throw new ReceiptError(409,'Mesa 1 no está habilitada.');
  const [reservation]=await rows(`SELECT (${tableReservationBlocked} OR ${tableHeldByOtherDraft}) AS blocked FROM mesas m
   WHERE m.empresa_id=$1 AND m.sucursal_id=$2 AND m.id=$4`,[company,branch,actor,table.id]);
  if(reservation.blocked)throw new ReceiptError(409,'La Mesa 1 está reservada o apartada.');

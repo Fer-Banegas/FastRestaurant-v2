@@ -50,8 +50,17 @@ test('Repositorio aísla empresa/sucursal y calcula vencidos, bloqueados, reserv
   await supply('Normal',10,3);await supply('Bajo en el límite',3,3);await supply('Vencido',10,3,{expired:true});await supply('Bloqueado',10,3,{blocked:true});await supply('Reservado',10,3,{reserved:8});await supply('Sin saldo',0,3);await supply('Sin mínimo',10,null);await supply('Otra sucursal',10,3,{branch:1});
   await c.query('SET CONSTRAINTS ALL IMMEDIATE');
   const scope={empresa_id:company,sucursal_id:branches[0]};
-  const summary=await inventorySummary(scope,c);assert.deepEqual(summary.summary,{total:7,normal:1,bajo:2,sin_stock:3,sin_minimo:1});assert.equal(summary.locations.length,1);
-  const detail=await inventoryLocation(scope,locations[0],c);assert.equal(detail.products.length,7);assert.equal(detail.products.find(p=>p.nombre==='Reservado').disponible,'2.000000');
+  const summary=await inventorySummary(scope,c);
+  assert.deepEqual(summary.summary,{total:6,normal:1,bajo:2,sin_stock:2,sin_minimo:1});
+  assert.equal(summary.locations.length,1);
+  assert.equal(summary.locations[0].total,6);
+  assert.ok(!summary.locations[0].busqueda.some(item=>item.startsWith('Sin saldo ')));
+  const detail=await inventoryLocation(scope,locations[0],c);
+  assert.equal(detail.location.total,6);
+  assert.equal(detail.products.length,6);
+  assert.ok(detail.products.every(product=>Number(product.fisico)>0));
+  assert.equal(Number(detail.products.find(p=>p.nombre==='Vencido').disponible),0);
+  assert.equal(detail.products.find(p=>p.nombre==='Reservado').disponible,'2.000000');
   assert.equal(await inventoryLocation(scope,locations[1],c),null);
   assert.equal((await inventorySummary({empresa_id:randomUUID(),sucursal_id:branches[0]},c)).summary.total,0);
  }finally{await c.query('ROLLBACK');c.release()}

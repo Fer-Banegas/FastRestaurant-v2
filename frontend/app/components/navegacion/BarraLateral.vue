@@ -1,6 +1,6 @@
 <script setup>
 /* Este archivo reúne la navegación lateral y sus accesos por permiso. */
-defineProps({session:{type:Object,required:true},view:{type:String,default:'todos'},activeCount:Number,cashierCount:Number})
+defineProps({session:{type:Object,required:true},view:{type:String,default:'todos'},activeCount:Number,showCashier:Boolean,cashierCount:Number,unreadNotifications:Number})
 /* Declara los avisos que este componente puede enviar a quien lo contiene. */
 const emit=defineEmits(['select','navigate'])
 const route=useRoute()
@@ -43,14 +43,14 @@ function toggleGroup(group) {
     <nav class="dashboard-nav" aria-label="Navegación principal">
       <!-- Botón «Inicio». Permite usar esta acción con el ratón o el teclado. -->
       <button :class="['nav-item',{selected:view==='todos' && !isOrder && !isRecipes && !isCashier && !isTables && !isInventory && !isReports && !isUsers && !isSettings && !isNotifications}]" :aria-current="view==='todos' && !isOrder && !isRecipes && !isCashier && !isTables && !isInventory && !isReports && !isUsers && !isSettings && !isNotifications?'page':undefined" @click="emit('select','todos')"><IconoAplicacion name="home" />Inicio</button>
-      <NuxtLink v-if="canViewCashier" class="nav-item" to="/caja" :class="{selected:isCashier}" :aria-current="isCashier ? 'page' : undefined" @click="emit('navigate')"><IconoAplicacion name="register" />Caja<span v-if="cashierCount > 0" class="nav-count cashier-nav-count" :aria-label="`${cashierCount} pendientes de cobro`">{{ cashierCount }}</span></NuxtLink>
+      <NuxtLink v-if="showCashier" class="nav-item" to="/caja" :class="{selected:isCashier}" :aria-current="isCashier ? 'page' : undefined" @click="emit('navigate')"><IconoAplicacion name="register" />Caja<span v-if="cashierCount > 0" class="nav-count cashier-nav-count" :aria-label="`${cashierCount} pendientes de cobro`">{{ cashierCount }}</span></NuxtLink>
       <!-- Botón «Pedidos». Permite usar esta acción con el ratón o el teclado. -->
       <button class="nav-item nav-group" :class="{selected:isOrder || isRecipes || view==='activos' || view==='historial'}" :aria-expanded="openGroups.orders" @click="toggleGroup('orders')">
         <IconoAplicacion name="bag" />Pedidos<span v-if="!openGroups.orders && activeCount > 0" class="nav-count">{{ activeCount }}</span><IconoAplicacion name="chevron" :class="{rotated:openGroups.orders}" />
       </button>
       <Transition name="sidebar-submenu">
         <div v-show="openGroups.orders" class="sidebar-submenu" :inert="!openGroups.orders">
-          <div class="nav-children order-nav-children">
+          <div class="nav-children">
             <NuxtLink v-if="canPreviewOrder" to="/pedidos/nuevo" :class="{selected:isOrder}" :aria-current="isOrder?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="bag" />Nuevo pedido</NuxtLink>
             <!-- Botón «Pedidos activos». Permite usar esta acción con el ratón o el teclado. -->
             <button :class="{selected:view==='activos'}" :aria-current="view==='activos'?'page':undefined" @click="emit('select','activos')"><IconoAplicacion name="receipt" /><span>Pedidos activos</span><span v-if="activeCount > 0" class="nav-count">{{ activeCount }}</span></button>
@@ -83,17 +83,17 @@ function toggleGroup(group) {
         </div>
       </Transition>
       <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
-      <template v-if="canPreviewInventory"><button class="nav-item nav-group" :class="{selected:isReports}" :aria-expanded="openGroups.reports" @click="toggleGroup('reports')"><IconoAplicacion name="chart" />Reportes<IconoAplicacion name="chevron" :class="{rotated:openGroups.reports}" /></button>
+      <template v-if="canViewCashier || canReadInventory"><button class="nav-item nav-group" :class="{selected:isReports}" :aria-expanded="openGroups.reports" @click="toggleGroup('reports')"><IconoAplicacion name="chart" />Reportes<IconoAplicacion name="chevron" :class="{rotated:openGroups.reports}" /></button>
         <Transition name="sidebar-submenu">
         <div v-show="openGroups.reports" class="sidebar-submenu" :inert="!openGroups.reports">
           <div class="nav-children">
-            <NuxtLink to="/reportes/financiero" :class="{selected:route.path==='/reportes/financiero'}" :aria-current="route.path==='/reportes/financiero'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="chart" />Reporte financiero</NuxtLink>
-            <NuxtLink to="/reportes/insumos" :class="{selected:route.path==='/reportes/insumos'}" :aria-current="route.path==='/reportes/insumos'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="box" />Reporte de insumos</NuxtLink>
+            <NuxtLink v-if="canViewCashier" to="/reportes/financiero" :class="{selected:route.path==='/reportes/financiero'}" :aria-current="route.path==='/reportes/financiero'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="chart" />Reporte financiero</NuxtLink>
+            <NuxtLink v-if="canReadInventory" to="/reportes/insumos" :class="{selected:route.path==='/reportes/insumos'}" :aria-current="route.path==='/reportes/insumos'?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="box" />Reporte de insumos</NuxtLink>
           </div>
         </div>
       </Transition>
       </template>
-      <NuxtLink v-if="canReadInventory" to="/notificaciones" :class="['nav-item',{selected:isNotifications}]" :aria-current="isNotifications?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="bell" />Notificaciones</NuxtLink><template v-if="canPreviewInventory"><NuxtLink to="/usuarios" :class="['nav-item',{selected:isUsers}]" :aria-current="isUsers?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="users" />Usuarios y roles</NuxtLink></template>
+      <NuxtLink v-if="canReadInventory" to="/notificaciones" :class="['nav-item',{selected:isNotifications}]" :aria-current="isNotifications?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="bell" />Notificaciones<span v-if="unreadNotifications > 0" class="nav-count notification-nav-count" :aria-label="`${unreadNotifications} sin leer`">{{ unreadNotifications }}</span></NuxtLink><template v-if="canPreviewInventory"><NuxtLink to="/usuarios" :class="['nav-item',{selected:isUsers}]" :aria-current="isUsers?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="users" />Usuarios y roles</NuxtLink></template>
     </nav>
     <div class="branch-status"><span class="status-dot" /><div><strong>{{ session.sucursal.nombre }}</strong><small>Sesión activa</small></div></div>
   </div>
@@ -153,24 +153,34 @@ function toggleGroup(group) {
   color: inherit;
 }
 
-.dashboard-nav .order-nav-children > :is(a, button) {
+.dashboard-nav .nav-children > :is(a, button) {
   gap: 12px;
   padding: 10px 12px;
   min-height: 38px;
 }
 
-/* Ajusta los colores y bordes de «pedido». */
-.order-nav-children > :is(a, button):not(.selected, :hover) {
+/* Aplica el mismo contraste a los enlaces y botones de todos los submenús. */
+.dashboard-nav .nav-children > :is(a, button):not(.selected, :disabled) {
   color: #65728a;
 }
 
-html[data-theme="dark"] .order-nav-children > :is(a, button):not(.selected, :hover) {
+html[data-theme="dark"] .dashboard-nav .nav-children > :is(a, button):not(.selected, :disabled) {
   color: #aab1bf;
 }
 
-.cashier-nav-count, .order-nav-children .nav-count { margin-inline-start: auto; }
+.dashboard-nav .nav-children > :is(a, button):not(.selected, :disabled):hover {
+  background: #fff5f6;
+  color: #d61129;
+}
 
-.dashboard-nav .order-nav-children > :is(a, button) svg {
+html[data-theme="dark"] .dashboard-nav .nav-children > :is(a, button):not(.selected, :disabled):hover {
+  background: #1a2434;
+  color: #f57f88;
+}
+
+.notification-nav-count, .cashier-nav-count, .nav-children .nav-count { margin-inline-start: auto; }
+
+.dashboard-nav .nav-children > :is(a, button) svg {
   width: 14px;
   height: 14px;
   flex: none;

@@ -38,9 +38,6 @@ export function validateOrderDetails(channel,details,timezone,tables=previewTabl
     if(!Number.isInteger(data.people)||data.people<1||data.people>20)errors.people='Indica entre 1 y 20 personas.'
     const table=tables.find(t=>t.id===data.tableId && !t.occupied)
     if(!table)errors.tableId='Selecciona una mesa habilitada.'
-    else if(!tableHasCapacity(table,data.people)){
-      errors.tableId=`${table.name} admite hasta ${table.capacity} personas. Elige otra mesa o corrige la cantidad.`
-    }
   }
   if(channel==='delivery'){
     if(!isCustomerName(data.receiver))errors.receiver=customerNameError

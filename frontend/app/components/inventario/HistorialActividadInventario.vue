@@ -8,6 +8,7 @@ import {receiptQuantity} from '~/utils/inventoryReceiptReport'
 const props=defineProps({category:{type:String,required:true}})
 const {session}=useAuth()
 const {data,pending,error,refresh,initialRead}=useInventoryRead('/api/inventario/actividad')
+defineExpose({refresh})
 const search=ref(''),from=ref(''),to=ref(''),page=ref(1),detailPage=ref(1),detail=ref(null),detailError=ref(''),detailLoading=ref(false),detailDialog=ref(null),busy=ref(false),feedback=ref(''),detailFeedback=ref('')
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const isTransfer=computed(()=>props.category==='transferidos')
@@ -161,6 +162,7 @@ await initialRead
     <!-- Botón «Limpiar filtros». Permite usar esta acción con el ratón o el teclado. -->
     <button type="button" class="inventory-secondary-button" @click="search='';from='';to=''">Limpiar filtros</button>
    </div>
+   <slot name="action" />
    <!-- Usa el componente AccionesHistorialInventario para el funcionamiento de historial actividad inventario. -->
    <AccionesHistorialInventario class="history-export-mobile" :disabled="busy||!records.length" @exportar="exportList" />
   </div>

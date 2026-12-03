@@ -303,8 +303,8 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
      <div class="inventory-heading-actions zone-product-actions zone-compact-actions">
       <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
       <!-- Botón «Transferir inventario». Prepara los datos de salida, formulario que usa esta operación. -->
-      <button v-if="canTransfer" type="button" class="inventory-secondary-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
-      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
+      <button v-if="canTransfer" type="button" class="inventory-blue-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
+      <NuxtLink external class="inventory-secondary-button zone-loss-action" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
      </div>
     <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <section id="zone-products" ref="productPanel" class="inventory-storage-panel"><header class="inventory-storage-heading"><div><h2 class="zone-section-title">Productos en {{ location.name }}</h2><p>Cantidades por producto, valoración estimada y disponibilidad de esta ubicación.</p></div>
@@ -323,8 +323,8 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
      <div class="inventory-heading-actions zone-product-actions zone-desktop-actions">
       <NuxtLink v-if="canReceive" class="inventory-primary-button" :to="{path:'/inventario/cargar-zona',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-in" />Ingresar inventario</NuxtLink>
       <!-- Botón «Transferir inventario». Prepara los datos de salida, formulario que usa esta operación. -->
-      <button v-if="canTransfer" type="button" class="inventory-secondary-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
-      <NuxtLink class="inventory-secondary-button" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
+      <button v-if="canTransfer" type="button" class="inventory-blue-button inventory-location-blue-action" :disabled="location.activa===false || outgoingForm?.loading" :aria-busy="outgoingForm?.loading" @click="outgoingForm.open(location.id)"><IconoAplicacion name="arrow" />Transferir inventario</button>
+      <NuxtLink external class="inventory-secondary-button zone-loss-action" :to="{path:'/inventario/descontar',query:{ubicacion:route.params.id,desde:'detalle',modalidad:route.query.modalidad||location?.modalidad_stock}}"><IconoAplicacion name="inventory-out" />Rebajar inventario</NuxtLink>
      </div>
     </div>
      <div class="management-table inventory-zone-table inventory-white-grid receipt-grid zone-desktop-list inventory-list-panel inventory-detail-list" :aria-busy="pending"><h2 id="zone-desktop-list-title" class="inventory-list-title zone-desktop-list-title">Listado de productos</h2>
@@ -346,7 +346,7 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
   <small v-if="Number(p.vencido)>0" class="zone-expired-stock">Vencido: {{ quantity(p,p.vencidoVisible) }}</small>
 </td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ inventoryValueMoney(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
 <td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="rememberSupplyOrigin" :to="editMinimumRoute(p.id)">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
-<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table></div><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta zona' }}</h3></div></div>
+<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table></div><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta ubicación' }}</h3></div></div>
      <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
      <section class="zone-compact-list inventory-list-panel" aria-labelledby="zone-compact-list-title" :aria-busy="pending">
       <h2 id="zone-compact-list-title" class="inventory-list-title">Listado de productos</h2>
@@ -373,7 +373,7 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
          <td><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
         </tr>
         <tr v-if="!sorted.length">
-         <td colspan="5">{{ products.length ? 'Sin coincidencias para estos filtros' : 'Sin insumos en esta zona' }}</td>
+         <td colspan="5">{{ products.length ? 'Sin coincidencias para estos filtros' : 'Sin insumos en esta ubicación' }}</td>
         </tr>
        </tbody>
       </table>
@@ -638,17 +638,14 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
  /* Ajusta la posición y la distribución de los elementos que coinciden con zone-compact-actions. */
  .zone-compact-actions{display:flex}
 }
-.inventory-zone-main .zone-product-actions .inventory-location-blue-action {
- background:transparent; border-color:#3478db; color:#2463bd;
+.inventory-zone-main .zone-product-actions .zone-loss-action {
+ background:#8a4b10;
+ border-color:#a26122;
+ color:#fff;
 }
-.inventory-zone-main .zone-product-actions .inventory-location-blue-action:hover:not(:disabled) {
- background:#2463bd0d; border-color:#2463bd;
-}
-html[data-theme=dark] .inventory-zone-main .zone-product-actions .inventory-location-blue-action {
- color:#8dbaff; border-color:#568cda; background:transparent;
-}
-html[data-theme=dark] .inventory-zone-main .zone-product-actions .inventory-location-blue-action:hover:not(:disabled) {
- background:#568cda14; border-color:#8dbaff;
+.inventory-zone-main .zone-product-actions .zone-loss-action:hover {
+ background:#743e0d;
+ border-color:#92531a;
 }
 /* Ajusta el tamaño y el espacio de «escritorio». */
 .zone-desktop-actions > .inventory-primary-button { margin-inline-end:10px; }

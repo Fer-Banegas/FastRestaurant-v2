@@ -208,11 +208,12 @@ class _PantallaLoginState extends State<PantallaLogin> {
                         ? null
                         : () => _ejecutar(() async {
                             await _auth!.cerrarSesion();
-                            if (mounted)
+                            if (mounted) {
                               setState(() {
                                 _sesion = null;
                                 _mensaje = '';
                               });
+                            }
                           }),
                     child: const Text('Cerrar sesión'),
                   ),

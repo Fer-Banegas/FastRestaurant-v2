@@ -1,5 +1,5 @@
 /* Este archivo reúne el registro y la consulta de pérdidas de inventario. */
-import {lossCatalog,requestLoss,reviewLoss,validateLoss} from '../repositories/inventory-loss.repository.js'
+import {lossCatalog,lossRequests,requestLoss,reviewLoss,validateLoss} from '../repositories/inventory-loss.repository.js'
 import {OutgoingError} from '../services/inventory-outgoing.validation.js'
 
 const handle = action => async (req,res,next) => {
@@ -12,5 +12,6 @@ const handle = action => async (req,res,next) => {
  }
 }
 export const catalog = handle(req=>lossCatalog(req.session,req.query.ubicacion))
+export const history = handle(req=>lossRequests(req.session))
 export const request = handle(req=>requestLoss(req.session,validateLoss(req.body)))
 export const review = handle(req=>reviewLoss(req.session,req.params.id,req.body))

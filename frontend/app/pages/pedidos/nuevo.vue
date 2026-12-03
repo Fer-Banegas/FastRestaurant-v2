@@ -933,7 +933,9 @@ async function cancelOrder(returnToNewOrder = false){
               <strong>{{ money(total) }}</strong>
             </div>
             <div class="cart-actions">
-              <button type="button" class="secondary-button cart-delete-order" :disabled="orderDraft.blocked.value || stepChecking || !lines.length" @click="cancelError = ''; clearDialog.showModal()">Eliminar pedido</button>
+              <button type="button" class="secondary-button cart-delete-order" :disabled="orderDraft.blocked.value || stepChecking || !lines.length" @click="cancelError = ''; clearDialog.showModal()">
+                <IconoAplicacion name="trash" />Eliminar pedido
+              </button>
               <button class="primary-button" :disabled="orderDraft.blocked.value || stepChecking || !lines.length" @click="nextStep">Siguiente <IconoAplicacion name="arrow" /></button>
             </div>
           </div>
@@ -1145,13 +1147,27 @@ async function cancelOrder(returnToNewOrder = false){
 .order-cart-dialog .cart-product-count { font-size: 15px; font-weight: 600; }
 .order-cart-dialog .cart-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: stretch;
   margin-block-start: 10px;
 }
 .order-cart-dialog .cart-actions > button { font-size: 15px; }
-.order-cart-dialog .cart-delete-order { color: #b4233c; background: #fff0f2; }
-.order-cart-dialog .cart-delete-order:hover:not(:disabled) { background: #ffe1e6; }
+.order-cart-dialog .cart-delete-order {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 10px;
+  color: #a51f36;
+  background: #fff5f6;
+  border: 1px solid #e8a4af;
+  font-weight: 650;
+  white-space: normal;
+}
+.order-cart-dialog .cart-delete-order svg { width: 17px; height: 17px; flex: none; }
+.order-cart-dialog .cart-delete-order:hover:not(:disabled) { background: #ffe6ea; border-color: #bd4055; }
+.order-cart-dialog .cart-delete-order:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .order-cart-dialog .cart-delete-order:disabled { opacity: .5; }
 :global(html[data-theme="dark"] .order-cart-dialog .cart-delete-order) {
   color: #ff9eab;
@@ -1160,6 +1176,7 @@ async function cancelOrder(returnToNewOrder = false){
 }
 :global(html[data-theme="dark"] .order-cart-dialog .cart-delete-order:hover:not(:disabled)) {
   background: #4a2c37;
+  border-color: #bf7888;
 }
 :global(html[data-theme="dark"] .cart-delete-confirmation) {
   background: #22222d;
@@ -1232,28 +1249,28 @@ async function cancelOrder(returnToNewOrder = false){
 .cart-item-quantity {
   display: flex;
   align-items: center;
-  gap: 2.4px;
-  min-height: 35.2px;
-  padding-inline: 3.2px;
+  gap: 2.52px;
+  min-height: 36.96px;
+  padding-inline: 3.36px;
   border: 1px solid;
   border-color: #c9d3e3;
-  border-radius: 9.6px;
+  border-radius: 10.08px;
   background: #fff;
   color: #24344d;
   font-weight: 650;
-  font-size: .8em;
+  font-size: .84em;
 }
 .cart-item-quantity button {
   display: grid;
   place-items: center;
-  min-width: 35.2px;
-  min-height: 35.2px;
+  min-width: 36.96px;
+  min-height: 36.96px;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
 }
-.cart-item-quantity button svg { width: 12.8px; height: 12.8px; }
+.cart-item-quantity button svg { width: 13.44px; height: 13.44px; }
 .cart-item-quantity button:disabled { opacity: .45; }
 :global(html[data-theme="dark"] .order-cart-dialog .cart-item-quantity) {
   background: #2c3749;

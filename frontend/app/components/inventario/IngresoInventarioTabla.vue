@@ -808,7 +808,7 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
 </script>
 <template>
  <component :is="embedded?'div':EstructuraSistema" v-if="session" view="inventario"><main class="inventory-main inventory-entry-main" :class="{'entry-compact-capture':capturaCompacta}"><header class="inventory-page-heading entry-page-heading">
-   <h1 class="entry-load-title"><IconoAplicacion name="list" />Inventario a Cargar</h1>
+   <h1 class="entry-load-title">Inventario a Cargar</h1>
    <!-- Usa el componente BotonRegresarInventario para el funcionamiento de ingreso inventario tabla. -->
    <BotonRegresarInventario v-if="!embedded" class="entry-back-link" :to="returnDestination" />
    <p>Completa cada producto y el lote recibido. Agrega una fila por presentación, lote y ubicación.</p>
@@ -1020,7 +1020,6 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
 .entry-page-heading p{grid-column:1}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
 .entry-load-title{display:flex;gap:12px;align-items:center;white-space:nowrap}
-.entry-load-title svg{width:1.2em;height:1.2em;flex:none;color:#ef1028}
 .inventory-entry-main .inventory-entry-grid th:first-child{width:3%}
 .inventory-entry-main .inventory-entry-grid th:nth-child(2){width:7%}
 .inventory-entry-main .inventory-entry-grid th:nth-child(3){width:16%}
@@ -1642,7 +1641,6 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
     line-height:1.15;
     gap:6px;
   }
-  .entry-load-title svg{width:max(26px,1.2em);height:max(26px,1.2em)}
 }
  .entry-reception-layout > .entry-shared-supplier{grid-column:1;margin:0;min-width:0}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */

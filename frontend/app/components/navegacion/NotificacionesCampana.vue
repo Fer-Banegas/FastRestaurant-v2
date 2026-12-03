@@ -2,6 +2,8 @@
 /* Este archivo reúne el funcionamiento de notificaciones campana. */
 import {notificationPopoverPlacement} from '~/utils/notificationPopoverPlacement.js'
 const {data,pending,error,refresh,unreadCount,filter,filters,filtered,markRead,markAll,destination}=useInventoryNotifications()
+const emit=defineEmits(['unread-count'])
+watch(unreadCount,count=>emit('unread-count',count),{immediate:true})
 const bellIcon=ref(null)
 let bellAnimation, foldAnimation, knownIds
 function ringBell(){
@@ -120,6 +122,17 @@ watch(()=>route.fullPath,()=>{close();refresh()})
 /* Ajusta la posición y la distribución de «notificación». */
 .notification-bell{position:relative;cursor:pointer}
 .notification-bell-icon { display:grid; place-items:center; transform-origin:50% 18%; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+ .notification-bell:hover .notification-bell-icon svg {
+  transform-origin:50% 20%;
+  animation:notification-hover-ring 380ms ease-in-out;
+ }
+ @keyframes notification-hover-ring {
+  0%, 100% { transform:rotate(0); }
+  32% { transform:rotate(8deg); }
+  65% { transform:rotate(-5deg); }
+ }
+}
 .notification-badge{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;display:grid;place-items:center;border-radius:20px;background:#df1029;color:white;font-size:10px;font-weight:700;line-height:1;border:2px solid #fff}
 .notification-popover{--notice-bg:#fff;--notice-text:#17264a;--notice-muted:#74839d;--notice-border:#e1e7f1;--notice-link:#2864b8;position:fixed;inset:auto;margin:0;padding:0;box-sizing:border-box;border:1px solid var(--notice-border);border-radius:14px;background:var(--notice-bg);color:var(--notice-text);box-shadow:0 14px 40px #17264a24;overflow:hidden;overscroll-behavior:contain;font:inherit;font-size:14px;line-height:1.45}
 .notification-popover:popover-open{display:flex;flex-direction:column}

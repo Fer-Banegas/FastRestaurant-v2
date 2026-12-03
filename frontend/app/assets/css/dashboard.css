@@ -45,12 +45,12 @@
  .sidebar-toggle-line-top{transform-origin:12px 6px}
  .sidebar-toggle-line-middle{transform-origin:12px 12px}
  .sidebar-toggle-line-bottom{transform-origin:12px 18px}
- .sidebar-toggle:is(:hover,:focus-visible),.animate-sidebar .sidebar-toggle{
+ .sidebar-toggle:not(.arrow-dismissed):is(:hover,:focus-visible){
   --arrow-top:translate(-4px,3px) rotate(-45deg) scaleX(.53);
   --arrow-bottom:translate(-4px,-3px) rotate(45deg) scaleX(.53);
   --arrow-shaft:scaleX(.875);
  }
- .sidebar-hidden .sidebar-toggle{
+ .sidebar-hidden .sidebar-toggle:not(.arrow-dismissed):is(:hover,:focus-visible){
   --arrow-top:translate(4px,3px) rotate(45deg) scaleX(.53);
   --arrow-bottom:translate(4px,-3px) rotate(-45deg) scaleX(.53);
   --arrow-shaft:scaleX(.875);

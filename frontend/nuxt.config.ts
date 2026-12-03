@@ -1,6 +1,11 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 /* Este archivo reúne las opciones de arranque y conexión de Nuxt. */
 const lanHostname = process.env.FASTRESTAURANT_LAN_HOSTNAME?.trim().toLowerCase()
+const inventoryFullReloadFiles = [
+  '/app/pages/inventario/index.vue',
+  '/app/pages/inventario/descontar.vue',
+  '/app/components/inventario/HistorialActividadInventario.vue',
+]
 
 export default defineNuxtConfig({
   buildDir: process.env.NUXT_BUILD_DIR || '.nuxt',
@@ -10,12 +15,16 @@ export default defineNuxtConfig({
   vite: {
     server: { allowedHosts: lanHostname ? [lanHostname] : undefined },
     plugins: [{
-      name: 'inventory-loss-full-reload',
+      name: 'inventory-full-reload',
       apply: 'serve',
       enforce: 'pre',
-      handleHotUpdate({ file, server }) {
-        if (!file.endsWith('/app/pages/inventario/descontar.vue')) return
-        // Vue can leave a stale page instance in its HMR registry during a route update.
+      handleHotUpdate({ file, modules, timestamp, server }) {
+        if (!inventoryFullReloadFiles.some(path => file.endsWith(path))) return
+        // Al omitir la actualización de Vite, invalida las versiones anteriores antes de recargar.
+        const invalidated = new Set<typeof modules[number]>()
+        for (const module of modules) {
+          server.moduleGraph.invalidateModule(module, invalidated, timestamp, true)
+        }
         server.ws.send({ type: 'full-reload' })
         return []
       },

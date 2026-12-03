@@ -10,9 +10,17 @@ const data=computed(()=>props.details[props.channel])
 const locationChoice=ref('')
 const locationScrollRoom=ref(0)
 const selectedTable=computed(()=>props.tables.find(table=>table.id===data.value.tableId))
+const locationTableCounts=computed(()=>{
+  const totals=new Map()
+  for(const table of props.tables)totals.set(table.locationId,(totals.get(table.locationId)??0)+1)
+  return totals
+})
 const selectedLocation=computed(()=>{
   const id=selectedTable.value?.locationId ?? locationChoice.value
-  return props.locations.some(location=>location.id===id) ? id : ''
+  return props.locations.find(location=>location.id===id)?.id
+    ?? props.locations.find(location=>locationTableCounts.value.has(location.id))?.id
+    ?? props.locations[0]?.id
+    ?? ''
 })
 const visibleTables=computed(()=>props.locations.length
   ? props.tables.filter(table=>table.locationId===selectedLocation.value)
@@ -20,24 +28,13 @@ const visibleTables=computed(()=>props.locations.length
 const fits=table=>tableHasCapacity(table,data.value.people)
 function tableStatusText(table){
   if(table.occupied)return 'Ocupada'
-  if(!fits(table))return 'Capacidad insuficiente'
   return data.value.tableId===table.id ? 'Seleccionada' : 'Disponible'
 }
-watch(
-  ()=>props.channel==='local'&&!props.accountLinked&&selectedTable.value&&!fits(selectedTable.value),
-  blocked=>{
-    if(!blocked)return
-    locationChoice.value=selectedLocation.value
-    data.value.tableId=null
-  },
-  {immediate:true},
-)
-async function changeLocation(event){
-  const select=event.currentTarget
-  const next=select.value
+async function changeLocation(next,event){
+  const button=event.currentTarget
   if(next===selectedLocation.value)return
 
-  const workspace=select.closest('.dashboard-workspace')
+  const workspace=button.closest('.dashboard-workspace')
   const page=document.scrollingElement
   const workspaceTop=workspace?.scrollTop??0
   const pageTop=window.scrollY
@@ -46,7 +43,7 @@ async function changeLocation(event){
   locationChoice.value=next
   await nextTick()
 
-  if(!select.isConnected)return
+  if(!button.isConnected || selectedLocation.value!==next)return
   // Si la nueva cuadrícula es más corta, conserva el espacio mínimo para restaurar el desplazamiento.
   const missingSpace=(element,top)=>element&&top>0
     ? top-(element.scrollHeight-element.clientHeight)
@@ -88,26 +85,14 @@ function updatePeople(event) {
       <section class="flow-card local-order-data"><header class="flow-card-heading"><h2>Datos del pedido</h2></header><div class="local-customer-row"><label class="flow-field" for="local-customer"><span>Nombre del cliente <small>(opcional)</small></span><input id="local-customer" :value="data.customer" @input="updateContact('customer', $event, sanitizeCustomerName)" @compositionend="updateContact('customer', $event, sanitizeCustomerName)" :readonly="accountLinked" maxlength="70" placeholder="Consumidor final" :aria-invalid="Boolean(fieldError('customer'))" :aria-describedby="fieldError('customer') ? 'error-customer' : 'local-customer-help'"><small v-if="fieldError('customer')" id="error-customer" class="field-error">{{ fieldError('customer') }}</small><small v-else id="local-customer-help">Puedes escribir el nombre o la razón social, hasta 70 caracteres.</small></label><div class="people-field"><IconoAplicacion name="users" /><div><label for="local-people">Cantidad de personas</label><p>Indica cuántas personas estarán en la mesa (máximo 20).</p></div><div class="quantity-control"><button type="button" aria-label="Disminuir personas" :disabled="data.people<=1" @click="data.people=Math.max(1,Number(data.people)-1)"><IconoAplicacion name="minus" /></button><input id="local-people" :value="data.people" @input="updatePeople" @blur="$event.currentTarget.value = String(data.people)" type="number" min="1" max="20" step="1" inputmode="numeric" :aria-invalid="Boolean(fieldError('people'))" :aria-describedby="fieldError('people')?'error-people':undefined"><button type="button" aria-label="Aumentar personas" :disabled="data.people>=20" @click="data.people=Math.min(20,Number(data.people)+1)"><IconoAplicacion name="plus" /></button></div></div></div><p v-if="fieldError('people')" id="error-people" class="field-error">{{ fieldError('people') }}</p></section>
       <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
       <section class="flow-card local-table-selection"><header class="table-selection-heading"><div><h2>Selecciona una mesa</h2><p>Elige la mesa de este pedido.</p></div><div v-if="preview" class="table-legend"><span><i />Disponible</span><span><i />Ocupada</span><span><i />Seleccionada</span></div></header><p v-if="tableStatus==='pending'||tableStatus==='idle'" role="status">Consultando mesas…</p><p v-else-if="tableStatus==='error'" role="alert">No se pudieron consultar las mesas. <button type="button" class="text-button" @click="$emit('retry-tables')">Reintentar</button></p><template v-else>
-        <label v-if="locations.length" class="flow-field table-location-field" for="order-table-location">
-          <span>Ubicación de la mesa</span>
-          <span class="table-location-control">
-            <select id="order-table-location" :value="selectedLocation" :disabled="accountLinked"
-              :aria-invalid="Boolean(!selectedLocation && fieldError('tableId'))"
-              :aria-describedby="!selectedLocation && fieldError('tableId') ? 'error-tableId' : undefined"
-              @change="changeLocation">
-              <option value="" disabled>Selecciona una ubicación</option>
-              <option v-for="location in locations" :key="location.id" :value="location.id">{{ location.name }}</option>
-            </select>
-            <IconoAplicacion name="chevron" class="table-location-chevron" />
-          </span>
-        </label>
-        <p v-if="locations.length && !selectedLocation" role="status">Elige una ubicación para ver sus mesas.</p>
-        <p v-else-if="!visibleTables.length" role="status">{{ selectedLocation ? 'No hay mesas habilitadas en esta ubicación.' : 'No hay mesas habilitadas.' }}</p>
+        <SelectorUbicacionesMesas v-if="locations.length" class="order-table-location-picker" :locations="locations"
+          :counts="locationTableCounts" :selected="selectedLocation" :disabled="accountLinked" @select="changeLocation" />
+        <p v-if="!visibleTables.length" role="status">{{ selectedLocation ? 'No hay mesas habilitadas en esta ubicación.' : 'No hay mesas habilitadas.' }}</p>
         <div v-else class="preview-tables" role="group" aria-label="Mesas del pedido"
           :aria-describedby="fieldError('tableId') ? 'error-tableId' : undefined">
           <button v-for="table in visibleTables" :key="table.id" type="button"
-            :disabled="table.occupied || accountLinked || !fits(table)"
-            :class="{occupied:table.occupied,chosen:data.tableId===table.id, 'insufficient-capacity':!fits(table)}"
+            :disabled="table.occupied || accountLinked"
+            :class="{occupied:table.occupied,chosen:data.tableId===table.id}"
             :aria-pressed="data.tableId===table.id"
             :aria-label="`${table.name}${table.locationName ? `, ${table.locationName}` : ''}, ${tableStatusText(table)}${table.capacity != null ? `, capacidad para ${table.capacity} personas` : ''}`"
             @click="data.tableId=table.id">
@@ -124,6 +109,9 @@ function updatePeople(event) {
             </span>
           </button>
         </div>
+        <p v-if="selectedTable && !fits(selectedTable)" role="status">
+          La mesa seleccionada tiene capacidad para {{ selectedTable.capacity }} personas. Une las mesas manualmente según el tamaño del grupo.
+        </p>
       </template>
       <p v-if="fieldError('tableId')" id="error-tableId" tabindex="-1" class="field-error">{{ fieldError('tableId') }}</p>
       <p v-if="preview" class="flow-footnote">Mesas de ejemplo.</p>
@@ -153,13 +141,11 @@ function updatePeople(event) {
 .local-order-data .flow-card-heading h2,
 .local-table-selection .table-selection-heading h2 { font-size: clamp(20px, 1.9vw, 23px); }
 .local-order-data .flow-field,
-.local-order-data .people-field label,
-.local-table-selection .table-location-field { font-size: 16px; }
+.local-order-data .people-field label { font-size: 16px; }
 .local-order-data .flow-field > small,
 .local-order-data .people-field p,
 .local-table-selection .table-selection-heading p { font-size: 13px; }
-.local-order-data,
-.local-table-selection {
+.local-order-data {
   --order-control-border: #899bb4;
   --order-control-surface: #f8faff;
   --order-control-text: #15233e;
@@ -167,7 +153,7 @@ function updatePeople(event) {
   --order-control-focus: #315d98;
   --order-control-error: #be162e;
 }
-:global(html[data-theme="dark"]) :is(.local-order-data, .local-table-selection) {
+html[data-theme="dark"] .local-order-data {
   --order-control-border: #7588a6;
   --order-control-surface: #202b3d;
   --order-control-text: #e6edf8;
@@ -176,8 +162,7 @@ function updatePeople(event) {
   --order-control-error: #ff8c9e;
   color-scheme: dark;
 }
-.local-order-data #local-customer,
-.local-table-selection #order-table-location {
+.local-order-data #local-customer {
   height: auto;
   min-height: 44px;
   border-color: var(--order-control-border);
@@ -191,33 +176,13 @@ function updatePeople(event) {
   color: var(--order-control-muted);
   opacity: 1;
 }
-.local-order-data #local-customer:focus-visible,
-.local-table-selection #order-table-location:focus-visible {
+.local-order-data #local-customer:focus-visible {
   outline: 2px solid var(--order-control-focus);
   outline-offset: 2px;
 }
-.local-order-data #local-customer[aria-invalid="true"],
-.local-table-selection #order-table-location[aria-invalid="true"] { border-color: var(--order-control-error); }
+.local-order-data #local-customer[aria-invalid="true"] { border-color: var(--order-control-error); }
 .local-order-data .people-field input { font-size: 18px; }
-.table-location-field { width: min(100%, 20rem); margin-bottom: 12px; }
-.table-location-control { position: relative; display: block; }
-.local-table-selection #order-table-location {
-  appearance: none;
-  display: block;
-  padding-inline: 11px 34px;
-}
-.table-location-control select:enabled { cursor: pointer; }
-.table-location-control select:disabled { opacity: .65; }
-.table-location-control > svg {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
-  color: var(--order-control-muted);
-  pointer-events: none;
-}
-.table-location-chevron { inset-inline-end: 11px; }
+.order-table-location-picker { margin-bottom: 12px; }
 .local-table-selection .preview-tables > button {
   height: auto;
   min-height: clamp(190px, 18vw, 220px);
@@ -247,8 +212,6 @@ function updatePeople(event) {
   font-weight: 650;
 }
 .local-table-selection .preview-tables > button.occupied > .order-table-status { background: #ffebee; color: #a7192d; }
-.local-table-selection .preview-tables > button.insufficient-capacity { opacity: .72; }
-.local-table-selection .preview-tables > button.insufficient-capacity:not(.occupied) > .order-table-status { visibility: hidden; }
 .local-table-selection .preview-tables > button.occupied > .order-table-status i { background: currentColor; }
 .local-table-selection .preview-tables > button.chosen > .order-table-status { background: #ffe4e8; color: #a7192d; }
 .local-table-selection .preview-tables > button > .order-table-capacity { color: inherit; font-size: clamp(12px, 1.2vw, 15px); }

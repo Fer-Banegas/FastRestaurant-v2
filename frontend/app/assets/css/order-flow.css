@@ -261,9 +261,8 @@
 .local-order-data .local-customer-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 24px; }
 .local-order-data .flow-field { gap: 5px; font-size: 13px; color: #677c9e; }
 .local-order-data .flow-field > span > small { font-size: inherit; color: inherit; }
-.local-order-data #local-customer, .local-table-selection #order-table-location { box-sizing: border-box; width: 100%; height: 36px; min-height: 36px; border: 1px solid #e7edf7; line-height: 1.5; padding: 7px 11px; background: #fff; border-color: #e7edf7; color: #15233e; border-radius: 7px; font-size: 13px; }
+.local-order-data #local-customer { box-sizing: border-box; width: 100%; height: 36px; min-height: 36px; border: 1px solid #e7edf7; line-height: 1.5; padding: 7px 11px; background: #fff; border-color: #e7edf7; color: #15233e; border-radius: 7px; font-size: 13px; }
 .local-order-data .flow-field > small { font-size: 11px; color: #8398b9; }
-.local-table-selection #order-table-location { padding-inline-end: 34px; }
 .local-order-data .people-field { align-items: center; padding-left: 22px; border-left: 1px solid #dce5f1; gap: 12px; min-height: 66px; }
 .local-order-data .people-field > svg { display: block; width: 28px; height: 28px; color: #8296b8; stroke-width: 1.65; }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «pedido · datos». */
@@ -315,7 +314,7 @@
   /* Ajusta el tamaño y el espacio de «formulario». */
   .local-details-form .flow-card { padding: 15px 13px; }
   .local-details-form h2 { font-size: 17px; }
-  .local-order-data #local-customer, .local-table-selection #order-table-location { height: 44px; min-height: 44px; font-size: 16px; }
+  .local-order-data #local-customer { height: 44px; min-height: 44px; font-size: 16px; }
   .local-order-data .people-field { gap: 9px; }
   .local-order-data .people-field > svg { width: 24px; height: 24px; }
   .local-order-data .people-field label { font-size: 12px; }

@@ -202,13 +202,8 @@ async function prepareOrder({table,people}){
             <IconoAplicacion name="plus" />Nueva ubicación
           </button>
         </div>
-        <div v-if="locations.length" class="tables-location-tabs" role="group" aria-label="Seleccionar ubicación">
-          <button v-for="location in locations" :key="location.id" type="button"
-            :aria-pressed="location.id===activeLocation?.id" @click="selectLocation(location.id)">
-            <span class="tables-location-name">{{ location.name }}</span>
-            <span class="tables-location-count">{{ locationTableCounts.get(location.id)??0 }}</span>
-          </button>
-        </div>
+        <SelectorUbicacionesMesas v-if="locations.length" class="tables-location-picker" :locations="locations"
+          :counts="locationTableCounts" :selected="activeLocation?.id" @select="selectLocation" />
       </section>
       <header v-if="activeLocation" class="tables-location-overview">
         <h3>{{ activeLocation.name }}</h3>
@@ -486,27 +481,10 @@ async function prepareOrder({table,people}){
 }
 .tables-location-bar h2 { margin: 0; font-size: clamp(1.25rem, 2vw, 1.45rem); line-height: 1.2; }
 .tables-location-bar svg { width: 18px; height: 18px; }
-.tables-location-tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
-.tables-location-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 7px 12px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: #eef3fa;
-  color: #293451;
-  overflow-wrap: anywhere;
-}
-.tables-location-name { min-width: 0; text-align: start; }
-.tables-location-count { flex: none; padding: 2px 7px; border-radius: 20px; background: #ffffff30; }
-.tables-location-tabs button[aria-pressed="true"] { background: #d9162a; color: #fff; }
+.tables-location-picker { grid-column: 1 / -1; }
 @container sistema (max-width: 430px) {
   .tables-location-bar { grid-template-columns: minmax(0, 1fr); }
 }
-html[data-theme="dark"] .tables-location-tabs button[aria-pressed="false"] { background: #1e2a3c; color: #e6edf8; }
 .tables-location-overview { margin: 12px 0 4px; }
 .tables-location-overview h3 {
   margin: 0 0 4px;

@@ -81,7 +81,13 @@ export function lossCatalog(session,locationId,connection) {
    JOIN sucursales s ON (s.empresa_id,s.id)=(e.empresa_id,e.sucursal_id)
    WHERE e.empresa_id=$1 AND e.sucursal_id=$2 AND e.ubicacion_id=$3 AND e.cantidad>0
    ORDER BY i.nombre,l.fecha_vencimiento NULLS LAST,l.codigo,e.id`,[...scope,locationId])
-  const {rows:requests} = await client.query(`SELECT a.id,a.codigo,a.estado,a.motivo,a.motivo_rechazo,a.solicitado_en,a.baja_directa,
+  const requests = await readLossRequests(client,scope,session.usuario_id,reviewer,locationId)
+  return {location,lots,requests,reviewer,directLoss:direct_loss}
+ },connection)
+}
+
+async function readLossRequests(client,scope,userId,reviewer,locationId=null) {
+ const {rows:requests} = await client.query(`SELECT a.id,a.codigo,a.estado,a.motivo,a.motivo_rechazo,a.solicitado_en,a.baja_directa,
     a.solicitado_por=$4 AS propia,u.nombre_completo solicitante,r.nombre_completo supervisor,z.nombre ubicacion,
     jsonb_agg(jsonb_build_object('nombre',i.nombre,'lote',l.codigo,'unidad',um.codigo,
      'cantidad',(-d.cantidad_delta)::text,'vencimiento',l.fecha_vencimiento) ORDER BY i.nombre,l.codigo) AS lotes
@@ -95,11 +101,21 @@ export function lossCatalog(session,locationId,connection) {
    JOIN unidades_medida um ON (um.empresa_id,um.id)=(i.empresa_id,i.unidad_base_id)
    JOIN lotes_insumos l ON (l.empresa_id,l.id)=(e.empresa_id,e.lote_id)
    WHERE a.empresa_id=$1 AND a.sucursal_id=$2
-     AND a.codigo='BAJA-'||a.clave_operacion::text AND ($5::boolean OR (e.ubicacion_id=$3 AND a.solicitado_por=$4))
+     AND a.codigo='BAJA-'||a.clave_operacion::text AND (
+      ($3::uuid IS NOT NULL AND ($5::boolean OR (e.ubicacion_id=$3 AND a.solicitado_por=$4)))
+      OR ($3::uuid IS NULL AND (a.solicitado_por=$4 OR
+       ($5::boolean AND (a.revisado_por=$4 OR a.estado='solicitado'))))
+     )
    GROUP BY a.id,u.nombre_completo,r.nombre_completo,z.nombre
-   ORDER BY (a.estado='solicitado') DESC,a.solicitado_en DESC,a.id LIMIT 100`,[...scope,locationId,session.usuario_id,reviewer])
-  return {location,lots,requests,reviewer,directLoss:direct_loss}
- },connection)
+   ORDER BY (a.estado='solicitado') DESC,a.solicitado_en DESC,a.id LIMIT $6`,[...scope,locationId,userId,reviewer,locationId ? 100 : null])
+ return requests
+}
+
+export function lossRequests(session) {
+ return transaction(session,false,async(client,scope,{reviewer})=>({
+  reviewer,
+  requests:await readLossRequests(client,scope,session.usuario_id,reviewer)
+ }))
 }
 
 async function lockLots(client,scope,ids) {

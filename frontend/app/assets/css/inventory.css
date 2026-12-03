@@ -520,6 +520,24 @@ html[data-theme="dark"] :is(.inventory-zone-main, .inventory-list-dialog) {
   font-size: 12px;
 }
 .history-toolbar .inventory-secondary-button { justify-content: center; text-align: center; }
+.inventory-history-browser .history-toolbar .history-create-action {
+  justify-self: end;
+  align-self: end;
+  min-height: 40px;
+  padding-inline: 16px;
+  white-space: nowrap;
+}
+@media (min-width: 781px) {
+  .inventory-history-browser .history-toolbar:has(.history-create-action) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .inventory-history-browser .history-toolbar .history-create-action {
+    margin-inline-end: clamp(0px, calc(14vw - 109px), 56px);
+  }
+  .inventory-history-browser .history-toolbar > .history-export-mobile {
+    grid-column: 1 / -1;
+  }
+}
 .history-export-actions details { position: relative; min-width: 0; }
 .history-export-actions summary {
   display: flex;

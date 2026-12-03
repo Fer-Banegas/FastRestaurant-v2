@@ -9,7 +9,9 @@ const stockSql=`WITH ubicaciones AS (
  JOIN empresas e ON e.id=u.empresa_id AND e.activa
  WHERE u.empresa_id=$1 AND u.sucursal_id=$2 AND u.activa AND u.es_hoja AND u.tipo<>'transito'
 ), posiciones AS (
- SELECT DISTINCT insumo_id,ubicacion_id FROM existencias WHERE empresa_id=$1 AND sucursal_id=$2
+ -- Una posición agotada conserva sus lotes e historial, pero no cuenta como existencia física.
+ SELECT DISTINCT insumo_id,ubicacion_id FROM existencias
+ WHERE empresa_id=$1 AND sucursal_id=$2 AND cantidad>0
 ), saldos AS (
  SELECT i.id,i.codigo,i.nombre,i.actualizado_en AS ultima_edicion,i.presentacion_tipo,i.contenido_presentacion,uc.codigo AS unidad_contenido,c.nombre AS categoria,um.codigo AS unidad,u.id AS ubicacion_id,
  coalesce(mc.minimo,p.stock_minimo) AS minimo,coalesce(p.stock_objetivo,mc.minimo) AS objetivo,
@@ -247,5 +249,39 @@ export async function inventoryNotifications(session,connection){
    ],
    consultadoEn:new Date().toISOString(),
   };
+ },connection);
+}
+
+export async function inventorySupplyReport(session,from,to,connection){
+ return read(session,async(client,scope)=>{
+  const {rows}=await client.query(`${stockSql}, stock_actual AS (
+   SELECT id,sum(fisico) AS stock,sum(disponible) AS disponible,
+    CASE WHEN bool_and(valor_inventario IS NOT NULL) THEN sum(valor_inventario) END AS valor,
+    bool_or(estado='bajo') AS bajo
+   FROM saldos GROUP BY id
+  ), actividad AS (
+   SELECT e.insumo_id,
+    coalesce(sum(m.cantidad_delta) FILTER(WHERE m.cantidad_delta>0),0) AS entradas,
+    coalesce(-sum(m.cantidad_delta) FILTER(WHERE m.cantidad_delta<0),0) AS salidas,
+    coalesce(-sum(m.cantidad_delta) FILTER(WHERE m.tipo IN ('consumo_pedido','consumo_manual','consumo_produccion')),0) AS consumo
+   FROM movimientos_inventario m
+   JOIN existencias e ON (e.empresa_id,e.sucursal_id,e.id)=(m.empresa_id,m.sucursal_id,m.existencia_id)
+   JOIN ubicaciones_inventario z ON (z.empresa_id,z.sucursal_id,z.id)=(e.empresa_id,e.sucursal_id,e.ubicacion_id)
+   WHERE m.empresa_id=$1 AND m.sucursal_id=$2 AND z.tipo<>'transito'
+    AND m.fecha_efectiva >= ($3::date::timestamp AT TIME ZONE $5)
+    AND m.fecha_efectiva < (($4::date+1)::timestamp AT TIME ZONE $5)
+   GROUP BY e.insumo_id
+  )
+  SELECT i.id,i.codigo,i.nombre AS name,c.nombre AS category,u.codigo AS unit,
+   coalesce(s.stock,0)::text AS stock,coalesce(s.disponible,0)::text AS available,
+   (CASE WHEN s.id IS NULL THEN 0 ELSE s.valor END)::text AS value,
+   round(s.valor/nullif(s.stock,0),6)::text AS cost,coalesce(s.bajo,false) AS low,
+   coalesce(a.entradas,0)::text AS entries,coalesce(a.salidas,0)::text AS exits,coalesce(a.consumo,0)::text AS consumption
+  FROM stock_actual s FULL JOIN actividad a ON a.insumo_id=s.id
+  JOIN insumos i ON i.id=coalesce(s.id,a.insumo_id) AND i.empresa_id=$1
+  JOIN categorias_insumos c ON (c.empresa_id,c.id)=(i.empresa_id,i.categoria_id)
+  JOIN unidades_medida u ON (u.empresa_id,u.id)=(i.empresa_id,i.unidad_base_id)
+  ORDER BY i.nombre,i.id`,[...scope,from,to,session.branch.zona_horaria]);
+  return {rows};
  },connection);
 }

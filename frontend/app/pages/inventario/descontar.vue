@@ -9,9 +9,14 @@ import {inventoryLossReasons as lossReasons, inventoryLossCommentLimit} from '..
 /* Configura la página y las comprobaciones que se hacen al entrar. */
 definePageMeta({middleware:['auth','inventory-read'],key:route=>route.fullPath})
 /* Define el título que muestra el navegador. */
-useHead({title:'Descontar inventario | FastRestaurant'})
-
 const route = useRoute()
+const showingHistory = route.query.vista === 'mis-bajas'
+const lossHistoryTitle = 'Mis Bajas'
+useHead({title:`${showingHistory ? lossHistoryTitle : 'Rebajar inventario'} | FastRestaurant`})
+const lossPath = '/inventario/descontar'
+const lossQuery = {...route.query}
+delete lossQuery.vista
+const lossHistoryRoute = {path:lossPath,query:{...lossQuery,vista:'mis-bajas'}}
 const {session} = useAuth()
 const locationId = String(route.query.ubicacion ?? '')
 const bulkExpired = route.query.desde === 'vencidos' && route.query.todos === '1'
@@ -19,11 +24,14 @@ const bulkOverview = bulkExpired && !locationId
 const bulkSelectionRoute = { path:'/inventario/descontar', query:{desde:'vencidos',todos:'1'} }
 const expiredStockId = route.query.desde==='vencidos' ? String(route.query.existencia ?? '') : ''
 /* Mantiene al día los datos de inventario cuando cambia la información de la que dependen. */
-const inventoryReturn=computed(()=>bulkExpired && locationId ? bulkSelectionRoute : expiredStockId || bulkExpired
+const inventoryReturn=computed(()=>showingHistory && (locationId || bulkOverview) ? {path:lossPath,query:lossQuery}
+ : bulkExpired && locationId ? bulkSelectionRoute : expiredStockId || bulkExpired
  ? {path:'/inventario',query:{vencimientos:'vencido'}}
  : inventoryReceiptReturn(route.query))
-const {data, pending, error, refresh, initialRead} = useInventoryRead(
- () => bulkOverview
+const {data, pending, error, refresh} = useInventoryRead(
+ () => showingHistory
+  ? '/api/inventario/bajas/solicitudes'
+  : bulkOverview
   ? '/api/inventario/insumos/vencimientos'
   : '/api/inventario/bajas/catalogo?ubicacion=' + encodeURIComponent(locationId)
 )
@@ -50,6 +58,7 @@ const pageSize = 12
 const lotCostFormat = new Intl.NumberFormat('es-HN', { style: 'currency', currency: 'HNL' })
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const reviewDialog = ref(null)
+const confirmationDialog = ref(null)
 const action = ref(null)
 const rejection = ref('')
 const submitting = ref(false)
@@ -74,6 +83,7 @@ function expireLossDraft(){
  lossDraftReady=false
  for(const key of Object.keys(quantities))delete quantities[key]
  selectedVersions.clear();reason.value='';comment.value='';requestPayload=null;action.value=null
+ confirmationDialog.value?.close()
  reviewDialog.value?.close();clearLossDraft()
  message.value='El borrador de descuento venció tras dos horas sin editar.'
  nextTick(()=>{lossDraftReady=true})
@@ -95,7 +105,7 @@ function persistLossDraft(){
 watch([quantities,reason,comment],()=>{if(lossDraftReady){lossDraftUpdatedAt=Date.now();persistLossDraft()}},{deep:true,flush:'post'})
 /* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{
- if(bulkOverview)return
+ if(bulkOverview || showingHistory)return
  const draft=readInventoryDraft(lossDraftStorage(),lossDraftScope.value)
  if(draft&&draft.data.header.location===locationId){
   const restoreDraft = catalog => {
@@ -107,8 +117,9 @@ onMounted(()=>{
    const activeLotIds = new Set(catalog.lots.filter(lot=>bulkExpired ? lot.vencido : !lot.vencido).map(lot=>lot.id))
    const header = draft.data.header
    reason.value=lossReasons.includes(header.reason)?header.reason:''
-   comment.value=typeof header.comment==='string'?header.comment:
-    typeof header.reason==='string' && !reason.value && header.reason!=='Baja de inventario' ? header.reason.slice(0,inventoryLossCommentLimit) : ''
+   const savedComment=typeof header.comment==='string'?header.comment:
+    typeof header.reason==='string' && !reason.value && header.reason!=='Baja de inventario' ? header.reason : ''
+   comment.value=savedComment.slice(0,inventoryLossCommentLimit)
    for(const row of draft.data.rows){
     if(!activeLotIds.has(row.id)||typeof row.quantity!=='string'||typeof row.version!=='string')continue
     quantities[row.id]=row.quantity;selectedVersions.set(row.id,row.version)
@@ -235,11 +246,26 @@ async function openReview(kind, request = null) {
  if (reviewDialog.value && !reviewDialog.value.open) reviewDialog.value.showModal()
 }
 
+const reviewBlocked = computed(() => submitting.value || !action.value ||
+ (action.value.kind==='request' && (!hasLossDetails.value || Boolean(issue.value) || pending.value || Boolean(error.value))) ||
+ (action.value.kind==='reject' && !rejection.value.trim()))
+const appliesLoss = computed(() => action.value?.direct || action.value?.kind==='approve')
+const confirmationLotCount = computed(() => action.value?.request?.lotes?.length ?? selected.value.length)
+const confirmationLocation = computed(() => action.value?.request?.ubicacion ?? data.value?.location?.nombre)
+
+function submitReview() {
+ if (reviewBlocked.value) return
+ if (appliesLoss.value) {
+  actionError.value=''
+  confirmationDialog.value.showModal()
+ } else {
+  void confirm()
+ }
+}
+
 async function confirm() {
+ if (reviewBlocked.value || (appliesLoss.value && !confirmationDialog.value?.open)) return
  const current = action.value
- if (!current || submitting.value) return
- if (current.kind==='request' && (issue.value || pending.value || error.value || !hasLossDetails.value)) return
- if (current.kind==='reject' && !rejection.value.trim()) return
  submitting.value=true
  actionError.value=''
  try {
@@ -265,6 +291,7 @@ async function confirm() {
    })
    message.value=current.kind==='approve'?'Solicitud aprobada y baja aplicada.':'Solicitud rechazada.'
   }
+  confirmationDialog.value?.close()
   reviewDialog.value.close()
   await refresh()
  } catch (err) {
@@ -280,7 +307,6 @@ const date = value=>new Intl.DateTimeFormat('es-HN',{
  dateStyle:'short',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'
 }).format(new Date(value))
 
-await initialRead
 const historyLotPages = reactive({})
 const historyLotPageSize = 10
 const historyLotPage = request => Math.min(historyLotPages[request.id] ?? 1, Math.max(1, Math.ceil(request.lotes.length / historyLotPageSize)))
@@ -289,21 +315,44 @@ const visibleHistoryLots = request => {
  return request.lotes.slice((page - 1) * historyLotPageSize, page * historyLotPageSize)
 }
 const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = usePagedList(() => action.value?.kind === 'request' ? selected.value : action.value?.request?.lotes ?? [], 10, [action])
+const requests = computed(() => data.value?.requests ?? [])
+const { page: requestsPage, pages: requestsPages, visible: visibleRequests } = usePagedList(requests, 10)
+const firstPendingRequest = computed(() => requests.value.find(request => request.estado === 'solicitado')?.id)
+const requestIcons = {solicitado:'clock',aplicado:'check',rechazado:'close'}
+const historyMetrics = computed(() => {
+ const latest = requests.value.reduce((time, request) => Math.max(time, Date.parse(request.solicitado_en) || 0), 0)
+ return [
+  {label:'Total de bajas',value:requests.value.length,icon:'receipt',tone:'red'},
+  {label:'Pendientes',value:requests.value.filter(request => request.estado==='solicitado').length,icon:'clock',tone:'amber'},
+  {label:'Aplicadas',value:requests.value.filter(request => request.estado==='aplicado').length,icon:'check',tone:'green'},
+  {label:'Última solicitud',value:latest ? date(latest) : '—',icon:'calendar',tone:'blue'},
+ ]
+})
 </script>
 
 <template>
  <!-- Usa el componente EstructuraSistema para el funcionamiento de descontar. -->
- <EstructuraSistema v-model:search="search" view="inventario" :show-search="!bulkOverview" search-placeholder="Buscar insumo o lote…" search-label="Buscar insumo o lote">
+ <EstructuraSistema v-model:search="search" view="inventario" :show-search="!bulkOverview && !showingHistory" search-placeholder="Buscar insumo o lote…" search-label="Buscar insumo o lote">
   <main class="inventory-main loss-main">
    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
    <header class="inventory-page-heading loss-heading">
-    <h1>Descontar Inventario<template v-if="data && !bulkOverview"> - {{ data.location.nombre }}</template></h1>
-    <!-- Usa el componente BotonRegresarInventario para el funcionamiento de descontar. -->
-    <BotonRegresarInventario  :to="inventoryReturn" />
+    <div v-if="showingHistory" class="loss-history-heading">
+     <span class="loss-history-icon" data-tone="red"><IconoAplicacion name="box" /></span>
+     <div><h1>{{ lossHistoryTitle }}</h1><p>Solicitudes y bajas de inventario registradas.</p></div>
+    </div>
+    <h1 v-else>Rebajar Inventario<template v-if="data?.location"> - {{ data.location.nombre }}</template></h1>
+    <div class="loss-heading-actions">
+     <NuxtLink v-if="!showingHistory" class="inventory-secondary-button" :to="lossHistoryRoute">
+      <IconoAplicacion name="list" aria-hidden="true" />{{ lossHistoryTitle }}
+     </NuxtLink>
+     <BotonRegresarInventario :to="inventoryReturn" />
+    </div>
    </header>
-   <p v-if="error" class="inventory-validation-banner" role="alert">{{ error }} <button type="button" class="inventory-secondary-button" @click="refresh()">Reintentar</button></p>
+   <p v-if="pending && !data" class="management-feedback" role="status">{{ showingHistory ? 'Consultando bajas…' : 'Consultando lotes de inventario…' }}</p>
+   <p v-else-if="error" class="inventory-validation-banner" role="alert">{{ error }} <button type="button" class="inventory-secondary-button" @click="refresh()">Reintentar</button></p>
+   <p v-if="message" role="status" class="inventory-list-summary">{{ message }}</p>
    <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
-   <section v-if="bulkOverview && data" class="inventory-list-panel">
+   <section v-if="!showingHistory && bulkOverview && data" class="inventory-list-panel">
     <h2>Lotes vencidos por ubicación</h2>
     <p>Selecciona una ubicación para revisar sus lotes y preparar la baja.</p>
     <ul v-if="expiredLocations.length" class="loss-expired-locations">
@@ -321,8 +370,7 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
     </ul>
     <p v-else>No hay lotes vencidos con existencias.</p>
    </section>
-   <template v-else-if="data && !bulkOverview">
-    <p v-if="message" role="status" class="inventory-list-summary">{{ message }}</p>
+   <template v-else-if="!showingHistory && data && !bulkOverview">
     <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
     <form class="inventory-list-panel loss-form" @submit.prevent="openReview('request')">
      <div class="loss-intro">
@@ -421,21 +469,29 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
        <p v-if="issue" id="loss-issue">{{ issue }}</p>
       </div>
       <p v-if="selected.length" class="loss-selection-total">Costo total a retirar: <strong>{{ inventoryMoney(selectedCost) }}</strong></p>
-      <button type="submit" class="inventory-primary-button" :disabled="Boolean(issue)||pending||Boolean(error)" :aria-describedby="issue?'loss-issue':undefined">{{ canApplyDirectLoss ? 'Revisar baja' : 'Enviar solicitud' }}</button></div>
+      <button type="submit" class="inventory-primary-button" :disabled="Boolean(issue)||pending||Boolean(error)" :aria-describedby="issue?'loss-issue':undefined">{{ canApplyDirectLoss ? 'Continuar' : 'Enviar solicitud' }}</button></div>
     </form>
+   </template>
 
     <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
-    <section class="inventory-list-panel loss-requests" aria-labelledby="loss-requests-title">
-     <h2 id="loss-requests-title" class="inventory-list-title">{{ data.reviewer ? 'Solicitudes de Baja' : 'Mis solicitudes de Baja' }}</h2>
-     <p v-if="!data.requests.length">{{ data.reviewer ? 'No hay solicitudes en esta sucursal.' : 'No tienes solicitudes en esta ubicación.' }}</p>
-     <details v-for="request in data.requests" :key="request.id" class="loss-request">
+    <dl v-if="showingHistory && data" class="loss-history-metrics">
+     <div v-for="metric in historyMetrics" :key="metric.label" class="loss-history-metric" :data-tone="metric.tone">
+      <span class="loss-history-icon"><IconoAplicacion :name="metric.icon" /></span>
+      <div class="loss-history-metric-copy"><dt>{{ metric.label }}</dt><dd>{{ metric.value }}</dd></div>
+     </div>
+    </dl>
+    <section v-if="showingHistory && data" class="inventory-list-panel loss-requests" aria-labelledby="loss-history-list-title">
+     <h2 id="loss-history-list-title" class="inventory-list-title loss-history-list-title"><IconoAplicacion name="list" />Solicitudes y bajas de inventario</h2>
+     <p v-if="!requests.length">No hay bajas ni solicitudes para mostrar en esta sucursal.</p>
+     <details v-for="request in visibleRequests" :key="request.id" class="loss-request" :data-status="request.estado"
+      :open="request.id===firstPendingRequest">
       <summary>
        <span class="loss-request-summary">
-        <strong class="loss-request-status" :data-status="request.estado">{{ status[request.estado] }}</strong>
+        <span class="loss-request-status" :data-status="request.estado"><IconoAplicacion :name="requestIcons[request.estado]" />{{ status[request.estado] }}</span>
         <span class="loss-request-meta">
-         <time :datetime="request.solicitado_en">{{ date(request.solicitado_en) }}</time>
-         <span>{{ request.solicitante }}</span>
-         <span>{{ request.ubicacion }}</span>
+         <span><IconoAplicacion name="calendar" /><time :datetime="request.solicitado_en">{{ date(request.solicitado_en) }}</time></span>
+         <span><IconoAplicacion name="user" />{{ request.solicitante }}</span>
+         <span><IconoAplicacion name="pin" />{{ request.ubicacion }}</span>
         </span>
        </span>
        <IconoAplicacion name="chevron" aria-hidden="true" />
@@ -443,18 +499,19 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
       <div class="loss-request-body">
        <dl>
         <template v-if="lossReasons.some(option => request.motivo.startsWith(option + '\n'))">
-         <dt>Motivo de la Baja</dt><dd>{{ request.motivo.split('\n', 1)[0] }}</dd>
-         <dt>Comentario</dt><dd>{{ request.motivo.slice(request.motivo.indexOf('\n') + 1) }}</dd>
+         <div><dt>Motivo de la Baja</dt><dd>{{ request.motivo.split('\n', 1)[0] }}</dd></div>
+         <div><dt>Comentario</dt><dd>{{ request.motivo.slice(request.motivo.indexOf('\n') + 1) }}</dd></div>
         </template>
-        <template v-else><dt>Motivo de la Baja</dt><dd>{{ request.motivo }}</dd></template>
-        <template v-if="request.supervisor"><dt>{{ request.baja_directa ? 'Aplicó la baja directa' : 'Revisó' }}</dt><dd>{{ request.supervisor }}</dd></template>
-        <template v-if="request.motivo_rechazo"><dt>Motivo del rechazo</dt><dd>{{ request.motivo_rechazo }}</dd></template>
+        <div v-else><dt>Motivo de la Baja</dt><dd>{{ request.motivo }}</dd></div>
+        <div v-if="request.supervisor"><dt>{{ request.baja_directa ? 'Aplicó la baja directa' : 'Revisó' }}</dt><dd>{{ request.supervisor }}</dd></div>
+        <div v-if="request.motivo_rechazo"><dt>Motivo del rechazo</dt><dd>{{ request.motivo_rechazo }}</dd></div>
        </dl>
        <div class="loss-review-table-wrap">
         <table class="inventory-list-table inventory-list-red-header loss-review-table loss-history-table" aria-label="Lotes de la solicitud">
-         <thead><tr><th scope="col">Insumo y lote</th><th scope="col">Cantidad solicitada</th></tr></thead>
+         <thead><tr><th scope="col">#</th><th scope="col">Insumo y lote</th><th scope="col">{{ request.estado === 'aplicado' ? 'Cantidad retirada' : 'Cantidad solicitada' }}</th></tr></thead>
          <tbody v-preserve-table-scroll="historyLotPage(request)">
           <tr v-for="(lot,i) in visibleHistoryLots(request)" :key="i">
+           <td>{{ (historyLotPage(request)-1)*historyLotPageSize+i+1 }}</td>
            <th scope="row">{{ lot.nombre }}<small>{{ lot.lote }}</small></th>
            <td>{{ showQuantity(lot.cantidad) }} {{ lot.unidad }}</td>
           </tr>
@@ -470,20 +527,34 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
        <button type="button" class="inventory-primary-button" @click="openReview('approve',request)">Revisar y aprobar</button>
       </div>
      </details>
+     <PaginacionSistema v-if="requestsPages>1" v-model="requestsPage" :pages="requestsPages" label="Paginación de bajas" />
     </section>
-   </template>
 
    <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
    <dialog ref="reviewDialog" class="inventory-small-dialog loss-dialog" aria-labelledby="loss-dialog-title" @cancel="submitting && $event.preventDefault()">
     <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
-    <form v-if="action" @submit.prevent="confirm">
+    <form v-if="action" @submit.prevent="submitReview">
      <header class="loss-dialog-heading">
       <div>
-       <h2 id="loss-dialog-title">{{ {request:action.direct ? 'Revisar baja de inventario' : 'Revisar solicitud de Baja',approve:'Aprobar Baja de inventario',reject:'Rechazar solicitud'}[action.kind] }}<template v-if="action.request?.ubicacion ?? data?.location.nombre"> - {{ action.request?.ubicacion ?? data?.location.nombre }}</template></h2>
+       <h2 id="loss-dialog-title">{{ {request:action.direct ? 'Revisar baja de inventario' : 'Revisar solicitud de Baja',approve:'Aprobar Baja de inventario',reject:'Rechazar solicitud'}[action.kind] }}<template v-if="confirmationLocation"> - {{ confirmationLocation }}</template></h2>
       </div>
       <button type="button" class="inventory-status-close" :disabled="submitting" aria-label="Cerrar revisión" @click="reviewDialog.close()"><IconoAplicacion name="close" /></button>
      </header>
      <dl v-if="action.request?.motivo" class="loss-review-reason"><dt>Motivo de la Baja</dt><dd>{{ action.request.motivo }}</dd></dl>
+     <section v-if="action.kind==='request'" class="loss-review-fields" aria-label="Datos de la baja">
+      <label class="flow-field">
+       <span>Motivo de la Baja *</span>
+       <select v-model="reason" required :disabled="submitting">
+        <option disabled value="">Selecciona un motivo</option>
+        <option v-for="option in lossReasons" :key="option">{{ option }}</option>
+       </select>
+      </label>
+      <label v-if="lossReasons.includes(reason)" class="flow-field">
+       <span>Comentario *</span>
+       <textarea v-model="comment" required :maxlength="inventoryLossCommentLimit" rows="3" :disabled="submitting" aria-describedby="loss-comment-count" placeholder="Describe la razón de esta baja" />
+       <small id="loss-comment-count" class="loss-comment-count">{{ comment.length }} / {{ inventoryLossCommentLimit }} caracteres</small>
+      </label>
+     </section>
      <div class="loss-review-table-wrap" role="region" aria-label="Lotes de la solicitud" tabindex="0">
       <table class="inventory-list-table inventory-list-red-header loss-review-table">
        <thead><tr><th scope="col">Insumo y lote</th><th v-if="action.kind==='request'" scope="col">Saldo actual</th><th v-if="action.kind==='request'" scope="col">Costo del lote</th><th scope="col">Cantidad a retirar</th></tr></thead>
@@ -498,20 +569,6 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
       </table>
      </div>
      <PaginacionSistema v-if="reviewLotPages > 1" v-model="reviewLotPage" :pages="reviewLotPages" label="Paginación de lotes a retirar" />
-     <section v-if="action.kind==='request'" class="loss-review-fields" aria-label="Datos de la baja">
-      <label class="flow-field">
-       <span>Motivo de la Baja *</span>
-       <select v-model="reason" required :disabled="submitting">
-        <option disabled value="">Selecciona un motivo</option>
-        <option v-for="option in lossReasons" :key="option">{{ option }}</option>
-       </select>
-      </label>
-      <label class="flow-field">
-       <span>Comentario *</span>
-       <textarea v-model="comment" required :maxlength="inventoryLossCommentLimit" rows="3" :disabled="submitting" aria-describedby="loss-comment-count" placeholder="Describe la razón de esta baja" />
-       <small id="loss-comment-count" class="loss-comment-count">{{ comment.length }} / {{ inventoryLossCommentLimit }} caracteres</small>
-      </label>
-     </section>
      <p v-if="action.kind==='request'" class="loss-review-note">{{ action.direct ? 'Al confirmar, se descontarán estas cantidades de los lotes indicados.' : 'El inventario se actualizará cuando otro supervisor apruebe la solicitud.' }}</p>
      <label v-if="action.kind==='reject'" class="flow-field"><span>Motivo del rechazo *</span><textarea v-model="rejection" maxlength="500" rows="3" required /></label>
      <p v-else-if="action.kind==='approve'">Al confirmar, se descontarán estas cantidades de los lotes indicados.</p>
@@ -519,11 +576,27 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
      <div class="loss-actions">
       <!-- Usa el componente BotonRegresarInventario para el funcionamiento de descontar. -->
       <BotonRegresarInventario  :disabled="submitting" @click="reviewDialog.close()">Volver</BotonRegresarInventario>
-      <button class="inventory-primary-button" :disabled="submitting || (action.kind==='request' && (!hasLossDetails || Boolean(issue) || pending || Boolean(error))) || (action.kind==='reject' && !rejection.trim())" type="submit">
-       {{ submitting ? 'Guardando…' : {request:action.direct ? 'Confirmar y aplicar baja' : 'Enviar a aprobación',approve:'Aprobar y descontar',reject:'Confirmar rechazo'}[action.kind] }}
+      <button class="inventory-primary-button" :disabled="reviewBlocked" type="submit">
+       {{ submitting ? 'Guardando…' : {request:action.direct ? 'Confirmar' : 'Enviar a aprobación',approve:'Aprobar y descontar',reject:'Confirmar rechazo'}[action.kind] }}
       </button>
      </div>
     </form>
+   </dialog>
+   <dialog ref="confirmationDialog" class="inventory-small-dialog loss-confirmation-dialog"
+    role="alertdialog" aria-labelledby="loss-confirmation-title" aria-describedby="loss-confirmation-description"
+    @cancel="submitting && $event.preventDefault()">
+    <h2 id="loss-confirmation-title">¿Confirmar la baja de inventario?</h2>
+    <p id="loss-confirmation-description">
+     Se descontarán las cantidades indicadas en
+     <strong>{{ confirmationLotCount }} {{ confirmationLotCount===1 ? 'lote' : 'lotes' }}</strong><template v-if="confirmationLocation"> de <strong>{{ confirmationLocation }}</strong></template>.
+     La baja quedará registrada en el historial.
+    </p>
+    <p v-if="actionError" class="inventory-validation-banner" role="alert">{{ actionError }}</p>
+    <p v-else-if="reviewBlocked && !submitting" role="status">Vuelve a la revisión para comprobar los datos de la baja.</p>
+    <div class="loss-actions">
+     <button type="button" class="inventory-secondary-button" :disabled="submitting" autofocus @click="confirmationDialog.close()">Volver a revisar</button>
+     <button type="button" class="inventory-primary-button" :disabled="reviewBlocked" @click="confirm">{{ submitting ? 'Guardando…' : 'Sí, aplicar baja' }}</button>
+    </div>
    </dialog>
   </main>
  </EstructuraSistema>
@@ -584,6 +657,9 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
   max-width: 1240px;
 }
 
+.loss-confirmation-dialog { width: min(100% - 24px, 480px); }
+.loss-confirmation-dialog h2 { margin: 0; font-size: clamp(20px, 2.5vw, 24px); line-height: 1.25; }
+.loss-confirmation-dialog > p { line-height: 1.55; overflow-wrap: anywhere; }
 .loss-heading, .loss-actions, .loss-selection-bar, .loss-dialog-heading {
   display: flex;
   justify-content: space-between;
@@ -592,6 +668,7 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
   gap: 12px;
 }
 .loss-main .loss-heading h1 { min-width: 0; font-size: clamp(26.1px, 3.15vw, 36px); line-height: 1.15; overflow-wrap: anywhere; }
+.loss-heading-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .loss-intro p, .loss-dialog-heading p, .loss-review-note {
   color: var(--loss-muted);
   font-size: 15px;
@@ -681,6 +758,50 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
 .loss-selection-bar p { margin-top: 3px; color: var(--loss-muted); font-size: 15px; }
 .loss-actions { justify-content: flex-end; margin-top: 16px; }
 .loss-actions :is(button, a), .loss-selection-bar button { min-height: 44px; }
+.loss-history-heading { display:flex; align-items:center; gap:12px; min-width:0; }
+.loss-history-heading p { margin:3px 0 0; color:var(--loss-muted); }
+.loss-history-metrics {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+  margin:0 0 16px;
+}
+.loss-history-metric {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+  padding:12px;
+  border:1px solid color-mix(in srgb,var(--history-tone) 17%,var(--loss-line));
+  border-radius:10px;
+  background:color-mix(in srgb,var(--history-tone) 8%,transparent);
+}
+[data-tone="red"] { --history-tone:#d92942; }
+[data-tone="amber"] { --history-tone:#d48b05; }
+[data-tone="green"] { --history-tone:#16875a; }
+[data-tone="blue"] { --history-tone:#2672c8; }
+.loss-history-icon {
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:38px;
+  height:38px;
+  border-radius:8px;
+  background:color-mix(in srgb,var(--history-tone) 14%,transparent);
+  color:var(--history-tone);
+}
+.loss-history-icon svg { width:24px; height:24px; }
+.loss-history-metric-copy { min-width:0; }
+.loss-history-metric dt { color:var(--loss-muted); }
+.loss-history-metric dd { margin:3px 0 0; font-size:clamp(15px,1.45vw,20px); font-weight:750; }
+.loss-history-list-title { display:flex; align-items:center; gap:10px; margin:0; }
+.loss-history-list-title svg { width:21px; height:21px; color:var(--loss-blue); flex:none; }
+@media (max-width:960px) {
+ .loss-history-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:440px) {
+ .loss-history-metric { flex-wrap:wrap; gap:6px; }
+}
 .loss-request { border: 1px solid var(--loss-line); border-radius: 12px; overflow-wrap: anywhere; }
 .loss-request summary {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -690,18 +811,27 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
 .loss-request summary::-webkit-details-marker { display: none; }
 .loss-request summary svg { width: 16px; height: 16px; flex: none; }
 .loss-request[open] summary { border-radius: 11px 11px 0 0; border-bottom: 1px solid var(--loss-line); }
-.loss-request[open] summary svg { transform: rotate(180deg); }
-.loss-request-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--loss-muted); }
-.loss-request-status { display: inline-block; padding: 3px 8px; border-radius: 6px; background: #fff0cb; color: #684500; }
+.loss-request[open] summary > svg { transform: rotate(180deg); }
+.loss-request[data-status="solicitado"] { border-color:color-mix(in srgb,#e7ad38 45%,var(--loss-line)); }
+.loss-request[data-status="solicitado"] summary { background:color-mix(in srgb,#e7ad38 10%,var(--loss-surface)); }
+.loss-request-summary, .loss-request-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; }
+.loss-request-meta { color:var(--loss-muted); }
+.loss-request-meta > span { display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.loss-request-status { display:inline-flex; align-items:center; gap:6px; padding:3px 8px; border-radius:6px; background:#fff0cb; color:#684500; font-size:.85em; font-weight:650; }
 .loss-request-status[data-status="aplicado"] { background: #def5e8; color: #17543a; }
 .loss-request-status[data-status="rechazado"] { background: #fce2e6; color: #861c31; }
 .loss-request-body { display: grid; gap: 12px; padding: 12px; }
-.loss-request-body dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0; }
+.loss-request-body dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0; }
+.loss-request-body dl > div { min-width:0; padding:10px 12px; border-radius:8px; background:var(--loss-surface); }
 .loss-request-body dt { font-weight: 700; }
 .loss-request-body dd { margin: 0; white-space: pre-wrap; }
 .loss-request .loss-actions { padding: 0 12px 12px; margin-top: 0; }
 .loss-request .loss-history-table { min-width: 0; }
-.loss-request .loss-history-table th:first-child { width: 66%; }
+.loss-history-table tbody tr:nth-child(even) { background:var(--loss-surface); }
+.loss-request .loss-history-table th:first-child { width:42px; text-align:center; }
+.loss-request .loss-history-table :is(td:first-child,th:first-child) { text-align:center; }
+.loss-request .loss-history-table :is(th,td):nth-child(2) { text-align:start; }
+.loss-request .loss-history-table th:last-child { width:30%; }
 .loss-dialog { width: min(100% - 24px, 900px); max-height: calc(100dvh - 24px); overflow: auto; }
 .loss-dialog-heading { flex-wrap: nowrap; align-items: flex-start; }
 .loss-dialog-heading h2 { margin: 0; font-size: clamp(21px, 2.7vw, 27px); line-height: 1.2; }
@@ -711,40 +841,62 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
 .loss-review-reason { padding: 12px; background: var(--loss-surface); border-radius: 8px; overflow-wrap: anywhere; }
 .loss-review-reason dt { font-weight: 700; }
 .loss-review-reason dd { margin: 4px 0 0; white-space: pre-wrap; }
-.loss-review-fields { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 400px); gap: 12px; margin: 16px 0; }
-.loss-review-fields .flow-field { min-width: 0; }
-.loss-comment-count { justify-self: end; color: var(--loss-muted); }
-.loss-review-fields :is(select, textarea) {
-  width: 100%;
-  min-height: 44px;
-  padding: 9px 11px;
-  border: 1px solid var(--loss-line);
-  border-radius: 8px;
-  background: var(--loss-surface);
-  color: inherit;
-  font: inherit;
+.loss-review-fields {
+  --field-bg: #fff;
+  --field-text: #182942;
+  --field-border: #8393aa;
+  --field-placeholder: #566982;
+  --field-focus: #275fb0;
+  display: grid;
+  gap: 16px;
+  margin: 20px 0;
 }
-.loss-review-fields select {
-  appearance: none;
+.loss-review-fields .flow-field { display:grid; gap:7px; min-width:0; color:var(--field-text); }
+.loss-review-fields .flow-field:has(select) { width: min(100%, 264px); }
+.loss-review-fields .flow-field:has(textarea) { width: min(100%, 328px); }
+.loss-review-fields .flow-field > span { font-weight:650; }
+.loss-comment-count { justify-self:end; color:var(--field-placeholder); }
+.loss-review-fields .flow-field > :is(select, textarea) {
   box-sizing: border-box;
-  height: 44px;
-  padding-inline-end: 32px;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 13px;
+  border: 1px solid var(--field-border);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--field-text);
+  font: inherit;
+  font-size: max(1rem, 16px);
 }
-.loss-review-fields .flow-field:has(select) { position: relative; align-self: start; }
+.loss-review-fields .flow-field > :is(select, textarea):hover:enabled { border-color:var(--field-focus); }
+.loss-review-fields .flow-field > :is(select, textarea):focus {
+  outline:2px solid var(--field-focus);
+  outline-offset:2px;
+}
+.loss-review-fields .flow-field > :is(select, textarea):disabled { opacity:.65; }
+.loss-review-fields .flow-field > textarea::placeholder { color:var(--field-placeholder); opacity:1; }
+.loss-review-fields .flow-field > select {
+  appearance:none;
+  height:48px;
+  padding-inline-end:40px;
+  cursor:pointer;
+}
+.loss-review-fields .flow-field > select:disabled { cursor:default; }
+.loss-review-fields .flow-field:has(select) { position:relative; align-self:start; }
 .loss-review-fields .flow-field:has(select)::after {
-  content: '';
-  position: absolute;
-  inset-inline-end: 14px;
-  bottom: 19px;
-  width: 7px;
-  height: 7px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-  pointer-events: none;
+  content:'';
+  position:absolute;
+  inset-inline-end:16px;
+  bottom:22px;
+  width:8px;
+  height:8px;
+  border:solid var(--field-text);
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg);
+  pointer-events:none;
 }
 .loss-dialog-heading + .loss-review-table-wrap { margin-top: 16px; }
-.loss-review-fields textarea { resize: vertical; }
+.loss-review-fields textarea { resize: vertical; cursor:text; }
 .loss-review-table-wrap { border: 1px solid var(--loss-line); border-radius: 10px; }
 .loss-review-table { table-layout: fixed; min-width: 520px; }
 .loss-review-table th:first-child { width: 40%; }
@@ -756,13 +908,20 @@ const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = u
  .loss-request-body dl { grid-template-columns: minmax(0, 1fr); }
  .loss-form, .loss-products, .loss-requests { padding: 12px; }
  .loss-table-heading input { width: 100%; }
- .loss-review-fields { grid-template-columns: 1fr; }
  .loss-selection-bar { grid-template-columns: minmax(0, 1fr) auto; }
  .loss-selection-bar .loss-selection-total { grid-column: 1; grid-row: 2; text-align: start; }
  .loss-selection-bar button { grid-column: 2; grid-row: 1 / span 2; }
 }
 </style>
 <style>
+html[data-theme="dark"] .loss-dialog .loss-review-fields {
+  --field-bg: #192331;
+  --field-text: #eaf0f9;
+  --field-border: #74849d;
+  --field-placeholder: #adbbcf;
+  --field-focus: #a6c8ff;
+  color-scheme: dark;
+}
 html[data-theme="dark"] .loss-main {
   --loss-muted: #bdcbe0;
   --loss-line: #495970;

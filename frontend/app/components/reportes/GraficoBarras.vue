@@ -3,4 +3,15 @@
 const props=defineProps({series:{type:Array,required:true},labels:{type:Array,required:true},maximum:{type:Number,required:true},unit:{type:String,default:'L'}})
 </script>
 <!-- Esta plantilla muestra el funcionamiento de grafico barras. -->
-<template><div class="preview-chart" role="img" :aria-label="series.map(s=>`${s.name}: ${s.values.join(', ')} ${unit}`).join('; ')"><div class="chart-y"><span v-for="n in [4,3,2,1,0]" :key="n">{{ Math.round(maximum*n/4).toLocaleString('es-HN') }}</span></div><div class="chart-plot"><div v-for="(label,i) in labels" :key="label" class="chart-group"><div class="chart-bars"><span v-for="s in series" :key="s.name" :style="{height:`${Math.min(100,(s.values[i]||0)/maximum*100)}%`,background:s.color}" :title="`${label}: ${s.name} ${s.values[i]||0} ${unit}`" /></div><small>{{ label }}</small></div></div></div><div class="chart-legend"><span v-for="s in series" :key="s.name"><i :style="{background:s.color}" />{{ s.name }}</span></div></template>
+<template><div class="preview-chart" role="img" :aria-label="series.map(s=>`${s.name}: ${s.values.join(', ')} ${unit}`).join('; ')"><div class="chart-y"><span v-for="n in [4,3,2,1,0]" :key="n">{{ Math.round(maximum*n/4).toLocaleString('es-HN') }}</span></div><div class="chart-plot" tabindex="0" aria-label="Área desplazable del gráfico"><div v-for="(label,i) in labels" :key="i" class="chart-group"><div class="chart-bars"><span v-for="s in series" :key="s.name" :style="{height:`${Math.min(100,(s.values[i]||0)/maximum*100)}%`,background:s.color}" :title="`${label}: ${s.name} ${s.values[i]||0} ${unit}`" /></div><small>{{ label }}</small></div></div></div><div class="chart-legend"><span v-for="s in series" :key="s.name"><i :style="{background:s.color}" />{{ s.name }}</span></div></template>
+
+<style scoped>
+.chart-plot { overflow-x:auto; justify-content:safe center; }
+.chart-group { min-width:3.5rem; }
+.chart-group > small {
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+</style>
