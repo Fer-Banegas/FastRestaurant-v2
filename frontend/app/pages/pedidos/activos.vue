@@ -403,12 +403,7 @@ onBeforeUnmount(() => {
         <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header class="account-heading">
           <div><h1>Pedidos activos</h1><p>Pedidos en mesa, Delivery y Pickup</p></div>
-          <div class="account-filters" role="group" aria-label="Filtros de pedidos activos">
-            <label class="account-search"><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" aria-label="Buscar por código, cliente, mesa o mesero" placeholder="Código, cliente, mesa o mesero…"></label>
-            <label class="account-filter"><span>Fecha</span><input v-model="dateFilter" type="date"></label>
-            <label class="account-filter"><span>Tipo</span><select v-model="typeFilter"><option value="todos">Todos los tipos</option><option value="local">Local</option><option value="delivery">Delivery</option><option value="pickup">Pickup</option></select></label>
-            <NuxtLink class="primary-button" to="/pedidos/nuevo">Nuevo pedido</NuxtLink>
-          </div>
+          <NuxtLink class="primary-button account-new-order" to="/pedidos/nuevo">Nuevo pedido</NuxtLink>
         </header>
         <p v-if="error" role="alert">No se pudieron consultar las cuentas. <button class="secondary-button" @click="refresh()">Reintentar</button></p>
         <div v-else class="account-layout">
@@ -425,6 +420,11 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
+            <div class="account-filters" role="group" aria-label="Filtros de pedidos activos">
+              <label class="account-search"><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" aria-label="Buscar por código, cliente, mesa o mesero" placeholder="Código, cliente, mesa o mesero…"></label>
+              <label class="account-filter"><span>Fecha</span><input v-model="dateFilter" type="date"></label>
+              <label class="account-filter"><span>Tipo</span><select v-model="typeFilter"><option value="todos">Todos los tipos</option><option value="local">Local</option><option value="delivery">Delivery</option><option value="pickup">Pickup</option></select></label>
+            </div>
             <div id="active-order-panel" ref="tablePanel" class="account-table-panel" role="tabpanel"
               :aria-labelledby="`active-order-tab-${stateFilter}`" tabindex="0">
               <p v-if="status === 'pending' && !data" class="account-empty" role="status">Consultando cuentas…</p>
@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
               <template v-else>
                 <div class="account-table-scroll" tabindex="0" role="region" aria-label="Tabla de pedidos activos">
                   <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-                  <table class="account-table">
+                  <table class="account-table active-orders-table">
                     <thead><tr>
                       <th v-for="[column, label] in columns" :key="column" :class="{ 'account-table-number': column === 'mesa' }" scope="col" :aria-sort="sortColumn === column ? (sortDescending ? 'descending' : 'ascending') : undefined">
                         <button v-if="column !== 'acciones'" type="button" class="account-sort" :class="{ 'sort-ascending': sortColumn === column && !sortDescending }" @click="sortBy(column)">
@@ -543,7 +543,7 @@ onBeforeUnmount(() => {
 .account-heading p { margin:.3em 0 0; color:var(--muted); }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · filtros». */
 .account-filters, .account-pagination, .account-pagination nav, .row-actions { display:flex; align-items:center; gap:8px; }
-.account-filters { flex:1 1 580px; flex-wrap:wrap; justify-content:flex-end; min-width:0; }
+.account-filters { flex-wrap:wrap; min-width:0; margin-bottom:12px; }
 .account-search, .account-filter {
   min-height:44px;
   display:flex;
@@ -554,7 +554,7 @@ onBeforeUnmount(() => {
   border-radius:8px;
   background:var(--account-surface);
 }
-.account-search { flex:1 1 220px; min-width:0; }
+.account-search { flex:1 1 220px; min-width:0; max-width:500px; }
 .account-search svg { flex:none; width:18px; height:18px; color:var(--muted); }
 .account-search input { width:100%; min-width:0; }
 .account-search input, .account-filter :is(input,select) {
@@ -566,7 +566,10 @@ onBeforeUnmount(() => {
 }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «cuenta · filtro». */
 .account-filter span { color:var(--muted); font-size:12px; }
-.account-filters .primary-button { min-height:44px; }
+.account-new-order { align-self:flex-start; margin-inline-start:auto; margin-inline-end:76px; min-height:44px; }
+@container sistema (max-width: 600px) {
+  .account-new-order { margin-inline-end:0; }
+}
 .account-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
 /* Ajusta el tamaño y el espacio de «pedido · estado · pestañas». */
 .order-status-tabs { margin-bottom:12px; }
@@ -618,6 +621,15 @@ onBeforeUnmount(() => {
 .account-back svg { transform:rotate(180deg); }
 .customer-account { display:grid; gap:14px; }
 .account-table .account-table-number { text-align:center; }
+.account-table.active-orders-table { font-size:15px; }
+.account-table.active-orders-table :is(th,td) { white-space:nowrap; }
+.account-table.active-orders-table thead th { font-size:14px; }
+.account-table.active-orders-table small { display:inline; margin:0 0 0 .45em; font-size:13px; }
+.account-table.active-orders-table .row-actions { flex-wrap:nowrap; }
+.account-table.active-orders-table tr > :is(:nth-child(7),:nth-child(8),:last-child) { text-align:center; }
+.account-table.active-orders-table tr > :is(:nth-child(7),:nth-child(8)) .account-sort,
+.account-table.active-orders-table .row-actions { justify-content:center; }
+.account-table.active-orders-table td:nth-child(8) { font-variant-numeric:tabular-nums; }
 .account-table-number .account-sort { justify-content:center; }
 .add-consumption { min-height:44px; }
 .account-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
@@ -644,9 +656,7 @@ onBeforeUnmount(() => {
 .prebill-pages img { width:min(100%, 320px); height:auto; }
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container sistema (max-width: 600px) {
-  /* Ajusta la posición y la distribución de «cuenta · filtros». */
-  .account-filters { justify-content:flex-start; }
-  .account-search { flex-basis:100%; }
+  .account-search { flex-basis:100%; max-width:none; }
 }
 </style>
 <style scoped src="../../assets/css/order-account-table.css"></style>

@@ -159,18 +159,17 @@ function aplicarFechaYHora() {
         <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
         <header>
           <h4 :id="tituloId" aria-live="polite">{{ formatoMes.format(mes) }}</h4>
-          <!-- Botón «Mes anterior». Permite usar esta acción con el ratón o el teclado. -->
-          <button type="button" aria-label="Mes anterior" :disabled="mesVisible <= fechaMinima.slice(0, 7)" @click="moverMes(-1)">‹</button>
-          <!-- Botón «Volver al mes actual». Permite usar esta acción con el ratón o el teclado. -->
-          <button type="button" aria-label="Volver al mes actual" @click="volverAlMesActual">•</button>
-          <!-- Botón «Mes siguiente». Permite usar esta acción con el ratón o el teclado. -->
-          <button type="button" aria-label="Mes siguiente" :disabled="mesVisible >= (fechaMaxima ? fechaMaxima.slice(0, 7) : '9999-12')" @click="moverMes(1)">›</button>
+          <div class="calendario-navegacion" role="group" aria-label="Navegación del calendario">
+            <button type="button" aria-label="Mes anterior" :disabled="mesVisible <= fechaMinima.slice(0, 7)" @click="moverMes(-1)">‹</button>
+            <button type="button" class="calendario-hoy" title="Volver al mes actual" @click="volverAlMesActual">Hoy</button>
+            <button type="button" aria-label="Mes siguiente" :disabled="mesVisible >= (fechaMaxima ? fechaMaxima.slice(0, 7) : '9999-12')" @click="moverMes(1)">›</button>
+          </div>
         </header>
         <div class="calendario-cuadricula">
           <span v-for="(dia, indice) in diasSemana" :key="indice" aria-hidden="true">{{ dia }}</span>
           <button v-for="dia in dias" :key="dia.dia.toISOString()" type="button"
             :aria-label="formatoDia.format(dia.dia)" :aria-pressed="dia.iso === (incluyeHora ? fechaPendiente : fecha)"
-            :class="{ 'dia-actual': dia.iso===hoy }" :disabled="dia.fueraDelMes || fueraDeRango(dia.iso)"
+            :aria-current="dia.iso === hoy ? 'date' : undefined" :class="{ 'dia-actual': dia.iso===hoy }" :disabled="dia.fueraDelMes || fueraDeRango(dia.iso)"
             @click="seleccionar(dia.iso)">{{ dia.dia.getUTCDate() }}</button>
         </div>
         <fieldset v-if="incluyeHora" class="calendario-hora" @change.stop @keydown.enter="manejarEnterHora">
@@ -216,26 +215,59 @@ function aplicarFechaYHora() {
 .calendario-entrada svg{width:18px;height:18px;flex:none}
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con calendario-icono. */
 .calendario-icono{margin-inline-start:auto}
-.calendario-dialogo{
-  box-sizing:border-box;width:min(360px,calc(100% - 20px));max-height:calc(100dvh - 24px);
-  padding:12px;border:1px solid var(--entry-lines,#667085);border-radius:16px;
-  color:var(--entry-ink,CanvasText);background:var(--entry-control,Canvas);overflow:auto
+.calendario-dialogo {
+  --calendario-fondo: #fff;
+  --calendario-texto: #172643;
+  --calendario-suave: #edf2f9;
+  --calendario-borde: #dbe3ef;
+  --calendario-muted: #5b6d88;
+  --calendario-acento: #215ba5;
+  box-sizing: border-box;
+  width: min(380px, calc(100% - 20px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(10px, 3vw, 18px);
+  border: 1px solid var(--calendario-borde);
+  border-radius: 16px;
+  color: var(--calendario-texto);
+  background: var(--calendario-fondo);
+  box-shadow: 0 20px 55px #101f3d40;
+  overflow: auto;
 }
-.calendario-dialogo::backdrop{background:#0009}
-.calendario-dialogo header,.calendario-dialogo footer{display:flex;align-items:center;gap:4px}
-.calendario-dialogo h4{flex:1;margin:0;font-size:18px;text-transform:capitalize}
-/* Ajusta la posición y la distribución de los elementos que coinciden con calendario-cuadricula. */
-.calendario-cuadricula{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
-.calendario-cuadricula span{padding:6px 0;border-bottom:1px solid var(--entry-lines,#667085);font-size:12px}
-.calendario-dialogo button{
-  width:auto;min-width:0;min-height:42px;padding:4px;border:0;border-radius:8px;
-  background:transparent;color:inherit;font:inherit;cursor:pointer
+:global(html[data-theme="dark"]) .calendario-dialogo {
+  --calendario-fondo: #22222d;
+  --calendario-texto: #e8eefb;
+  --calendario-suave: #30394b;
+  --calendario-borde: #46536a;
+  --calendario-muted: #b1bed4;
+  --calendario-acento: #a5caff;
 }
-.calendario-dialogo header button{width:42px;font-size:20px}
-.calendario-dialogo button:disabled{opacity:.36;cursor:default}
-.calendario-dialogo button:focus-visible{outline:2px solid #538dff;outline-offset:-2px}
-.calendario-dialogo button.dia-actual{box-shadow:inset 0 0 0 1px #538dff}
-.calendario-dialogo button[aria-pressed=true]{background:#2563cf;color:#fff}
+.calendario-dialogo::backdrop { background: #101c36a6; backdrop-filter: blur(2px); }
+.calendario-dialogo header, .calendario-dialogo footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.calendario-dialogo header { margin-bottom: 12px; }
+.calendario-dialogo h4 { flex: 1; margin: 0; font-size: 18px; min-width: max-content; }
+.calendario-dialogo h4::first-letter { text-transform: uppercase; }
+.calendario-navegacion { display: flex; gap: 4px; margin-inline-start: auto; }
+.calendario-cuadricula { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.calendario-cuadricula span { padding: 6px 0; color: var(--calendario-muted); background: var(--calendario-suave); border-radius: 5px; font-size: 12px; }
+.calendario-dialogo button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.calendario-dialogo .calendario-navegacion button { min-width: 44px; border-color: var(--calendario-borde); font-size: 20px; }
+.calendario-dialogo .calendario-navegacion .calendario-hoy { color: var(--calendario-acento); font-size: 13px; }
+.calendario-dialogo button:not(:disabled):hover { background: var(--calendario-suave); }
+.calendario-dialogo button:disabled { color: var(--calendario-muted); opacity: .65; cursor: default; }
+.calendario-dialogo button:focus-visible { outline: 2px solid var(--calendario-acento); outline-offset: -2px; }
+.calendario-dialogo button.dia-actual { border-color: var(--calendario-acento); }
+.calendario-dialogo button[aria-pressed=true] { background: #b8122a; color: #fff; }
+.calendario-dialogo button[aria-pressed=true]:not(:disabled):hover { background: #a41126; }
 /* Ajusta los colores y bordes, el tamaño y el espacio de los elementos que coinciden con calendario-hora. */
 .calendario-hora{
   min-width:0;
@@ -312,6 +344,6 @@ function aplicarFechaYHora() {
   display:block;
   margin-top:6px;
 }
-.calendario-dialogo footer{justify-content:flex-end;margin-top:6px}
-.calendario-dialogo footer button{padding-inline:12px}
+.calendario-dialogo footer{justify-content:flex-end;margin-top:12px;padding-top:8px;border-top:1px solid var(--calendario-borde)}
+.calendario-dialogo footer button{padding-inline:12px;border-color:var(--calendario-borde)}
 </style>

@@ -13,5 +13,9 @@ const handle = action => async (req,res,next) => {
 }
 export const catalog = handle(req=>lossCatalog(req.session,req.query.ubicacion))
 export const history = handle(req=>lossRequests(req.session))
-export const request = handle(req=>requestLoss(req.session,validateLoss(req.body)))
+export const request = handle(req=>{
+ const input = validateLoss(req.body)
+ if (!input.direct) throw new OutgoingError(400,'Las bajas nuevas se registran mediante la aplicación directa.')
+ return requestLoss(req.session,input)
+})
 export const review = handle(req=>reviewLoss(req.session,req.params.id,req.body))

@@ -534,9 +534,6 @@ html[data-theme="dark"] :is(.inventory-zone-main, .inventory-list-dialog) {
   .inventory-history-browser .history-toolbar .history-create-action {
     margin-inline-end: clamp(0px, calc(14vw - 109px), 56px);
   }
-  .inventory-history-browser .history-toolbar > .history-export-mobile {
-    grid-column: 1 / -1;
-  }
 }
 .history-export-actions details { position: relative; min-width: 0; }
 .history-export-actions summary {
@@ -582,62 +579,71 @@ html[data-theme="dark"] .history-date-filters {
   inset-inline-end: 0;
   display: grid;
   gap: 4px;
-  min-width: max-content;
-  padding-top: 4px;
+  width: max-content;
+  max-width: min(220px, calc(100vw - 32px));
+  margin-top: 4px;
+  padding: 6px;
+  border: 1px solid var(--border, #dbe3ef);
+  border-radius: 8px;
+  background: var(--entry-control, #fff);
+  box-shadow: 0 8px 24px #14284826;
 }
 
-.inventory-history-browser .history-export-actions.history-export-desktop { display: none; }
-.inventory-history-browser .inventory-history-table .inventory-history-search {
+html[data-theme="dark"] .inventory-history-browser .history-share-options { background: #222c3c; }
+
+.inventory-history-browser .history-search-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.inventory-history-browser .history-search-row .history-export-actions { width: 100%; }
+.inventory-history-browser .inventory-history-table .inventory-history-search {
+  position: relative;
   width: 100%;
   max-width: none;
-  margin: 0 0 8px;
+  margin: 0;
 }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (min-width: 781px) and (pointer: fine) {
-  /* Ajusta la posición y la distribución de «inventario · historial». */
-  .inventory-history-browser .history-export-actions.history-export-mobile { display: none; }
-  .inventory-history-browser .history-search-row {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .inventory-history-browser .inventory-history-table .inventory-history-search { margin: 0; }
-  .inventory-history-browser .history-export-actions.history-export-desktop { display: grid; width: 100%; }
-  .inventory-history-browser .history-search-row .history-export-desktop :is(button, summary) { min-height: 44px; }
-}
-.inventory-history-browser .inventory-history-search input,
-.inventory-history-browser .history-search-hint { grid-area: 1 / 1; }
 .inventory-history-browser .inventory-history-table .inventory-history-search input {
   min-height: 44px;
-  background: #eef3fa;
+  padding-inline: 38px 12px;
+  border: 1px solid #b3c2d7;
+  border-radius: 8px;
+  background: #fff;
   color: inherit;
-  border-color: #8597b0;
+  font-size: 14px;
 }
+.inventory-history-browser .history-search-icon {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 13px;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  color: #526785;
+  pointer-events: none;
+}
+.inventory-history-browser .inventory-history-search input::placeholder { color: #526785; opacity: 1; }
 .inventory-history-browser .inventory-history-search input:focus {
   outline: 2px solid #4377b0;
   outline-offset: -2px;
 }
-.inventory-history-browser .history-search-hint {
-  align-self: center;
-  padding: 8px 28px 8px 11px;
-  color: #495c76;
-  line-height: 1.25;
-  pointer-events: none;
-  visibility: hidden;
-}
-.inventory-history-browser .inventory-history-search input:placeholder-shown:not(:focus) + .history-search-hint {
-  visibility: visible;
-}
 html[data-theme="dark"] .inventory-history-browser .inventory-history-table .inventory-history-search input {
-  background: #27354a;
+  background: #202b3c;
   border-color: #7187a5;
 }
-html[data-theme="dark"] .inventory-history-browser .history-search-hint { color: #bfcee3; }
+html[data-theme="dark"] .inventory-history-browser .history-search-icon,
+html[data-theme="dark"] .inventory-history-browser .inventory-history-search input::placeholder {
+  color: #bfcee3;
+}
+@media (min-width: 781px) {
+  .inventory-history-browser .history-search-row {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 400px);
+  }
+}
+@media (pointer: coarse) {
+  .inventory-history-browser .inventory-history-table .inventory-history-search input { font-size: 16px; }
+}
 
 /* Ajusta la posición y la distribución de «pestaña · animación». */
 .tab-motion { position: relative; }
@@ -656,6 +662,26 @@ html[data-theme="dark"] .inventory-history-browser .history-search-hint { color:
  /* Ajusta el aspecto de «pestaña · animación». */
  .tab-motion::after { transition: transform 220ms ease; }
  .tab-motion button { transition: color 160ms ease; }
+}
+
+.history-list-scroll {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border: 1px solid var(--border, #d9e3f1);
+  border-radius: 10px;
+}
+.history-list-scroll .history-list-table thead { clip-path: none; }
+.history-list-table thead th { white-space: nowrap; }
+.history-list-table :is(th, td).history-list-amount {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.history-list-table tbody tr:nth-child(even) > :is(th, td) {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.history-list-table tbody tr:is(:hover, :focus-within) > :is(th, td) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 .inventory-history-browser .inventory-history-table {

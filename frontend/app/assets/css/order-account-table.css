@@ -8,3 +8,18 @@
 .account-table tbody tr:hover, .account-row-selected { background:var(--account-header); }
 .account-table tbody th { font-weight:400; }
 .account-table small { display:block; margin-top:4px; color:var(--muted); font-size:12px; }
+.account-table {
+ --order-table-stripe:#f3f6fb;
+ --order-table-hover:#eaf0f9;
+}
+html[data-theme="dark"] .account-table {
+ --order-table-stripe:#283141;
+ --order-table-hover:#303e52;
+}
+.account-table thead,
+.account-table thead th { background:#d61129; color:#fff; }
+.account-table thead th { white-space:nowrap; }
+.account-table tbody tr { --order-row-background:var(--account-surface); }
+.account-table tbody tr:nth-child(even) { --order-row-background:var(--order-table-stripe); }
+.account-table tbody tr:is(:hover,:focus-within,.account-row-selected) { --order-row-background:var(--order-table-hover); }
+.account-table tbody tr > :is(th,td) { background:var(--order-row-background); }

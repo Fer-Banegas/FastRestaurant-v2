@@ -269,7 +269,33 @@ html[data-theme="dark"] .inventory-location-card .location-config-button {
 .inventory-missing-minimum:hover{text-decoration:underline}
 
 .inventory-location-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
-.inventory-location-actions button{white-space:nowrap}
+.inventory-location-actions {
+  --location-toolbar-ink:#607797;
+  --location-toolbar-bg:#f8fafd;
+  --location-toolbar-border:#e3eaf4;
+}
+html[data-theme="dark"] .inventory-location-actions {
+  --location-toolbar-ink:#aebbd0;
+  --location-toolbar-bg:#1d2635;
+  --location-toolbar-border:#38465b;
+}
+.inventory-locations-heading .inventory-location-actions .inventory-secondary-button {
+  min-height:44px;
+  border-radius:9px;
+  white-space:nowrap;
+  font-weight:600;
+  color:var(--location-toolbar-ink);
+  background:var(--location-toolbar-bg);
+  border-color:var(--location-toolbar-border);
+}
+.inventory-locations-heading .inventory-location-actions .inventory-secondary-button:hover {
+  background:color-mix(in srgb,var(--location-toolbar-ink) 10%,var(--location-toolbar-bg));
+}
+.inventory-locations-heading .inventory-location-actions .inventory-secondary-button:focus-visible {
+  outline:2px solid var(--location-toolbar-ink);
+  outline-offset:2px;
+}
+.inventory-location-actions button :deep(svg) { width:20px; height:20px; }
 /* Ajusta el tamaño y el espacio de «inventario · historial». */
 .inventory-history-main{box-sizing:border-box;min-width:0;width:100%;max-width:none;margin:0;padding:12px}.inventory-history-browser{position:relative;box-sizing:border-box;width:100%;max-width:100%;height:calc(100dvh - 96px);min-height:320px;margin:0;padding:14px;overflow:auto;scrollbar-gutter:stable}
 .inventory-history-browser .inventory-history-panel{margin:0}
@@ -684,4 +710,72 @@ html[data-theme="dark"] .expired-catalog-panel .expired-catalog-search { backgro
 @media (max-width: 520px) {
  .expired-lot-detail:not(.expired-lot-summary) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
  .expired-lot-summary dd { font-size: 16px; }
+}
+
+.movement-location-dialog {
+  --movement-field-bg:#f5f8fc;
+  --movement-field-border:#c9d5e6;
+  --movement-field-muted:#526784;
+  --movement-field-focus:#3265bd;
+  box-sizing:border-box;
+  padding:clamp(16px, 4vw, 24px);
+}
+html[data-theme="dark"] .movement-location-dialog {
+  --movement-field-bg:#1b2738;
+  --movement-field-border:#536581;
+  --movement-field-muted:#b7c6dc;
+  --movement-field-focus:#9ac2ff;
+}
+.movement-location-field {
+  display:grid;
+  gap:8px;
+  font-size:14px;
+  font-weight:650;
+}
+.movement-location-select {
+  position:relative;
+  min-width:0;
+}
+.movement-location-select select {
+  appearance:none;
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:48px;
+  padding:10px 36px;
+  border:1px solid var(--movement-field-border);
+  border-radius:9px;
+  background:var(--movement-field-bg);
+  color:inherit;
+  font:inherit;
+  font-size:16px;
+  font-weight:500;
+  text-overflow:ellipsis;
+  cursor:pointer;
+}
+.movement-location-select.empty select { color:var(--movement-field-muted); }
+.movement-location-select select:disabled { cursor:default; }
+.movement-location-select select:focus-visible {
+  outline:2px solid var(--movement-field-focus);
+  outline-offset:2px;
+}
+.movement-location-select :deep(svg) {
+  position:absolute;
+  inset-block-start:50%;
+  translate:0 -50%;
+  width:17px;
+  height:17px;
+  color:var(--movement-field-muted);
+  pointer-events:none;
+}
+.movement-location-select :deep(svg:first-child) { inset-inline-start:12px; }
+.movement-location-select :deep(svg:last-child) { inset-inline-end:12px; }
+.movement-location-dialog .movement-location-footer {
+  display:flex;
+  justify-content:flex-end;
+  margin-block-start:20px;
+}
+.movement-location-footer .inventory-primary-button { min-width:120px; }
+@media (max-width:420px) {
+  .movement-location-footer .inventory-primary-button { width:100%; }
 }

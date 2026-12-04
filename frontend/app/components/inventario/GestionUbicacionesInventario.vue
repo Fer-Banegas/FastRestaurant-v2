@@ -244,7 +244,7 @@ const { page: transferProductPage, pages: transferProductPages, visible: transfe
  <p v-if="loading" role="status">Consultando ubicaciones…</p>
  <template v-else-if="!formActive">
   <div class="storage-toolbar"><label class="storage-search"><IconoAplicacion name="search" aria-hidden="true" /><input v-model="search" type="search" placeholder="Buscar código, nombre o tipo…" aria-label="Buscar ubicación"/></label><button class="inventory-primary-button" @click="create()">Agregar ubicación</button></div>
-  <div class="storage-grid storage-directory" role="region" aria-label="Listado de ubicaciones" tabindex="0"><table><thead><tr><th scope="col">Código</th><th scope="col">Ubicación</th><th>Tipo de almacenaje</th><th>Tipo de inventario</th><th>Unidades de almacenamiento</th><th>Estado</th><th>Acciones</th></tr></thead><tbody v-preserve-table-scroll="page"><tr v-for="l in visible" :key="l.id"><td><span class="storage-code">{{ l.codigo }}</span></td><td><strong>{{ l.nombre }}</strong><small>{{ l.direccion_fisica || 'Sin referencia física' }}</small></td><td>{{ labels[l.clase_almacenaje] || l.tipo }}<small>{{ conservationOptions.find(([type])=>type===l.tipo_conservacion)?.[1] || 'Conservación pendiente' }}</small></td><td>{{ l.modalidad_stock==='bruto'?'Bruto':l.modalidad_stock==='porcionado'?'Porcionado':'Mixto' }}</td><td>{{ storageUnits(l) }}</td><td><span class="storage-badge" :class="{'is-inactive':!l.activa}">{{ l.activa?'Activa':'Inactiva' }}</span></td><td><div class="storage-row-actions storage-administration-actions">
+  <div class="storage-grid storage-directory" role="region" aria-label="Listado de ubicaciones" tabindex="0"><table><thead><tr><th scope="col">Código</th><th scope="col">Ubicación</th><th scope="col">Tipo de almacenaje</th><th scope="col">Tipo de inventario</th><th scope="col">Unidades de almacenamiento</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody v-preserve-table-scroll="page"><tr v-for="l in visible" :key="l.id"><td><span class="storage-code">{{ l.codigo }}</span></td><td><strong>{{ l.nombre }}</strong><small>{{ l.direccion_fisica || 'Sin referencia física' }}</small></td><td>{{ labels[l.clase_almacenaje] || l.tipo }}<small>{{ conservationOptions.find(([type])=>type===l.tipo_conservacion)?.[1] || 'Conservación pendiente' }}</small></td><td>{{ l.modalidad_stock==='bruto'?'Bruto':l.modalidad_stock==='porcionado'?'Porcionado':'Mixto' }}</td><td>{{ storageUnits(l) }}</td><td><span class="storage-badge" :class="{'is-inactive':!l.activa}">{{ l.activa?'Activa':'Inactiva' }}</span></td><td><div class="storage-row-actions storage-administration-actions">
    <!-- Botón «Ingresar inventario». Permite usar esta acción con el ratón o el teclado. -->
    <button v-if="l.activa && canReceive" type="button" class="inventory-primary-button" title="Ingresar inventario" :aria-label="`Ingresar inventario en ${l.nombre}`" @click="receive(l)"><IconoAplicacion name="box" /></button>
    <NuxtLink v-if="l.activa" class="inventory-secondary-button" title="Ver productos" :aria-label="`Ver productos de ${l.nombre}`" :to="`/inventario/ubicaciones/${l.id}`"><IconoAplicacion name="eye" /></NuxtLink>
@@ -477,9 +477,17 @@ html[data-theme="dark"] .storage-selector-code .storage-code { color: var(--stor
 .storage-toolbar > button{min-height:44px}
 .storage-directory{overscroll-behavior-x:contain}
 .storage-directory :is(th,td){overflow-wrap:anywhere}
-.storage-directory th{white-space:normal}
-.storage-directory th{background:var(--storage-alt);color:var(--storage-ink);border-right:0;border-bottom:2px solid #ed142c}
-.storage-directory td{border-right:0}
+.storage-directory thead th {
+  background: #d61129;
+  color: #fff;
+  border-right: 0;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.storage-directory td { border-right: 0; }
+.storage-directory tr > :nth-child(6),
+.storage-directory thead th:last-child { text-align: center; }
+.storage-directory .storage-administration-actions { justify-content: center; }
 .storage-directory .storage-code{display:inline-block;padding:4px 7px;border:1px solid var(--storage-line);border-radius:6px;background:var(--storage-alt);white-space:nowrap}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «almacenamiento». */
 .storage-administration-actions{display:flex;flex-wrap:nowrap;gap:6px}

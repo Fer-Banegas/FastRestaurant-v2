@@ -20,6 +20,10 @@ const receiptOrigin=computed(()=>{
  const owner=user?JSON.stringify([user.empresa,user.sucursal.nombre,user.usuario.identificador]):''
  return route.query.desde==='recepcion'&&receiptSupply.value?.owner===owner?receiptSupply.value:null
 })
+function categoryFitsReceipt(category){
+ const origin=receiptOrigin.value
+ return !origin || compatibleConservation(true,origin.conservationType,category?.conservation)
+}
 /* Prepara los datos de recepción que usa esta operación. */
 async function returnToReceipt(){
  if(receiptOrigin.value)await navigateTo(receiptOrigin.value.returnPath,{replace:true})
@@ -393,7 +397,7 @@ async function togglePreviewCategory(category){
 /* Mantiene al día los datos de categorías cuando cambia la información de la que dependen. */
 const visibleCategories=computed(()=>[...persistentCategories.value,...categories,...previewCategories.value.filter(category=>
  categoryKey(category.name)!==portionedFoodsCategoryId||previewSupplies.value.some(supply=>supply.category===category.id)
-)].filter(c=>normalize(c.name+' '+c.description).includes(normalize(search.value))))
+)].filter(c=>categoryFitsReceipt(c)&&normalize(c.name+' '+c.description).includes(normalize(search.value))))
 /* Prepara los datos de conteo que usa esta operación. */
 const count=(id,mode)=>products.value.filter(p=>p.category===id&&(!mode||p.stockMode===mode)&&!p.inactive).length
 const catalogCategories=computed(()=>catalogMode.value ? modeCategories(catalogMode.value.id) : [])
@@ -417,11 +421,11 @@ const selectedCategory=computed(()=>[...persistentCategories.value,...categories
 const creatingPreviewSupply=computed(()=>!editing.value&&Boolean(selectedCategory.value?.previewMode)&&!selectedCategory.value?.real)
 const canCreateInList=computed(()=>canCreate.value&&(!selectedCategory.value?.previewMode||!receiptOrigin.value))
 /* Mantiene al día los datos de formulario, categorías cuando cambia la información de la que dependen. */
-const formCategories=computed(()=>persistentCategories.value.length ? persistentCategories.value.filter(c=>!c.inactive&&c.mode===form.stockMode) : creatingPreviewSupply.value ? [selectedCategory.value]
+const formCategories=computed(()=>(persistentCategories.value.length ? persistentCategories.value.filter(c=>!c.inactive&&c.mode===form.stockMode) : creatingPreviewSupply.value ? [selectedCategory.value]
  : categories.filter(category=>{
   if(category.id===portionedFoodsCategoryId)return editing.value ? editing.value.category===category.id||editing.value.unit==='PORCION'&&form.stockMode==='porcionado' : form.stockMode==='porcionado'
   return editing.value||!selectedStockMode.value||selectedStockMode.value==='porcionado'||!isBottledDrinkCategory(category.id)
- }))
+ })).filter(category=>editing.value||categoryFitsReceipt(category)))
 const formCategory=computed(()=>formCategories.value.find(category=>category.id===form.category))
 const formError=ref('')
 const duplicateNameMessage='Ya existe un insumo creado con este nombre.'
@@ -535,12 +539,16 @@ function inactivatePreview(product){
 }
 function save(){
  if(duplicateName.value)return
+ if(!editing.value&&receiptOrigin.value&&!formCategory.value){
+  formError.value='Selecciona una categoría compatible con el tipo de conservación de la ubicación.'
+  return
+ }
  if(form.conservationTypes.length<1||form.conservationTypes.length>3){
   formError.value='Selecciona entre uno y tres tipos de conservación.'
   return
  }
  if(!editing.value&&receiptOrigin.value &&
-   !compatibleConservation(receiptOrigin.value.conservationEnforced,receiptOrigin.value.conservationType,form.conservationTypes)){
+   !compatibleConservation(true,receiptOrigin.value.conservationType,form.conservationTypes)){
   formError.value='Selecciona el tipo de conservación de la ubicación de la recepción.'
   return
  }
@@ -729,7 +737,7 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
    </div>
    <div v-if="catalog && !error && !catalogCategories.length" class="supply-category-empty">
     <IconoAplicacion :name="search.trim() ? 'search' : 'box'" aria-hidden="true" />
-    <h3>{{ search.trim() ? 'No hay categorías que coincidan con la búsqueda' : 'Todavía no hay categorías en esta modalidad' }}</h3>
+    <h3>{{ search.trim() ? 'No hay categorías que coincidan con la búsqueda' : receiptOrigin ? 'No hay categorías compatibles con esta ubicación en esta modalidad' : 'Todavía no hay categorías en esta modalidad' }}</h3>
     <!-- Botón «Agregar primera categoría». Abre los datos que corresponden a categoría. -->
     <button v-if="canCreate && !search.trim()" type="button" class="inventory-primary-button" @click="openCategoryManager(true)">Agregar primera categoría</button>
    </div>

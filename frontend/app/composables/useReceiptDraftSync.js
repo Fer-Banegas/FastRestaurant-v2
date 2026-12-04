@@ -1,6 +1,6 @@
 // Borradores privados serializados por versión; no confirman operaciones de negocio.
 /* Este archivo reúne el funcionamiento de use recepción borrador sync. */
-export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,clearLocal,onEnded=()=>{},endpoint='/api/inventario/borradores-recepcion',subject='carga'}){
+export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,clearLocal,onEnded=()=>{},endpoint='/api/inventario/borradores-recepcion',subject='carga',savingMessage='Guardando borrador en el servidor…',savedMessage='Borrador guardado. Puedes retomarlo en otro dispositivo.'}){
  const article=subject==='pedido'?'El pedido':'La carga'
  const closedMessage=subject==='pedido'?'Este pedido ya terminó. Se cerrará el formulario.':'Esta carga ya terminó en otro dispositivo. Se cerrará el formulario.'
  const loading=ref(true),ready=ref(false),conflict=ref(false),message=ref('Consultando el borrador de esta cuenta…')
@@ -21,7 +21,7 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
  function change(){
   if(stopped||!ready.value||loading.value||conflict.value||scope!==toValue(owner))return
   dirty=true
-  message.value='Guardando borrador en el servidor…'
+  message.value=savingMessage
   clearTimeout(timer);timer=setTimeout(()=>flush().catch(()=>{}),450)
  }
  async function flush(){
@@ -33,11 +33,11 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
    while(dirty){
     dirty=false
     const data=getData(),encoded=JSON.stringify(data)
-    if(encoded===lastData){message.value=data?'Borrador guardado. Puedes retomarlo en otro dispositivo.':'';continue}
+    if(encoded===lastData){message.value=data?savedMessage:'';continue}
     try{
      const result=await $fetch(path(),{method:'PUT',headers:{'X-FastRestaurant-Request':'1'},body:{revision:revision.value,operation:operation.value,data}})
      revision.value=result.revision;operation.value=result.draft?result.operation:null;lastData=encoded;planExpiry(result)
-     message.value=dirty?'Guardando borrador en el servidor…':result.draft?'Borrador guardado. Puedes retomarlo en otro dispositivo.':''
+     message.value=dirty?savingMessage:result.draft?savedMessage:''
     }catch(e){
      dirty=true
      saveFailed.value=true
@@ -63,7 +63,7 @@ export function useReceiptDraftSync({location,owner,getData,restore,hasLocal,cle
     const adjusted=await restore(result.draft)
     lastData=JSON.stringify(adjusted ? result.draft.data : getData())
     dirty=adjusted===true
-    message.value=subject==='pedido'?'Pedido recuperado del servidor para esta cuenta.':'Carga recuperada del servidor para esta cuenta.'
+    message.value=subject==='pedido'?'Pedido recuperado del servidor para esta cuenta.' :''
    }
    else if(result.revision||!hasLocal()){
     await clearLocal(result);lastData=JSON.stringify(getData());dirty=false;message.value=result.expired?'El borrador venció tras dos horas sin editar. Solo se descartó el formulario pendiente.':''

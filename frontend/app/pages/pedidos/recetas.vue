@@ -21,6 +21,6 @@ onMounted(() => {
 
 <template>
   <EstructuraSistema v-if="canManageMenu" :show-search="false" view="recetas">
-    <ConfiguracionMenuPreview ref="editor" @back="navigateTo('/pedidos/nuevo')" />
+    <ConfiguracionMenuPreview ref="editor" />
   </EstructuraSistema>
 </template>

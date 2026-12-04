@@ -5,6 +5,7 @@ const inventoryFullReloadFiles = [
   '/app/pages/inventario/index.vue',
   '/app/pages/inventario/descontar.vue',
   '/app/components/inventario/HistorialActividadInventario.vue',
+  '/app/components/inventario/IngresoInventarioTabla.vue',
 ]
 
 export default defineNuxtConfig({

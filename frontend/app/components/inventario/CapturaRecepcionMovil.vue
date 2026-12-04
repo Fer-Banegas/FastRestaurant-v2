@@ -2,7 +2,7 @@
 /* Este archivo reúne el funcionamiento de captura recepcion movil. */
 import { vInventoryNumber } from '~/utils/inventoryNumericInput'
 /* Recibe los datos que el componente padre le pasa a esta pieza. */
-const props=defineProps({visible:Boolean,resumedRowId:Number,rows:{type:Array,required:true},helpers:{type:Object,required:true},errors:{type:Object,required:true},supplierOptions:{type:Array,default:()=>[]},sharedSupplier:{type:Object,required:true},minExpiry:{type:String,required:true},busy:Boolean})
+const props=defineProps({visible:Boolean,locationSuffix:{type:String,default:''},resumedRowId:Number,rows:{type:Array,required:true},helpers:{type:Object,required:true},errors:{type:Object,required:true},supplierOptions:{type:Array,default:()=>[]},sharedSupplier:{type:Object,required:true},minExpiry:{type:String,required:true},busy:Boolean})
 const emit=defineEmits(['editando'])
 const activeId=ref(null),search=ref(''),removal=ref(null),pendingRemoval=ref(null)
 const selector=ref(null), alertaDuplicado=ref(null), duplicado=ref(null), editor=ref(null)
@@ -115,7 +115,7 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
   <div class="receipt-mobile-list-panel">
     <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
     <header class="receipt-mobile-heading">
-      <h3>Listado de productos de la carga</h3>
+      <h3>Productos a Ingresar{{ locationSuffix }}</h3>
       <p>Agrega y revisa cada producto. Las existencias se registran solo al confirmar la recepción.</p>
     </header>
     <p v-if="!cards.length&&!active" class="inventory-preview-note">Todavía no agregaste productos a esta carga.</p>
@@ -178,7 +178,6 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
               <li v-for="product in matches" :key="product.id">
                 <button type="button" @click="choose(product)">
                   <strong>{{ product.nombre }}</strong>
-                  <small>{{ product.codigo }} · {{ product.unidad_base }}</small>
                 </button>
               </li>
             </ul>

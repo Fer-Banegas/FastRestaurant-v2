@@ -278,7 +278,7 @@ function clearDetail() {
       <template v-else>
         <div class="history-list" :aria-busy="pending">
         <div class="account-table-scroll" tabindex="0" role="region" aria-label="Historial de pedidos">
-          <table class="account-table">
+          <table class="account-table history-orders-table">
             <thead><tr>
               <th scope="col">Código de orden</th><th scope="col">Hora</th><th scope="col">Tipo</th><th scope="col">Mesa</th>
               <th scope="col">Cliente</th><th scope="col">Estado</th><th scope="col">Total</th><th scope="col">Mesero</th>
@@ -432,9 +432,15 @@ function clearDetail() {
 .history-detail-list small { display: block; color: var(--muted); }
 .history-detail .secondary-button { min-height: 44px; }
 .history-list, .history-panel { min-width: 0; }
-.history-list .account-table :is(th,td):last-child { position: sticky; inset-inline-end: 0; background: var(--account-surface); border-inline-start: 1px solid var(--border); }
-.history-list .account-table thead th:last-child,
-.history-list .account-table tr:hover td:last-child { background: var(--account-header); }
+html[data-theme="dark"] .history-orders-table .history-status { background: #18392e; color: #a7e6ca; }
+.history-list .history-orders-table tr > :is(:nth-child(4),:nth-child(6),:nth-child(7),:last-child) { text-align: center; }
+.history-orders-table tbody td:nth-child(7) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.history-list .history-orders-table :is(th,td):last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  border-inline-start: 1px solid var(--border);
+}
+.history-list .history-orders-table thead th:last-child { border-inline-start-color: transparent; }
 .history-list .account-table-scroll { -webkit-tap-highlight-color: transparent; }
 .history-list .account-table-scroll:focus { outline: none; }
 .history-list .account-table-scroll:focus-visible {

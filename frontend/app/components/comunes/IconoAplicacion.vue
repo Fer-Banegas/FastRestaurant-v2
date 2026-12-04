@@ -35,6 +35,7 @@ const paths = {
  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
  minus: 'M5 12h14',
  cutlery: 'M4 3v6c0 3 6 3 6 0V3 M7 3v18 M18 3c-4 4-4 9 0 10h2V3 M20 13v8',
+ chef: 'M6 13.9a4 4 0 1 1 1.5-7.7 5 5 0 0 1 9 0 4 4 0 1 1 1.5 7.7V21H6z M6 17h12',
  cloche: 'M2 17h20 M4 17v-2a8 8 0 0 1 16 0v2 M12 7V4 M10 4h4 M4 20h16',
  drink: 'M5 3h14l-2 18H7z M8 8h9 M14 3l2-2',
  cake: 'M3 9h18v12H3z M3 14c2 3 4-3 6 0s4-3 6 0 4-3 6 0 M7 9V6 M12 9V4 M17 9V6',

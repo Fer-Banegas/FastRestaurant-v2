@@ -178,7 +178,44 @@ html[data-theme="dark"] .dashboard-nav .nav-children > :is(a, button):not(.selec
   color: #f57f88;
 }
 
-.notification-nav-count, .cashier-nav-count, .nav-children .nav-count { margin-inline-start: auto; }
+.dashboard-nav .nav-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  min-inline-size: 23px;
+  min-block-size: 23px;
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 2px 7px;
+  border: 1px solid #f3c7ce;
+  border-radius: 999px;
+  background: #fce7eb;
+  color: #a71a31;
+  font-size: .75rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.dashboard-nav .nav-group > .nav-count + svg:last-child {
+  flex: none;
+  margin-inline-start: 0;
+}
+
+:global(html[data-theme="dark"]) .dashboard-nav .nav-count {
+  border-color: #794250;
+  background: #422834;
+  color: #ffc3ce;
+}
+
+.dashboard-nav .selected > .nav-count,
+:global(html[data-theme="dark"]) .dashboard-nav .selected > .nav-count {
+  border-color: transparent;
+  background: #fff;
+  color: #a71a31;
+}
 
 .dashboard-nav .nav-children > :is(a, button) svg {
   width: 14px;

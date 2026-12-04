@@ -579,7 +579,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
      </button>
     </section>
     <!-- Usa el componente AvisoStockMinimo para el resumen y los accesos del inventario. -->
-    <AvisoStockMinimo :count="Number(data.summary.sin_minimo||0)" interactive count-link @filter="openMinimumList" /><section class="inventory-storage-panel"><header class="inventory-storage-heading inventory-locations-heading"><div class="inventory-storage-heading-copy"><h2 class="inventory-storage-title"><span class="inventory-storage-title-text"><span>Ubicaciones de</span> <span>Almacenamiento</span></span></h2><p>Insumos y disponibilidad por modalidad de almacenamiento.</p></div><div class="inventory-location-actions"><button type="button" class="inventory-secondary-button" aria-label="Últimos ingresos" title="Últimos ingresos" @click="showHistory"><IconoAplicacion name="list" /><span>Últimos ingresos</span></button><button v-if="canManageLocations" type="button" class="inventory-secondary-button inventory-manage-locations" aria-label="Gestionar ubicaciones" title="Gestionar ubicaciones" @click="locationManager.open()"><IconoAplicacion name="settings" /><span>Gestionar ubicaciones</span></button></div></header>
+    <AvisoStockMinimo :count="Number(data.summary.sin_minimo||0)" interactive count-link @filter="openMinimumList" /><section class="inventory-storage-panel"><header class="inventory-storage-heading inventory-locations-heading"><div class="inventory-storage-heading-copy"><h2 class="inventory-storage-title"><span class="inventory-storage-title-text"><span>Ubicaciones de</span> <span>Almacenamiento</span></span></h2><p>Insumos y disponibilidad por modalidad de almacenamiento.</p></div><div class="inventory-location-actions"><button type="button" class="inventory-secondary-button" aria-label="Últimos movimientos" title="Últimos movimientos" @click="showHistory"><IconoAplicacion name="list" /><span>Últimos movimientos</span></button><button v-if="canManageLocations" type="button" class="inventory-secondary-button inventory-manage-locations" aria-label="Gestionar ubicaciones" title="Gestionar ubicaciones" @click="locationManager.open()"><IconoAplicacion name="settings" /><span>Gestionar ubicaciones</span></button></div></header>
      <div class="inventory-storage-navigation">
      <div class="configuration-tabs-scroll inventory-storage-tabs">
       <div class="configuration-tabs" role="tablist" aria-label="Modalidades de almacenamiento"
@@ -626,7 +626,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     <header class="inventory-storage-heading inventory-history-heading">
      <div>
       <h2 id="inventory-history-title" ref="historyHeading" tabindex="-1">Historial de inventario</h2>
-      <p>Ingresos, transferencias y bajas de esta sucursal · 10 por página.</p>
+      <p>Ingresos, transferencias y bajas de esta sucursal.</p>
      </div>
      <!-- Usa el componente BotonRegresarInventario para el resumen y los accesos del inventario. -->
      <BotonRegresarInventario class="history-back-button" @click="closeHistory" />
@@ -641,52 +641,52 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
       <CalendarioVencimiento v-model="historyTo" label="Hasta" :min="historyFrom" permite-fechas-pasadas hasta-hoy :zona-horaria="session?.sucursal.zonaHoraria" ocultar-texto-vacio /><button class="inventory-secondary-button" @click="clearHistoryFilters">Limpiar filtros</button></div>
      <!-- Usa el componente AccionesHistorialInventario para el resumen y los accesos del inventario. -->
      <button v-if="canReceive" type="button" class="inventory-primary-button history-create-action" @click="openEntry()">Nueva Carga</button>
-     <AccionesHistorialInventario class="history-export-mobile" :disabled="historyExportBusy||!recentReceipts.length" @exportar="exportHistory" />
     </div>
     <p v-if="historyExportError" role="status">{{ historyExportError }}</p>
     <p v-if="historyPending && !history" role="status">Consultando historial…</p><p v-else-if="historyError" role="alert">{{ historyError }} <button class="inventory-secondary-button" @click="refreshHistory">Reintentar</button></p>
-    <div v-else class="inventory-list-panel inventory-history-table" role="region"
-      aria-label="Listado de recepciones" tabindex="0">
+    <div v-else class="inventory-list-panel inventory-history-table">
      <h3 class="inventory-list-title">Últimas recepciones</h3>
      <div class="history-search-row">
       <!-- Usa el componente BuscadorHistorialInventario para el resumen y los accesos del inventario. -->
       <BuscadorHistorialInventario v-model="historySearch" />
       <!-- Usa el componente AccionesHistorialInventario para el resumen y los accesos del inventario. -->
-      <AccionesHistorialInventario class="history-export-desktop" :disabled="historyExportBusy||!recentReceipts.length" @exportar="exportHistory" />
+      <AccionesHistorialInventario :disabled="historyExportBusy||!recentReceipts.length" @exportar="exportHistory" />
      </div>
      <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-     <table class="inventory-list-table">
-      <thead><tr>
-       <th scope="col">Fecha</th>
-       <th scope="col" class="history-code-col">Código</th>
-       <th scope="col">Responsable</th>
-       <th scope="col">Ubicación</th>
-       <th scope="col">Total recibido</th>
-       <th scope="col">Estado</th>
-      </tr></thead>
-      <tbody v-preserve-table-scroll="historyPage">
-       <!-- Repite esta fila una vez por cada registro disponible. -->
-       <tr v-for="r in visibleReceipts" :key="r.id" class="history-receipt-row" @click="viewReceipt(r.id)">
-        <td>
-         <!-- Botón de esta sección. Abre la vista de los datos que corresponden a recepción. -->
-         <button type="button" class="history-folio history-receipt-date"
-           :aria-label="'Ver detalle de la recepción del ' + receiptDate(r.recibido_en)" @click.stop="viewReceipt(r.id)">
-          <time :datetime="r.recibido_en">{{ receiptDate(r.recibido_en) }}</time>
-         </button>
-        </td>
-        <th scope="row" class="history-code-col">
-         <button type="button" class="history-folio"
-           :title="r.codigo" :aria-label="'Ver código de recepción ' + r.codigo" @click.stop="mostrarFolio(r)">
-          {{ folioCorto(r.codigo) }}
-         </button>
-        </th>
-        <td>{{ r.responsable }}</td>
-        <td>{{ r.ubicaciones || 'Sin detalle' }}</td>
-        <td>{{ receiptAmount(r.total) }}</td>
-        <td>{{ receiptStatus(r.estado) }}</td>
-       </tr>
-      </tbody>
-     </table>
+     <div class="history-list-scroll" role="region" aria-label="Listado de recepciones" tabindex="0">
+      <table class="inventory-list-table inventory-list-red-header history-list-table">
+       <thead><tr>
+        <th scope="col">Fecha</th>
+        <th scope="col" class="history-code-col">Código</th>
+        <th scope="col">Responsable</th>
+        <th scope="col">Ubicación</th>
+        <th scope="col" class="history-list-amount">Total recibido</th>
+        <th scope="col">Estado</th>
+       </tr></thead>
+       <tbody v-preserve-table-scroll="historyPage">
+        <!-- Repite esta fila una vez por cada registro disponible. -->
+        <tr v-for="r in visibleReceipts" :key="r.id" class="history-receipt-row" @click="viewReceipt(r.id)">
+         <td>
+          <!-- Botón de esta sección. Abre la vista de los datos que corresponden a recepción. -->
+          <button type="button" class="history-folio history-receipt-date"
+            :aria-label="'Ver detalle de la recepción del ' + receiptDate(r.recibido_en)" @click.stop="viewReceipt(r.id)">
+           <time :datetime="r.recibido_en">{{ receiptDate(r.recibido_en) }}</time>
+          </button>
+         </td>
+         <th scope="row" class="history-code-col">
+          <button type="button" class="history-folio"
+            :title="r.codigo" :aria-label="'Ver código de recepción ' + r.codigo" @click.stop="mostrarFolio(r)">
+           {{ folioCorto(r.codigo) }}
+          </button>
+         </th>
+         <td>{{ r.responsable }}</td>
+         <td>{{ r.ubicaciones || 'Sin detalle' }}</td>
+         <td class="history-list-amount">{{ receiptAmount(r.total) }}</td>
+         <td>{{ receiptStatus(r.estado) }}</td>
+        </tr>
+       </tbody>
+      </table>
+     </div>
      <p v-if="!recentReceipts.length" class="inventory-preview-note">{{ historySearch?'No hay coincidencias.':'Todavía no hay recepciones registradas en esta sucursal.' }}</p>
     </div>
     <!-- Usa el componente PaginacionSistema para el resumen y los accesos del inventario. -->
@@ -837,7 +837,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
       <h3 id="receipt-data-title">Datos de la recepción</h3>
       <div class="receipt-export-actions receipt-export-desktop">
        <!-- Botón de esta sección. Exporta los datos que corresponden a recepción. -->
-       <button type="button" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
+       <button type="button" data-action="pdf" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
        <!-- Botón «Exportar Excel». Exporta los datos que corresponden a recepción. -->
        <button type="button" @click="exportReceipt('xlsx')">Exportar Excel</button>
        <!-- Botón «Imprimir». Exporta los datos que corresponden a recepción. -->
@@ -863,7 +863,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
      <div ref="receiptItemsScroll" class="receipt-items-scroll" role="region" aria-labelledby="receipt-items-title" tabindex="0"
       @touchstart.passive="startReceiptSwipe" @touchend.passive="endReceiptSwipe" @touchcancel.passive="cancelReceiptSwipe">
       <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-      <table class="inventory-list-table receipt-items-table">
+      <table class="inventory-list-table inventory-list-red-header receipt-items-table">
        <thead><tr>
         <th scope="col">Producto</th>
         <th scope="col">Stock antes de la carga</th>
@@ -896,7 +896,7 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
     </div>
     <div class="receipt-export-actions receipt-export-mobile">
      <!-- Botón de esta sección. Exporta los datos que corresponden a recepción. -->
-     <button type="button" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
+     <button type="button" data-action="pdf" :disabled="generatingReceiptPdf" @click="exportReceipt('pdf')">{{ generatingReceiptPdf ? 'Generando…' : 'Generar PDF' }}</button>
      <!-- Botón «Imprimir». Exporta los datos que corresponden a recepción. -->
      <button type="button" @click="exportReceipt('print')">Imprimir</button>
      <!-- Botón «Exportar Excel». Exporta los datos que corresponden a recepción. -->
@@ -933,19 +933,23 @@ await Promise.all([initialRead, initialExpiry, initialHistory])
   <!-- Ventana de «Ingresar inventario». Mantiene el foco mientras está abierta. -->
   <dialog ref="entryDialog" class="inventory-entry-modal" aria-label="Ingresar inventario" @cancel.prevent="closeEntry"><header class="inventory-modal-heading entry-close-only"><button type="button" class="inventory-secondary-button" :disabled="entryBusy" aria-label="Cerrar ingreso" @click="closeEntry"><IconoAplicacion name="close" />Cerrar</button></header><Suspense v-if="entryMounted" :key="entryKey" @resolve="showEntry"><IngresoInventarioTabla ref="entryForm" embedded :location-id="entryLocation" @registered="registered" @completed="entryDialog.close();entryMounted=false" @draft="entrySaved=false" @busy="entryBusy=$event" /></Suspense></dialog>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-  <dialog ref="lowDialog" class="inventory-small-dialog" aria-labelledby="low-title">
+  <dialog ref="lowDialog" class="inventory-small-dialog movement-location-dialog" aria-labelledby="low-title">
    <header class="inventory-dialog-heading">
     <h2 id="low-title">{{ isHistoryTransfer ? 'Transferir inventario' : 'Dar de baja inventario' }}</h2>
     <button type="button" class="dialog-close" aria-label="Cerrar" @click="lowDialog.close()"><IconoAplicacion name="close" /></button>
    </header>
-   <label class="flow-field">
-    {{ isHistoryTransfer ? 'Ubicación de origen' : 'Ubicación' }}
-    <select v-model="lowLocation">
-     <option value="" disabled>Selecciona una ubicación</option>
-     <option v-for="location in movementLocations" :key="location.id" :value="location.id">{{ location.name }}</option>
-    </select>
-   </label>
-   <footer class="inventory-confirm-footer">
+   <div class="movement-location-field">
+    <label for="movement-location">{{ isHistoryTransfer ? 'Ubicación de origen' : 'Ubicación' }}</label>
+    <div class="movement-location-select" :class="{empty: !lowLocation}">
+     <IconoAplicacion name="box" aria-hidden="true" />
+     <select id="movement-location" v-model="lowLocation" :disabled="!movementLocations.length">
+      <option value="" disabled>{{ movementLocations.length ? 'Selecciona una ubicación' : 'No hay ubicaciones disponibles' }}</option>
+      <option v-for="location in movementLocations" :key="location.id" :value="location.id">{{ location.name }}</option>
+     </select>
+     <IconoAplicacion name="chevron" aria-hidden="true" />
+    </div>
+   </div>
+   <footer class="inventory-confirm-footer movement-location-footer">
     <NuxtLink v-if="!isHistoryTransfer && lowLocation" class="inventory-primary-button"
      :to="{path:'/inventario/descontar',query:{ubicacion:lowLocation,desde:'historial'}}">Continuar</NuxtLink>
     <button v-else type="button" class="inventory-primary-button" :disabled="!lowLocation" @click="startHistoryTransfer">Continuar</button>

@@ -52,7 +52,7 @@ test('Una falla de conexión no informa guardado y permite reintentar la misma v
 /* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('La recuperación conserva identificadores y firmas de filas ya preparadas',async()=>{
  const component=await readFile(new URL('../../frontend/app/components/inventario/IngresoInventarioTabla.vue',import.meta.url),'utf8');
- const start=component.indexOf('function applySharedDraft(stored){');
+ const start=component.indexOf('function restoreSharedSupplier(supplier){');
  const end=component.indexOf('\nconst remoteDraft=',start);
  const template={id:1,productId:'',nombre:'',cantidad:'',ubicacion:'location',expanded:false,preparedSignature:'',newRegistered:false};
  const row={...template,id:3,productId:'product',nombre:'Harina',cantidad:'5'};
@@ -60,7 +60,8 @@ test('La recuperación conserva identificadores y firmas de filas ya preparadas'
  row.preparedSignature=JSON.stringify(signature);
  const context=vm.createContext({dialog:{value:null},writingDraft:false,previouslyEnteredRows:new Set([99]),sharedSupplier:{enabled:false,name:''},sharedSupplierQuery:{value:''},fresh:()=>({...template}),rows:{value:[]},nextId:1,header:{},requestBody:null,snapshot:{value:null},errors:{value:{}},lastEdit:0,scheduleExpiry:()=>{},today:()=> '2026-11-22',horaLocal:()=> '12:00',nextTick:callback=>{callback();return Promise.resolve()}});
  vm.runInContext(component.slice(start,end),context);
- await context.applySharedDraft({data:{rows:[row],header:{fecha:'2026-11-22',hora:'12:00',documento:'',observaciones:''},sharedSupplier:{enabled:false,name:''}},updatedAt:1,expiresAt:Date.now()+2*60*60*1000});
+ await context.applySharedDraft({data:{rows:[row],header:{fecha:'2026-11-22',hora:'12:00',documento:'',observaciones:''},sharedSupplier:{enabled:true,name:''}},updatedAt:1,expiresAt:Date.now()+2*60*60*1000});
+ assert.equal(context.sharedSupplier.enabled,false);
  const restored=context.rows.value[0];
  assert.equal(restored.id,3);assert.equal(context.nextId,4);
  const {expanded:e,preparedSignature:p,newRegistered:n,...restoredSignature}=restored;
@@ -98,7 +99,7 @@ test('Una carga terminada se detecta antes de revisar y bloquea nuevos guardados
 /* Comprueba el caso descrito y falla si el resultado no coincide. */
 test('La restauración del proveedor deja habilitada la validación de revisión en tablet',async()=>{
  const component=await readFile(new URL('../../frontend/app/components/inventario/IngresoInventarioTabla.vue',import.meta.url),'utf8');
- const start=component.indexOf('function applySharedDraft(stored){'),end=component.indexOf('\nconst remoteDraft=',start);
+ const start=component.indexOf('function restoreSharedSupplier(supplier){'),end=component.indexOf('\nconst remoteDraft=',start);
  const context=vm.createContext({dialog:{value:null},writingDraft:false,previouslyEnteredRows:new Set(),sharedSupplier:{enabled:false,name:''},sharedSupplierQuery:{value:''},fresh:()=>({id:1,productId:'',nombre:'',cantidad:'',proveedor:'',preparedSignature:''}),rows:{value:[]},nextId:1,header:{},requestBody:null,snapshot:{value:null},errors:{value:{}},lastEdit:0,scheduleExpiry:()=>{},today:()=> '2026-11-22',horaLocal:()=> '12:00',nextTick:callback=>{callback();return Promise.resolve()},validateRows:()=>({}),supplierOptions:{value:[{nombre:'Proveedor QA'}]},minReceiptDate:{value:'2026-11-19'}});
  vm.runInContext(component.slice(start,end),context);
  await context.applySharedDraft({data:{rows:[{id:1,productId:'product',nombre:'Harina',cantidad:'5',proveedor:'Proveedor QA'}],header:{fecha:'2026-11-22',hora:'12:00',documento:'',observaciones:''},sharedSupplier:{enabled:true,name:'Proveedor QA'}},updatedAt:1,expiresAt:Date.now()+2*60*60*1000});

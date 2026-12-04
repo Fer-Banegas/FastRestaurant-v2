@@ -109,7 +109,10 @@ test('historial clasifica salidas, traslados y bajas sin duplicar ni exponer otr
  const {records}=await inventoryActivityHistory(s,c);
  assert.equal(records.find(r=>r.id===outgoing.document.id).category,'transferidos');
  assert.equal(records.find(r=>r.id===transfer.transfer).kind,'traslado');
- assert.equal(records.find(r=>r.id===movement).category,'bajas');
+ const download=records.find(r=>r.id===movement);
+ assert.equal(download.category,'bajas');
+ assert.equal(download.estado,'Aplicado');
+ assert.match(download.codigo,/^DESC-\d{8}-[1-9]\d*$/);
  assert.equal(records.filter(r=>r.id===outgoing.document.id).length,1);
  const detail=await inventoryActivityDetail(s,'salida',outgoing.document.id,c);assert.equal(detail.rows[0].cantidad,'15.000000');assert.equal(detail.record.total,'1500.00');
  assert.equal((await inventoryActivityDetail(s,'baja',movement,c)).rows[0].cantidad,'1.000000');
@@ -169,10 +172,20 @@ test('baja directa autorizada aplica una sola vez y conserva el responsable',()=
  assert.equal(catalog.directLoss,true);
  const lot=catalog.lots[0];
  const body=validateLoss({direct:true,operation:randomUUID(),location:input.source,
-  reason:'Producto dañado',comment:'Prueba transaccional',rows:[{id:lot.id,version:lot.version,quantity:'4.5'}]});
+  reason:'Conversión a porciones',comment:'Prueba transaccional',rows:[{id:lot.id,version:lot.version,quantity:'4.5'}]});
  const result=await requestLoss(s,body,c);
  assert.equal(result.estado,'aplicado');
+ assert.equal(result.codigo_conversion,'POR-'+body.operation);
  assert.deepEqual(await requestLoss(s,body,c),result);
+ const history=await lossCatalog(s,input.source,c);
+ const recorded=history.requests.find(request=>request.id===result.id);
+ assert.equal(recorded.codigo_conversion,result.codigo_conversion);
+ assert.equal(recorded.lotes[0].costo_unitario,lot.costo_unitario);
+ const {inventoryActivityDetail}=await import('../src/repositories/inventory-activity.repository.js');
+ const download=await inventoryActivityDetail(s,'baja',result.id,c);
+ assert.match(download.record.codigo,/^DESC-\d{8}-[1-9]\d*$/);
+ assert.equal(download.record.productos,1);
+ assert.equal(download.rows[0].cantidad,'4.500000');
  await assert.rejects(requestLoss(s,{...body,direct:false},c),{status:409});
  await c.query('SET CONSTRAINTS ALL IMMEDIATE');
  const {rows:[adjustment]}=await c.query('SELECT baja_directa,solicitado_por,revisado_por FROM ajustes_inventario WHERE id=$1',[result.id]);

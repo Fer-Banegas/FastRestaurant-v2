@@ -2,7 +2,12 @@
 import {createHash} from 'node:crypto'
 import {pool} from '../config/database.js'
 import {isUuid, outgoingFail as fail, quantityString, quantityUnits} from '../services/inventory-outgoing.validation.js'
-import {inventoryLossReasons, inventoryLossCommentLimit} from '../../../shared/inventory-loss.mjs'
+import {inventoryLossReasons, inventoryLossCommentLimit, inventoryLossPortionConversionReason} from '../../../shared/inventory-loss.mjs'
+
+function portionConversionCode(estado, motivo, codigo) {
+ if (estado!=='aplicado' || motivo?.split('\n',1)[0]!==inventoryLossPortionConversionReason) return {}
+ return {codigo_conversion:'POR-'+codigo.slice('BAJA-'.length)}
+}
 
 const approval = 'inventario.ajustes.aprobar'
 const directLoss = 'inventario.bajas.aplicar_directa'
@@ -86,11 +91,12 @@ export function lossCatalog(session,locationId,connection) {
  },connection)
 }
 
-async function readLossRequests(client,scope,userId,reviewer,locationId=null) {
- const {rows:requests} = await client.query(`SELECT a.id,a.codigo,a.estado,a.motivo,a.motivo_rechazo,a.solicitado_en,a.baja_directa,
+async function readLossRequests(client,scope,userId,reviewer,locationId=null,appliedOnly=false) {
+ const {rows:requests} = await client.query(`SELECT a.id,a.codigo,a.estado,a.motivo,a.motivo_rechazo,a.solicitado_en,a.aplicado_en,a.baja_directa,
     a.solicitado_por=$4 AS propia,u.nombre_completo solicitante,r.nombre_completo supervisor,z.nombre ubicacion,
-    jsonb_agg(jsonb_build_object('nombre',i.nombre,'lote',l.codigo,'unidad',um.codigo,
-     'cantidad',(-d.cantidad_delta)::text,'vencimiento',l.fecha_vencimiento) ORDER BY i.nombre,l.codigo) AS lotes
+    jsonb_agg(jsonb_build_object('insumo_id',i.id,'nombre',i.nombre,'lote',l.codigo,'unidad',um.codigo,
+     'cantidad',(-d.cantidad_delta)::text,'costo_unitario',l.costo_unitario_base::text,
+     'vencimiento',l.fecha_vencimiento) ORDER BY i.nombre,l.codigo) AS lotes
    FROM ajustes_inventario a
    JOIN usuarios u ON (u.empresa_id,u.id)=(a.empresa_id,a.solicitado_por)
    LEFT JOIN usuarios r ON (r.empresa_id,r.id)=(a.empresa_id,a.revisado_por)
@@ -100,21 +106,21 @@ async function readLossRequests(client,scope,userId,reviewer,locationId=null) {
    JOIN insumos i ON (i.empresa_id,i.id)=(e.empresa_id,e.insumo_id)
    JOIN unidades_medida um ON (um.empresa_id,um.id)=(i.empresa_id,i.unidad_base_id)
    JOIN lotes_insumos l ON (l.empresa_id,l.id)=(e.empresa_id,e.lote_id)
-   WHERE a.empresa_id=$1 AND a.sucursal_id=$2
+   WHERE a.empresa_id=$1 AND a.sucursal_id=$2 AND (NOT $7::boolean OR a.estado='aplicado')
      AND a.codigo='BAJA-'||a.clave_operacion::text AND (
       ($3::uuid IS NOT NULL AND ($5::boolean OR (e.ubicacion_id=$3 AND a.solicitado_por=$4)))
       OR ($3::uuid IS NULL AND (a.solicitado_por=$4 OR
        ($5::boolean AND (a.revisado_por=$4 OR a.estado='solicitado'))))
      )
    GROUP BY a.id,u.nombre_completo,r.nombre_completo,z.nombre
-   ORDER BY (a.estado='solicitado') DESC,a.solicitado_en DESC,a.id LIMIT $6`,[...scope,locationId,userId,reviewer,locationId ? 100 : null])
- return requests
+   ORDER BY (a.estado='solicitado') DESC,a.solicitado_en DESC,a.id LIMIT $6`,[...scope,locationId,userId,reviewer,locationId ? 100 : null,appliedOnly])
+ return requests.map(request=>({...request,...portionConversionCode(request.estado,request.motivo,request.codigo)}))
 }
 
 export function lossRequests(session) {
  return transaction(session,false,async(client,scope,{reviewer})=>({
   reviewer,
-  requests:await readLossRequests(client,scope,session.usuario_id,reviewer)
+  requests:await readLossRequests(client,scope,session.usuario_id,reviewer,null,true)
  }))
 }
 
@@ -154,7 +160,7 @@ export function requestLoss(session,input,connection) {
     WHERE d.empresa_id=$1 AND d.sucursal_id=$2 AND d.ajuste_id=$3 ORDER BY d.existencia_id`,[...scope,previous.id])
    const matches = rows.length===input.rows.length && rows.every((row,i)=>row.ubicacion_id===input.location&&row.id===input.rows[i].id&&row.version===input.rows[i].version&&row.quantity===input.rows[i].quantity)
    if (!matches) fail(409,'La clave ya se utilizó con otros lotes o cantidades.')
-   return {id:previous.id,codigo:code,estado:previous.estado}
+   return {id:previous.id,codigo:code,estado:previous.estado,...portionConversionCode(previous.estado,previous.motivo,code)}
   }
   if (input.direct && !direct_loss) fail(403,'No tienes permiso para aplicar bajas directas.')
   await readLocation(client,scope,input.location,true)
@@ -171,7 +177,8 @@ export function requestLoss(session,input,connection) {
   }
   await client.query("UPDATE ajustes_inventario SET estado='solicitado' WHERE empresa_id=$1 AND sucursal_id=$2 AND id=$3",[...scope,request.id])
   if (input.direct) await applyLoss(client,scope,session,request,details)
-  return {id:request.id,codigo:request.codigo,estado:input.direct?'aplicado':'solicitado'}
+  const estado = input.direct?'aplicado':'solicitado'
+  return {id:request.id,codigo:request.codigo,estado,...portionConversionCode(estado,request.motivo,request.codigo)}
  },connection)
 }
 
@@ -187,7 +194,7 @@ export function reviewLoss(session,id,body,connection) {
   if (request.solicitado_por===session.usuario_id) fail(403,'Otro supervisor debe revisar esta solicitud.')
   const terminal = decision==='approve'?'aplicado':'rechazado'
   if (request.estado===terminal && request.revisado_por===session.usuario_id &&
-      (decision==='approve'||request.motivo_rechazo===reason.trim())) return {id,estado:terminal}
+      (decision==='approve'||request.motivo_rechazo===reason.trim())) return {id,estado:terminal,...portionConversionCode(terminal,request.motivo,request.codigo)}
   if (request.estado!=='solicitado') fail(409,'Esta solicitud ya fue revisada.')
   await audit(client,session,request.clave_operacion,request.motivo)
   if (decision==='reject') {
@@ -202,7 +209,7 @@ export function reviewLoss(session,id,body,connection) {
   const lots = await lockLots(client,scope,rows.map(row=>row.id))
   for (const row of rows) checkLot(lots.get(row.id),row,location)
   await applyLoss(client,scope,session,request,rows)
-  return {id,estado:terminal}
+  return {id,estado:terminal,...portionConversionCode(terminal,request.motivo,request.codigo)}
  },connection)
 }
 

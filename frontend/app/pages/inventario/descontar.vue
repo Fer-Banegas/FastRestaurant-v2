@@ -3,6 +3,8 @@
 import {inventoryDraftScope,readInventoryDraft,writeInventoryDraft,removeInventoryDraft,INVENTORY_DRAFT_TTL} from '~/utils/inventoryDraftStore.js'
 import {inventoryReceiptReturn} from '~/utils/inventoryReceiptReturn.js'
 import {parseInventoryDecimal, displayInventoryDecimal, estimatedLineCents, inventoryMoney} from '~/utils/inventoryDecimal'
+import {vInventoryNumber} from '~/utils/inventoryNumericInput'
+import {downloadStatus, inventoryTablePdf, receiptPdfName} from '~/utils/inventoryStatusExport.client'
 import {operationUuid} from '~/utils/operationUuid'
 import {inventoryLossReasons as lossReasons, inventoryLossCommentLimit} from '../../../../shared/inventory-loss.mjs'
 
@@ -59,6 +61,17 @@ const lotCostFormat = new Intl.NumberFormat('es-HN', { style: 'currency', curren
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const reviewDialog = ref(null)
 const confirmationDialog = ref(null)
+const resultDialog = ref(null)
+const lossResult = ref(null)
+const exportingLoss = ref(false)
+const lossPdfError = ref('')
+const lossPdfDialog = ref(null)
+const lossPdfUrl = ref('')
+function clearLossPdfPreview(){
+ if (lossPdfUrl.value) URL.revokeObjectURL(lossPdfUrl.value)
+ lossPdfUrl.value=''
+}
+onBeforeUnmount(clearLossPdfPreview)
 const action = ref(null)
 const rejection = ref('')
 const submitting = ref(false)
@@ -84,6 +97,11 @@ function expireLossDraft(){
  for(const key of Object.keys(quantities))delete quantities[key]
  selectedVersions.clear();reason.value='';comment.value='';requestPayload=null;action.value=null
  confirmationDialog.value?.close()
+ resultDialog.value?.close()
+ lossResult.value=null
+ lossPdfError.value=''
+ lossPdfDialog.value?.close()
+ clearLossPdfPreview()
  reviewDialog.value?.close();clearLossDraft()
  message.value='El borrador de descuento venció tras dos horas sin editar.'
  nextTick(()=>{lossDraftReady=true})
@@ -190,7 +208,7 @@ const selected = computed(()=>eligibleLots.value.filter(lot=>(lot.id in quantiti
 const selectedCost = computed(() => {
  let total = 0n
  for (const lot of selected.value) {
-  if (lotQuantityError(lot)) return null
+  if (lotQuantityError(lot,true)) return null
   const quantity = displayInventoryDecimal(decimal(quantities[lot.id]))
   const cost = estimatedLineCents(quantity, lot.costo_unitario)
   if (cost === null) return null
@@ -199,11 +217,13 @@ const selectedCost = computed(() => {
  return total
 })
 /* Prepara los datos de lote, cantidad, error que usa esta operación. */
-function lotQuantityError(lot) {
+function lotQuantityError(lot, requireQuantity = false) {
  if (!(lot.id in quantities)) return ''
  if (selectedVersions.get(lot.id)!==lot.version) return 'El saldo cambió. Vuelve a seleccionar el lote.'
+ if (!requireQuantity && !lot.vencido && quantities[lot.id]==='') return ''
  const amount = decimal(quantities[lot.id])
- if (!amount || amount<=0n || amount>decimal(lot.disponible)) return 'Ingresa una cantidad positiva dentro del saldo disponible.'
+ if (!amount || amount<=0n) return 'Ingresa una cantidad mayor que cero.'
+ if (amount>decimal(lot.disponible)) return `La cantidad supera el saldo disponible de ${showQuantity(lot.disponible)} ${lot.unidad}.`
  if (lot.vencido && amount!==decimal(lot.fisico)) return 'Vuelve a seleccionar el lote vencido para retirar su saldo completo.'
  if ((lot.dimension==='conteo'||lot.unidad==='PORCION') && amount%1000000n) return 'Ingresa una cantidad entera.'
  return ''
@@ -211,18 +231,26 @@ function lotQuantityError(lot) {
 const issue = computed(()=>{
  if (!selected.value.length) return 'Selecciona al menos un lote.'
  if (selected.value.length>100) return 'Selecciona un máximo de 100 lotes.'
- if (selected.value.some(lot=>lotQuantityError(lot))) return 'Revisa las cantidades seleccionadas.'
+ if (selected.value.some(lot=>lotQuantityError(lot,true))) return 'Revisa las cantidades seleccionadas.'
  return ''
 })
 /* Alterna los datos que corresponden a lote. */
-function toggleLot(lot, enabled) {
+function toggleLot(lot, enabled, fillAvailable = false) {
  if (enabled && selectable(lot)) {
   selectedVersions.set(lot.id,lot.version)
-  quantities[lot.id]=showQuantity(lot.disponible)
+  quantities[lot.id]=lot.vencido ? showQuantity(lot.fisico) : fillAvailable ? showQuantity(lot.disponible) : ''
  } else {
   selectedVersions.delete(lot.id)
   delete quantities[lot.id]
  }
+}
+async function changeLotSelection(lot, event) {
+ const checkbox = event.currentTarget
+ const row = checkbox.closest('.loss-lot')
+ toggleLot(lot,checkbox.checked)
+ if (!checkbox.checked || lot.vencido) return
+ await nextTick()
+ row?.querySelector('.loss-quantity input:not([readonly])')?.focus()
 }
 /* Alterna los datos que corresponden a producto. */
 function unselectedProductLots(product) {
@@ -230,7 +258,7 @@ function unselectedProductLots(product) {
 }
 function selectProductLots(product) {
  expanded.add(product.id)
- for (const lot of unselectedProductLots(product)) toggleLot(lot,true)
+ for (const lot of unselectedProductLots(product)) toggleLot(lot,true,true)
 }
 function toggleExpanded(product) {
  if (expanded.has(product.id)) expanded.delete(product.id)
@@ -238,7 +266,7 @@ function toggleExpanded(product) {
 }
 
 async function openReview(kind, request = null) {
- if (submitting.value || (kind==='request' && (issue.value || pending.value || error.value))) return
+ if (submitting.value || (kind==='request' && (!canApplyDirectLoss.value || issue.value || pending.value || error.value))) return
  actionError.value=''
  rejection.value=''
  action.value={kind,request,direct:kind==='request' && canApplyDirectLoss.value}
@@ -266,11 +294,15 @@ function submitReview() {
 async function confirm() {
  if (reviewBlocked.value || (appliesLoss.value && !confirmationDialog.value?.open)) return
  const current = action.value
+ let appliedResult = null
  submitting.value=true
  actionError.value=''
  try {
   const options={method:'POST',headers:{'X-FastRestaurant-Request':'1'}}
   if (current.kind==='request') {
+   const receiptLots=selected.value.map(lot=>({
+    insumo_id:lot.insumo_id,nombre:lot.nombre,lote:lot.lote,unidad:lot.unidad,cantidad:quantities[lot.id],costo_unitario:lot.costo_unitario
+   }))
    const body={location:locationId,...(current.direct ? {direct:true} : {}),reason:reason.value,comment:comment.value.trim(),rows:selected.value.map(lot=>({
     id:lot.id,version:lot.version,quantity:displayInventoryDecimal(decimal(quantities[lot.id]))
    }))}
@@ -285,23 +317,95 @@ async function confirm() {
    requestPayload=null
    clearLossDraft()
    message.value=result.estado==='aplicado' ? 'Baja aplicada. Se actualizaron las existencias.' : 'Solicitud registrada. Queda pendiente de aprobación.'
+   if (result.estado==='aplicado') appliedResult={
+    ...result, ubicacion:confirmationLocation.value, motivo:body.reason+'\n'+body.comment,
+    solicitante:session.value.usuario.nombre, baja_directa:true, lotes:receiptLots
+   }
   } else {
-   await $fetch('/api/inventario/bajas/'+current.request.id+'/revision',{
+   const result = await $fetch('/api/inventario/bajas/'+current.request.id+'/revision',{
     ...options,body:{decision:current.kind,reason:rejection.value.trim()}
    })
    message.value=current.kind==='approve'?'Solicitud aprobada y baja aplicada.':'Solicitud rechazada.'
+   if (result.estado==='aplicado') appliedResult={...current.request,...result,supervisor:session.value.usuario.nombre}
   }
   confirmationDialog.value?.close()
   reviewDialog.value.close()
+  if (appliedResult) {
+   lossResult.value=appliedResult
+   lossPdfError.value=''
+   await nextTick()
+   resultDialog.value?.showModal()
+  }
   await refresh()
+  if (appliedResult && lossResult.value?.id===appliedResult.id) {
+   lossResult.value=data.value?.requests?.find(request=>request.id===appliedResult.id&&request.estado==='aplicado') ?? appliedResult
+  }
  } catch (err) {
   actionError.value=err.data?.message || 'No se pudo completar la operación. Intenta nuevamente.'
  } finally {
   submitting.value=false
  }
 }
+async function downloadLossReceipt(loss, preview = false) {
+ if (exportingLoss.value) return
+ exportingLoss.value=true
+ lossPdfError.value=''
+ try {
+  const [reason,...comment] = loss.motivo.split('\n')
+  const title = 'Comprobante de Baja de Inventario'
+  let total = 0n
+  let missingCosts = 0
+  const records = loss.lotes.map((lot,index)=>{
+   const quantity = showQuantity(lot.cantidad)
+   const cost = estimatedLineCents(quantity,lot.costo_unitario)
+   if (cost===null) missingCosts++
+   else total += cost
+   const unit = lot.unidad?.toUpperCase()==='LB' ? 'Libras' : lot.unidad
+   return [index+1,lot.nombre,lot.lote,quantity,unit,cost===null?'Sin costo registrado':inventoryMoney(cost)]
+  })
+  const [totalLabel,totalValue] = missingCosts===0
+   ? ['Total de la baja',inventoryMoney(total)]
+   : ['Total parcial · faltan costos',missingCosts===records.length?'Sin costos registrados':inventoryMoney(total)]
+  const blob = await inventoryTablePdf({
+   title:loss.ubicacion ? `${title} - ${loss.ubicacion}` : title,
+   details:[
+    `Folio: ${loss.codigo}`, `Sucursal: ${session.value.sucursal.nombre}`,
+    ...(loss.aplicado_en ? [`Fecha y hora de aplicación: ${date(loss.aplicado_en)}`] : []),
+    `Registrado por: ${loss.solicitante}`, `Motivo: ${reason}`,
+    ...(comment.length ? [`Comentario: ${comment.join('\n')}`] : []),
+    ...(loss.codigo_conversion ? [`Código de conversión: ${loss.codigo_conversion}`] : [])
+   ],
+   columns:['#','Insumo','Lote','Cantidad retirada','Unidad','Costo retirado'],
+   centeredColumns:[0,3,5],
+   widths:[45,220,205,135,70,145],
+   records,
+   summaryCells:[
+    [1,`Insumos: ${new Set(loss.lotes.map(lot=>lot.insumo_id ?? lot.nombre)).size}`],
+    [3,totalLabel],
+    [5,totalValue]
+   ],
+   footer:title,
+   signatures:[
+    ['Firma de quien registró la baja',loss.solicitante],
+    ['Firma del supervisor o validador del mismo rango',loss.baja_directa ? 'Nombre: __________________________' : loss.supervisor || 'Nombre: __________________________']
+   ]
+  })
+  if (preview) {
+   if (!lossPdfDialog.value) return
+   clearLossPdfPreview()
+   lossPdfUrl.value=URL.createObjectURL(blob)
+   lossPdfDialog.value.showModal()
+   return
+  }
+  downloadStatus(blob,receiptPdfName(loss.codigo))
+ } catch {
+  if (preview) clearLossPdfPreview()
+  lossPdfError.value='No se pudo generar el PDF. Intenta nuevamente.'
+ } finally {
+  exportingLoss.value=false
+ }
+}
 /* Define las opciones de estado que se usan en esta sección. */
-const status = {solicitado:'Pendiente de aprobación',aplicado:'Aplicada',rechazado:'Rechazada'}
 /* Prepara los datos de fecha que usa esta operación. */
 const date = value=>new Intl.DateTimeFormat('es-HN',{
  dateStyle:'short',timeStyle:'short',timeZone:session.value?.sucursal.zonaHoraria||'America/Tegucigalpa'
@@ -315,17 +419,30 @@ const visibleHistoryLots = request => {
  return request.lotes.slice((page - 1) * historyLotPageSize, page * historyLotPageSize)
 }
 const { page: reviewLotPage, pages: reviewLotPages, visible: reviewLotRows } = usePagedList(() => action.value?.kind === 'request' ? selected.value : action.value?.request?.lotes ?? [], 10, [action])
-const requests = computed(() => data.value?.requests ?? [])
-const { page: requestsPage, pages: requestsPages, visible: visibleRequests } = usePagedList(requests, 10)
-const firstPendingRequest = computed(() => requests.value.find(request => request.estado === 'solicitado')?.id)
-const requestIcons = {solicitado:'clock',aplicado:'check',rechazado:'close'}
+const appliedAt = request => request.aplicado_en ?? request.solicitado_en
+const requests = computed(() => (data.value?.requests ?? []).filter(request=>request.estado==='aplicado')
+ .sort((a,b)=>Date.parse(appliedAt(b))-Date.parse(appliedAt(a))))
+const historyLocation = ref('')
+const historyReason = ref('')
+const historyLocations = computed(()=>[...new Set(requests.value.map(request=>request.ubicacion))].sort((a,b)=>a.localeCompare(b,'es-HN')))
+const filteredRequests = computed(()=>requests.value.filter(request=>
+ (!historyLocation.value || request.ubicacion===historyLocation.value) &&
+ (!historyReason.value || request.motivo?.split('\n',1)[0]===historyReason.value)))
+const { page: requestsPage, pages: requestsPages, visible: visibleRequests } = usePagedList(filteredRequests,10,[historyLocation,historyReason])
+const selectedRequestId = ref(null)
+const historyDetail = ref(null)
+const selectedRequest = computed(()=>visibleRequests.value.find(request=>request.id===selectedRequestId.value) ?? visibleRequests.value[0])
+async function selectHistoryRequest(id){
+ selectedRequestId.value=id
+ if (!window.matchMedia('(max-width: 720px)').matches) return
+ await nextTick()
+ historyDetail.value?.focus()
+}
 const historyMetrics = computed(() => {
- const latest = requests.value.reduce((time, request) => Math.max(time, Date.parse(request.solicitado_en) || 0), 0)
+ const latest = requests.value.reduce((time, request) => Math.max(time, Date.parse(request.aplicado_en ?? request.solicitado_en) || 0), 0)
  return [
-  {label:'Total de bajas',value:requests.value.length,icon:'receipt',tone:'red'},
-  {label:'Pendientes',value:requests.value.filter(request => request.estado==='solicitado').length,icon:'clock',tone:'amber'},
-  {label:'Aplicadas',value:requests.value.filter(request => request.estado==='aplicado').length,icon:'check',tone:'green'},
-  {label:'Última solicitud',value:latest ? date(latest) : '—',icon:'calendar',tone:'blue'},
+  {label:'Total de bajas',value:requests.value.length,tone:'red'},
+  {label:'Última baja',value:latest ? date(latest) : '—',tone:'blue'},
  ]
 })
 </script>
@@ -337,12 +454,11 @@ const historyMetrics = computed(() => {
    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
    <header class="inventory-page-heading loss-heading">
     <div v-if="showingHistory" class="loss-history-heading">
-     <span class="loss-history-icon" data-tone="red"><IconoAplicacion name="box" /></span>
-     <div><h1>{{ lossHistoryTitle }}</h1><p>Solicitudes y bajas de inventario registradas.</p></div>
+     <div><h1>{{ lossHistoryTitle }}</h1><p>Bajas de inventario aplicadas.</p></div>
     </div>
     <h1 v-else>Rebajar Inventario<template v-if="data?.location"> - {{ data.location.nombre }}</template></h1>
     <div class="loss-heading-actions">
-     <NuxtLink v-if="!showingHistory" class="inventory-secondary-button" :to="lossHistoryRoute">
+     <NuxtLink v-if="!showingHistory" class="loss-history-link" :to="lossHistoryRoute">
       <IconoAplicacion name="list" aria-hidden="true" />{{ lossHistoryTitle }}
      </NuxtLink>
      <BotonRegresarInventario :to="inventoryReturn" />
@@ -372,9 +488,10 @@ const historyMetrics = computed(() => {
    </section>
    <template v-else-if="!showingHistory && data && !bulkOverview">
     <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
-    <form class="inventory-list-panel loss-form" @submit.prevent="openReview('request')">
+    <p v-if="!canApplyDirectLoss" class="management-feedback">Tu cuenta no tiene permiso para aplicar bajas de inventario.</p>
+    <form v-else class="inventory-list-panel loss-form" @submit.prevent="openReview('request')">
      <div class="loss-intro">
-      <div><h2>{{ canApplyDirectLoss ? 'Baja de inventario' : 'Solicitud de Baja' }}</h2><p>Selecciona los lotes e indica la cantidad a retirar. {{ canApplyDirectLoss ? 'La baja se aplica al confirmar.' : 'Otro supervisor debe aprobar la baja.' }}</p></div>
+      <div><h2>Baja de inventario</h2><p>Selecciona los lotes e indica la cantidad a retirar. La baja se aplica al confirmar.</p></div>
      </div>
      <div class="inventory-list-panel loss-products">
       <div class="loss-table-heading">
@@ -414,8 +531,8 @@ const historyMetrics = computed(() => {
            <button v-if="product.lots.some(lot => selectable(lot) || lot.id in quantities)" type="button"
             class="inventory-blue-button inventory-location-blue-action loss-select-all"
             :class="{ 'loss-selection-hidden': !unselectedProductLots(product).length }"
-            :aria-label="'Seleccionar todos los lotes de '+product.nombre"
-            @click="selectProductLots(product)">Seleccionar todos</button>
+            :aria-label="product.lots.length === 1 ? 'Seleccionar todo el lote de '+product.nombre : 'Seleccionar todos los lotes de '+product.nombre"
+            @click="selectProductLots(product)">{{ product.lots.length === 1 ? 'Seleccionar todo' : 'Seleccionar todos' }}</button>
           </td>
          </tr>
          <tr class="loss-lots-row">
@@ -428,7 +545,7 @@ const historyMetrics = computed(() => {
               <tbody>
                <tr v-for="lot in product.lots" :key="lot.id" class="loss-lot">
                 <th scope="row">
-                 <label class="loss-lot-check"><input type="checkbox" :checked="(lot.id in quantities)" :disabled="!selectable(lot)" @change="toggleLot(lot,$event.target.checked)" /><span>{{ lot.lote }}</span></label>
+                 <label class="loss-lot-check"><input type="checkbox" :checked="(lot.id in quantities)" :disabled="!selectable(lot)" @change="changeLotSelection(lot,$event)" /><span>{{ lot.lote }}</span></label>
                  <small :class="{ 'loss-expired': lot.vencido }">{{ lot.vencimiento ? (lot.vencido?'Venció el ':'Vence ')+lot.vencimiento.split('-').reverse().join('/') : 'Sin vencimiento' }}</small>
                  <small v-if="lot.bloqueado">Bloqueado</small>
                 </th>
@@ -440,10 +557,14 @@ const historyMetrics = computed(() => {
                   :style="{ '--quantity-length': String(lot.vencido ? showQuantity(lot.fisico) : quantities[lot.id]).length }">
                   <input v-if="lot.vencido" type="text" :value="showQuantity(lot.fisico)" readonly
                    :aria-label="'Cantidad fija del lote '+lot.lote+' en '+lot.unidad" />
-                  <input v-else v-model.trim="quantities[lot.id]" type="text" :inputmode="lot.dimension==='conteo'?'numeric':'decimal'" :aria-label="'Cantidad del lote '+lot.lote+' en '+lot.unidad" :aria-invalid="Boolean(lotQuantityError(lot))" />
+                  <input v-else v-inventory-number v-model="quantities[lot.id]" type="text"
+                   :inputmode="lot.dimension==='conteo'||lot.unidad==='PORCION'?'numeric':'decimal'"
+                   :aria-label="'Cantidad del lote '+lot.lote+' en '+lot.unidad"
+                   :aria-invalid="Boolean(lotQuantityError(lot))"
+                   :aria-describedby="lotQuantityError(lot)?'loss-quantity-error-'+lot.id:undefined" />
                   <span aria-hidden="true">{{ lot.unidad }}</span>
                  </div>
-                 <small v-if="lotQuantityError(lot)" class="field-error">{{ lotQuantityError(lot) }}</small>
+                 <small v-if="lotQuantityError(lot)" :id="'loss-quantity-error-'+lot.id" class="field-error" role="alert">{{ lotQuantityError(lot) }}</small>
                  <small v-else-if="lot.vencido && !(lot.id in quantities)" class="loss-quantity-hint">{{ selectable(lot) ? '—' : 'Saldo reservado' }}</small>
                  <small v-else-if="!lot.vencido && selectable(lot)" class="loss-quantity-hint">{{ showQuantity(lot.disponible) }} {{ lot.unidad }} máx.</small>
                  </div>
@@ -469,79 +590,99 @@ const historyMetrics = computed(() => {
        <p v-if="issue" id="loss-issue">{{ issue }}</p>
       </div>
       <p v-if="selected.length" class="loss-selection-total">Costo total a retirar: <strong>{{ inventoryMoney(selectedCost) }}</strong></p>
-      <button type="submit" class="inventory-primary-button" :disabled="Boolean(issue)||pending||Boolean(error)" :aria-describedby="issue?'loss-issue':undefined">{{ canApplyDirectLoss ? 'Continuar' : 'Enviar solicitud' }}</button></div>
+      <button type="submit" class="inventory-primary-button" :disabled="Boolean(issue)||pending||Boolean(error)" :aria-describedby="issue?'loss-issue':undefined">Continuar</button></div>
     </form>
    </template>
 
     <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
     <dl v-if="showingHistory && data" class="loss-history-metrics">
      <div v-for="metric in historyMetrics" :key="metric.label" class="loss-history-metric" :data-tone="metric.tone">
-      <span class="loss-history-icon"><IconoAplicacion :name="metric.icon" /></span>
-      <div class="loss-history-metric-copy"><dt>{{ metric.label }}</dt><dd>{{ metric.value }}</dd></div>
+      <dt>{{ metric.label }}</dt><dd>{{ metric.value }}</dd>
      </div>
     </dl>
-    <section v-if="showingHistory && data" class="inventory-list-panel loss-requests" aria-labelledby="loss-history-list-title">
-     <h2 id="loss-history-list-title" class="inventory-list-title loss-history-list-title"><IconoAplicacion name="list" />Solicitudes y bajas de inventario</h2>
-     <p v-if="!requests.length">No hay bajas ni solicitudes para mostrar en esta sucursal.</p>
-     <details v-for="request in visibleRequests" :key="request.id" class="loss-request" :data-status="request.estado"
-      :open="request.id===firstPendingRequest">
-      <summary>
-       <span class="loss-request-summary">
-        <span class="loss-request-status" :data-status="request.estado"><IconoAplicacion :name="requestIcons[request.estado]" />{{ status[request.estado] }}</span>
-        <span class="loss-request-meta">
-         <span><IconoAplicacion name="calendar" /><time :datetime="request.solicitado_en">{{ date(request.solicitado_en) }}</time></span>
-         <span><IconoAplicacion name="user" />{{ request.solicitante }}</span>
-         <span><IconoAplicacion name="pin" />{{ request.ubicacion }}</span>
-        </span>
-       </span>
-       <IconoAplicacion name="chevron" aria-hidden="true" />
-      </summary>
-      <div class="loss-request-body">
-       <dl>
-        <template v-if="lossReasons.some(option => request.motivo.startsWith(option + '\n'))">
-         <div><dt>Motivo de la Baja</dt><dd>{{ request.motivo.split('\n', 1)[0] }}</dd></div>
-         <div><dt>Comentario</dt><dd>{{ request.motivo.slice(request.motivo.indexOf('\n') + 1) }}</dd></div>
+    <div v-if="showingHistory && data" class="loss-history-filters">
+     <label>Ubicación<span class="loss-history-select"><select v-model="historyLocation"><option value="">Todas las ubicaciones</option><option v-for="location in historyLocations" :key="location">{{ location }}</option></select><IconoAplicacion name="chevron" aria-hidden="true" /></span></label>
+     <label>Motivo<span class="loss-history-select"><select v-model="historyReason"><option value="">Todos los motivos</option><option v-for="option in lossReasons" :key="option">{{ option }}</option></select><IconoAplicacion name="chevron" aria-hidden="true" /></span></label>
+     <button type="button" class="inventory-secondary-button" :disabled="!historyLocation && !historyReason" @click="historyLocation=''; historyReason=''">Limpiar filtros</button>
+    </div>
+    <div v-if="showingHistory && data" class="loss-history-layout">
+     <section class="inventory-list-panel loss-history-list" aria-labelledby="loss-history-list-title">
+      <h2 id="loss-history-list-title" class="inventory-list-title loss-history-list-title"><IconoAplicacion name="list" aria-hidden="true" />Bajas de inventario aplicadas</h2>
+      <p v-if="!filteredRequests.length">{{ requests.length ? 'No hay bajas para estos filtros.' : 'No hay bajas aplicadas para mostrar en esta sucursal.' }}</p>
+      <ul v-else class="loss-history-entries">
+       <li v-for="request in visibleRequests" :key="request.id">
+        <button type="button" class="loss-history-entry" :aria-pressed="request.id===selectedRequest?.id" aria-controls="loss-history-detail" @click="selectHistoryRequest(request.id)">
+         <span class="loss-request-status"><IconoAplicacion name="check" aria-hidden="true" />Aplicada</span>
+         <time :datetime="appliedAt(request)">{{ date(appliedAt(request)) }}</time>
+         <span class="loss-history-entry-location"><IconoAplicacion name="pin" aria-hidden="true" />{{ request.ubicacion }}</span>
+         <IconoAplicacion class="loss-history-entry-arrow" name="chevron" aria-hidden="true" />
+        </button>
+       </li>
+      </ul>
+      <PaginacionSistema v-if="requestsPages>1" v-model="requestsPage" :pages="requestsPages" label="Paginación de bajas" />
+     </section>
+     <section v-if="selectedRequest" id="loss-history-detail" ref="historyDetail" class="inventory-list-panel loss-request loss-request-body" tabindex="-1" aria-label="Detalle de la baja seleccionada">
+      <header><span class="loss-request-status"><IconoAplicacion name="check" aria-hidden="true" />Aplicada</span></header>
+      <p v-if="lossPdfError" class="field-error" role="alert">{{ lossPdfError }}</p>
+      <dl class="loss-history-description">
+       <div><dt>Fecha y hora</dt><dd><time :datetime="appliedAt(selectedRequest)">{{ date(appliedAt(selectedRequest)) }}</time></dd></div>
+       <div><dt>Ubicación</dt><dd>{{ selectedRequest.ubicacion }}</dd></div>
+       <div><dt>Registró</dt><dd>{{ selectedRequest.solicitante }}</dd></div>
+        <template v-if="lossReasons.some(option => selectedRequest.motivo.startsWith(option + '\n'))">
+         <div><dt>Motivo de la Baja</dt><dd>{{ selectedRequest.motivo.split('\n', 1)[0] }}</dd></div>
+         <div><dt>Comentario</dt><dd>{{ selectedRequest.motivo.slice(selectedRequest.motivo.indexOf('\n') + 1) }}</dd></div>
         </template>
-        <div v-else><dt>Motivo de la Baja</dt><dd>{{ request.motivo }}</dd></div>
-        <div v-if="request.supervisor"><dt>{{ request.baja_directa ? 'Aplicó la baja directa' : 'Revisó' }}</dt><dd>{{ request.supervisor }}</dd></div>
-        <div v-if="request.motivo_rechazo"><dt>Motivo del rechazo</dt><dd>{{ request.motivo_rechazo }}</dd></div>
+        <div v-else><dt>Motivo de la Baja</dt><dd>{{ selectedRequest.motivo }}</dd></div>
+        <div v-if="selectedRequest.codigo_conversion"><dt>Código de conversión</dt><dd>{{ selectedRequest.codigo_conversion }}</dd></div>
+        <div v-if="selectedRequest.supervisor"><dt>{{ selectedRequest.baja_directa ? 'Aplicó la baja directa' : 'Revisó' }}</dt><dd>{{ selectedRequest.supervisor }}</dd></div>
        </dl>
+       <div class="loss-document">
+        <div class="loss-document-heading">
+         <strong>Comprobante de baja</strong>
+         <span id="loss-history-lot-count">{{ selectedRequest.lotes.length }} {{ selectedRequest.lotes.length===1 ? 'lote retirado' : 'lotes retirados' }}</span>
+        </div>
+        <div class="loss-document-buttons">
+         <button type="button" class="inventory-secondary-button loss-document-download" :disabled="exportingLoss" @click="downloadLossReceipt(selectedRequest)">
+          <IconoAplicacion name="download" aria-hidden="true" />Descargar PDF
+         </button>
+         <button type="button" class="inventory-secondary-button loss-document-download" :disabled="exportingLoss" @click="downloadLossReceipt(selectedRequest,true)">
+          <IconoAplicacion name="eye" aria-hidden="true" />Ver PDF
+         </button>
+        </div>
+       </div>
        <div class="loss-review-table-wrap">
-        <table class="inventory-list-table inventory-list-red-header loss-review-table loss-history-table" aria-label="Lotes de la solicitud">
-         <thead><tr><th scope="col">#</th><th scope="col">Insumo y lote</th><th scope="col">{{ request.estado === 'aplicado' ? 'Cantidad retirada' : 'Cantidad solicitada' }}</th></tr></thead>
-         <tbody v-preserve-table-scroll="historyLotPage(request)">
-          <tr v-for="(lot,i) in visibleHistoryLots(request)" :key="i">
-           <td>{{ (historyLotPage(request)-1)*historyLotPageSize+i+1 }}</td>
+        <table class="inventory-list-table inventory-list-red-header loss-review-table loss-history-table" aria-label="Lotes de la baja" aria-describedby="loss-history-lot-count">
+         <thead><tr><th scope="col">#</th><th scope="col">Insumo y lote</th><th scope="col">Cantidad retirada</th></tr></thead>
+         <tbody :key="selectedRequest.id" v-preserve-table-scroll="historyLotPage(selectedRequest)">
+          <tr v-for="(lot,i) in visibleHistoryLots(selectedRequest)" :key="i">
+           <td>{{ (historyLotPage(selectedRequest)-1)*historyLotPageSize+i+1 }}</td>
            <th scope="row">{{ lot.nombre }}<small>{{ lot.lote }}</small></th>
            <td>{{ showQuantity(lot.cantidad) }} {{ lot.unidad }}</td>
           </tr>
          </tbody>
         </table>
        </div>
-       <PaginacionSistema v-if="request.lotes.length > historyLotPageSize" :model-value="historyLotPage(request)" :pages="Math.ceil(request.lotes.length / historyLotPageSize)" label="Paginación de lotes de la solicitud" @update:model-value="historyLotPages[request.id] = $event" />
-      </div>
-      <div v-if="data.reviewer && !request.propia && request.estado==='solicitado'" class="loss-actions">
-       <!-- Botón «Rechazar». Permite usar esta acción con el ratón o el teclado. -->
-       <button type="button" class="inventory-secondary-button" @click="openReview('reject',request)">Rechazar</button>
-       <!-- Botón «Revisar y aprobar». Permite usar esta acción con el ratón o el teclado. -->
-       <button type="button" class="inventory-primary-button" @click="openReview('approve',request)">Revisar y aprobar</button>
-      </div>
-     </details>
-     <PaginacionSistema v-if="requestsPages>1" v-model="requestsPage" :pages="requestsPages" label="Paginación de bajas" />
-    </section>
+       <PaginacionSistema v-if="selectedRequest.lotes.length > historyLotPageSize" :model-value="historyLotPage(selectedRequest)" :pages="Math.ceil(selectedRequest.lotes.length / historyLotPageSize)" label="Paginación de lotes de la baja" @update:model-value="historyLotPages[selectedRequest.id] = $event" />
+     </section>
+    </div>
 
    <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
    <dialog ref="reviewDialog" class="inventory-small-dialog loss-dialog" aria-labelledby="loss-dialog-title" @cancel="submitting && $event.preventDefault()">
     <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
     <form v-if="action" @submit.prevent="submitReview">
      <header class="loss-dialog-heading">
-      <div>
+      <div class="loss-review-heading-copy">
+       <span v-if="action.kind==='request'" class="loss-history-icon" data-tone="red"><IconoAplicacion name="box" aria-hidden="true" /></span>
+       <div>
        <h2 id="loss-dialog-title">{{ {request:action.direct ? 'Revisar baja de inventario' : 'Revisar solicitud de Baja',approve:'Aprobar Baja de inventario',reject:'Rechazar solicitud'}[action.kind] }}<template v-if="confirmationLocation"> - {{ confirmationLocation }}</template></h2>
+       <p v-if="action.kind==='request'">Verifica los datos y cantidades antes de {{ action.direct ? 'confirmar la baja' : 'enviar la solicitud' }}.</p>
+       </div>
       </div>
       <button type="button" class="inventory-status-close" :disabled="submitting" aria-label="Cerrar revisión" @click="reviewDialog.close()"><IconoAplicacion name="close" /></button>
      </header>
      <dl v-if="action.request?.motivo" class="loss-review-reason"><dt>Motivo de la Baja</dt><dd>{{ action.request.motivo }}</dd></dl>
-     <section v-if="action.kind==='request'" class="loss-review-fields" aria-label="Datos de la baja">
+     <section v-if="action.kind==='request'" class="loss-review-fields" aria-labelledby="loss-review-details-title">
+      <h3 id="loss-review-details-title">Datos de la baja</h3>
       <label class="flow-field">
        <span>Motivo de la Baja *</span>
        <select v-model="reason" required :disabled="submitting">
@@ -555,28 +696,30 @@ const historyMetrics = computed(() => {
        <small id="loss-comment-count" class="loss-comment-count">{{ comment.length }} / {{ inventoryLossCommentLimit }} caracteres</small>
       </label>
      </section>
-     <div class="loss-review-table-wrap" role="region" aria-label="Lotes de la solicitud" tabindex="0">
-      <table class="inventory-list-table inventory-list-red-header loss-review-table">
-       <thead><tr><th scope="col">Insumo y lote</th><th v-if="action.kind==='request'" scope="col">Saldo actual</th><th v-if="action.kind==='request'" scope="col">Costo del lote</th><th scope="col">Cantidad a retirar</th></tr></thead>
+     <div class="loss-review-table-wrap" role="region" aria-label="Lotes de la baja" tabindex="0">
+      <table class="inventory-list-table inventory-list-red-header loss-review-table" :class="{ 'loss-numbered-review': action.kind==='request' }">
+       <thead><tr><th v-if="action.kind==='request'" scope="col" class="loss-review-index">#</th><th scope="col" class="loss-review-product">Insumo y lote</th><th v-if="action.kind==='request'" scope="col">Saldo actual</th><th v-if="action.kind==='request'" scope="col">Costo del lote</th><th scope="col" class="loss-review-quantity">Cantidad a retirar</th></tr></thead>
        <tbody v-preserve-table-scroll="reviewLotPage">
         <tr v-for="(lot, index) in reviewLotRows" :key="lot.id ?? index">
-         <th scope="row">{{ lot.nombre }}<small>{{ lot.lote }}</small></th>
+         <td v-if="action.kind==='request'" class="loss-review-index">{{ (reviewLotPage - 1) * 10 + index + 1 }}</td>
+         <th scope="row" class="loss-review-product">{{ lot.nombre }}<small>{{ lot.lote }}</small></th>
          <td v-if="action.kind==='request'">{{ showQuantity(lot.fisico) }} {{ lot.unidad }}</td>
          <td v-if="action.kind==='request'">{{ lot.costo_lote == null ? 'Sin costo definido' : lotCostFormat.format(lot.costo_lote) }}</td>
-         <td>{{ action.kind==='request' ? quantities[lot.id] : showQuantity(lot.cantidad) }} {{ lot.unidad }}</td>
+         <td class="loss-review-quantity">{{ action.kind==='request' ? quantities[lot.id] : showQuantity(lot.cantidad) }} {{ lot.unidad }}</td>
         </tr>
        </tbody>
       </table>
      </div>
      <PaginacionSistema v-if="reviewLotPages > 1" v-model="reviewLotPage" :pages="reviewLotPages" label="Paginación de lotes a retirar" />
-     <p v-if="action.kind==='request'" class="loss-review-note">{{ action.direct ? 'Al confirmar, se descontarán estas cantidades de los lotes indicados.' : 'El inventario se actualizará cuando otro supervisor apruebe la solicitud.' }}</p>
+     <p v-if="action.kind==='request'" class="loss-review-note"><IconoAplicacion name="info" aria-hidden="true" />{{ action.direct ? 'Al confirmar, se descontarán estas cantidades de los lotes indicados.' : 'El inventario se actualizará cuando otro supervisor apruebe la solicitud.' }}</p>
      <label v-if="action.kind==='reject'" class="flow-field"><span>Motivo del rechazo *</span><textarea v-model="rejection" maxlength="500" rows="3" required /></label>
      <p v-else-if="action.kind==='approve'">Al confirmar, se descontarán estas cantidades de los lotes indicados.</p>
      <p v-if="actionError" class="inventory-validation-banner" role="alert">{{ actionError }}</p>
-     <div class="loss-actions">
+     <div class="loss-actions" :class="{ 'loss-review-footer': action.kind==='request' }">
       <!-- Usa el componente BotonRegresarInventario para el funcionamiento de descontar. -->
       <BotonRegresarInventario  :disabled="submitting" @click="reviewDialog.close()">Volver</BotonRegresarInventario>
       <button class="inventory-primary-button" :disabled="reviewBlocked" type="submit">
+       <IconoAplicacion v-if="action.kind==='request'" name="check" aria-hidden="true" />
        {{ submitting ? 'Guardando…' : {request:action.direct ? 'Confirmar' : 'Enviar a aprobación',approve:'Aprobar y descontar',reject:'Confirmar rechazo'}[action.kind] }}
       </button>
      </div>
@@ -585,18 +728,56 @@ const historyMetrics = computed(() => {
    <dialog ref="confirmationDialog" class="inventory-small-dialog loss-confirmation-dialog"
     role="alertdialog" aria-labelledby="loss-confirmation-title" aria-describedby="loss-confirmation-description"
     @cancel="submitting && $event.preventDefault()">
+    <header class="loss-confirmation-heading">
+     <span class="loss-history-icon loss-confirmation-icon" data-tone="red"><IconoAplicacion name="trash" aria-hidden="true" /></span>
+     <div class="loss-confirmation-copy">
     <h2 id="loss-confirmation-title">¿Confirmar la baja de inventario?</h2>
     <p id="loss-confirmation-description">
      Se descontarán las cantidades indicadas en
      <strong>{{ confirmationLotCount }} {{ confirmationLotCount===1 ? 'lote' : 'lotes' }}</strong><template v-if="confirmationLocation"> de <strong>{{ confirmationLocation }}</strong></template>.
      La baja quedará registrada en el historial.
     </p>
+     </div>
+    </header>
     <p v-if="actionError" class="inventory-validation-banner" role="alert">{{ actionError }}</p>
     <p v-else-if="reviewBlocked && !submitting" role="status">Vuelve a la revisión para comprobar los datos de la baja.</p>
-    <div class="loss-actions">
-     <button type="button" class="inventory-secondary-button" :disabled="submitting" autofocus @click="confirmationDialog.close()">Volver a revisar</button>
-     <button type="button" class="inventory-primary-button" :disabled="reviewBlocked" @click="confirm">{{ submitting ? 'Guardando…' : 'Sí, aplicar baja' }}</button>
+    <footer class="loss-actions loss-confirmation-actions">
+     <button type="button" class="inventory-secondary-button" :disabled="submitting" autofocus @click="confirmationDialog.close()"><IconoAplicacion name="arrow" class="loss-confirmation-back-icon" aria-hidden="true" />Volver a revisar</button>
+     <button type="button" class="inventory-primary-button" :disabled="reviewBlocked" @click="confirm"><IconoAplicacion name="check" aria-hidden="true" />{{ submitting ? 'Guardando…' : 'Sí, aplicar baja' }}</button>
+    </footer>
+   </dialog>
+   <dialog ref="resultDialog" class="inventory-small-dialog loss-result-dialog"
+    aria-labelledby="loss-result-title" aria-describedby="loss-result-description">
+    <div v-if="lossResult">
+     <span class="loss-result-icon"><IconoAplicacion name="check" aria-hidden="true" /></span>
+     <h2 id="loss-result-title">Baja registrada</h2>
+     <p id="loss-result-description">
+      Se actualizaron las existencias de <strong>{{ lossResult.lotes.length }} {{ lossResult.lotes.length===1 ? 'lote' : 'lotes' }}</strong>.
+     </p>
+     <p class="loss-result-code">{{ lossResult.codigo }}</p>
+     <dl class="loss-result-details">
+      <div><dt>Registrado por</dt><dd>{{ lossResult.solicitante }}</dd></div>
+      <div><dt>Ubicación</dt><dd>{{ lossResult.ubicacion }}</dd></div>
+      <div v-if="lossResult.aplicado_en"><dt>Fecha y hora</dt><dd>{{ date(lossResult.aplicado_en) }}</dd></div>
+      <div v-if="lossResult.codigo_conversion"><dt>Código de conversión a porciones</dt><dd>{{ lossResult.codigo_conversion }}</dd></div>
+     </dl>
+     <p v-if="lossPdfError" class="field-error" role="alert">{{ lossPdfError }}</p>
+     <div class="loss-actions loss-result-actions">
+      <button type="button" class="inventory-secondary-button" :disabled="exportingLoss" @click="resultDialog.close()">Listo</button>
+      <button type="button" class="inventory-blue-button" :disabled="exportingLoss" @click="downloadLossReceipt(lossResult)">
+       <IconoAplicacion name="download" aria-hidden="true" />{{ exportingLoss ? 'Generando…' : 'Generar PDF' }}
+      </button>
+     </div>
     </div>
+   </dialog>
+   <dialog ref="lossPdfDialog" class="inventory-small-dialog loss-pdf-dialog" aria-labelledby="loss-pdf-title" @close="clearLossPdfPreview">
+    <header class="loss-dialog-heading">
+     <h2 id="loss-pdf-title">Comprobante de Baja de Inventario</h2>
+     <button type="button" class="inventory-status-close" aria-label="Cerrar PDF" autofocus @click="lossPdfDialog.close()"><IconoAplicacion name="close" aria-hidden="true" /></button>
+    </header>
+    <object v-if="lossPdfUrl" :data="lossPdfUrl" type="application/pdf" aria-label="Vista previa del comprobante">
+     <a :href="lossPdfUrl" target="_blank" rel="noopener">Abrir PDF en otra pestaña</a>
+    </object>
    </dialog>
   </main>
  </EstructuraSistema>
@@ -657,9 +838,26 @@ const historyMetrics = computed(() => {
   max-width: 1240px;
 }
 
-.loss-confirmation-dialog { width: min(100% - 24px, 480px); }
+.loss-confirmation-dialog { width: min(100% - 24px, 660px); padding:clamp(16px, 4vw, 30px); }
+.loss-confirmation-heading { display:flex; align-items:flex-start; gap:clamp(12px, 3vw, 22px); }
+.loss-confirmation-heading .loss-confirmation-icon { flex:none; border-radius:50%; width:clamp(40px, 8vw, 66px); height:clamp(40px, 8vw, 66px); }
+.loss-confirmation-copy { min-width:0; border-inline-start:1px solid var(--loss-line); padding-inline-start:clamp(12px, 3vw, 22px); }
 .loss-confirmation-dialog h2 { margin: 0; font-size: clamp(20px, 2.5vw, 24px); line-height: 1.25; }
-.loss-confirmation-dialog > p { line-height: 1.55; overflow-wrap: anywhere; }
+.loss-confirmation-dialog p { line-height: 1.55; overflow-wrap: anywhere; }
+.loss-confirmation-copy p { margin:8px 0 0; color:var(--loss-muted); }
+.loss-confirmation-dialog .loss-confirmation-actions { justify-content:center; border-top:1px solid var(--loss-line); padding-top:16px; }
+.loss-confirmation-actions button { font-size:14px; font-weight:650; }
+.loss-confirmation-back-icon { transform:rotate(180deg); }
+.loss-result-dialog { width:min(100% - 24px, 460px); text-align:center; }
+.loss-result-dialog h2 { margin:12px 0 0; }
+.loss-result-dialog p { margin:8px 0 0; overflow-wrap:anywhere; }
+.loss-result-icon { display:grid; place-items:center; width:52px; height:52px; margin:auto; border-radius:50%; background:#0c8064; color:#fff; }
+.loss-result-icon svg { width:28px; height:28px; }
+.loss-result-code { font-weight:700; }
+.loss-result-details { display:grid; gap:8px; margin:16px 0 0; padding:14px; border:1px solid var(--loss-line); border-radius:8px; background:var(--loss-surface); text-align:start; }
+.loss-result-details dt { font-weight:650; }
+.loss-result-details dd { margin:2px 0 0; overflow-wrap:anywhere; }
+.loss-result-dialog .loss-result-actions { justify-content:center; }
 .loss-heading, .loss-actions, .loss-selection-bar, .loss-dialog-heading {
   display: flex;
   justify-content: space-between;
@@ -669,6 +867,21 @@ const historyMetrics = computed(() => {
 }
 .loss-main .loss-heading h1 { min-width: 0; font-size: clamp(26.1px, 3.15vw, 36px); line-height: 1.15; overflow-wrap: anywhere; }
 .loss-heading-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.loss-history-link {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  box-sizing:border-box; padding:5px 10px;
+  border:1px solid var(--loss-history-link-border, #9db7d9); border-radius:8px;
+  background:var(--loss-history-link-background, #edf4ff);
+  color:var(--loss-history-link-color, #194d8d);
+  font-size:14px; font-weight:600; line-height:1.2; text-decoration:none; white-space:nowrap;
+}
+.loss-history-link svg { width:18px; height:18px; flex:none; }
+.loss-history-link:hover { background:var(--loss-history-link-hover, #dceaff); }
+.loss-history-link:focus-visible { outline:2px solid #79aaf0; outline-offset:3px; }
+.loss-heading-actions > :is(.loss-history-link, :deep(.inventory-back-button)) { min-height:44.8px; }
+@media (pointer:coarse) {
+  .loss-heading-actions > :is(.loss-history-link, :deep(.inventory-back-button)) { min-height:61.6px; }
+}
 .loss-intro p, .loss-dialog-heading p, .loss-review-note {
   color: var(--loss-muted);
   font-size: 15px;
@@ -762,16 +975,14 @@ const historyMetrics = computed(() => {
 .loss-history-heading p { margin:3px 0 0; color:var(--loss-muted); }
 .loss-history-metrics {
   display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(2,minmax(0,1fr));
   gap:12px;
-  margin:0 0 16px;
+  margin:0 0 20px;
+  max-width: 560px;
 }
 .loss-history-metric {
-  display:flex;
-  align-items:center;
-  gap:12px;
   min-width:0;
-  padding:12px;
+  padding:9px 12px;
   border:1px solid color-mix(in srgb,var(--history-tone) 17%,var(--loss-line));
   border-radius:10px;
   background:color-mix(in srgb,var(--history-tone) 8%,transparent);
@@ -791,41 +1002,57 @@ const historyMetrics = computed(() => {
   color:var(--history-tone);
 }
 .loss-history-icon svg { width:24px; height:24px; }
-.loss-history-metric-copy { min-width:0; }
 .loss-history-metric dt { color:var(--loss-muted); }
 .loss-history-metric dd { margin:3px 0 0; font-size:clamp(15px,1.45vw,20px); font-weight:750; }
 .loss-history-list-title { display:flex; align-items:center; gap:10px; margin:0; }
 .loss-history-list-title svg { width:21px; height:21px; color:var(--loss-blue); flex:none; }
-@media (max-width:960px) {
- .loss-history-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.loss-history-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2.05fr); align-items:start; gap:16px; }
+.loss-history-layout > section { min-width:0; padding:14px; }
+.loss-history-list { display:grid; gap:14px; }
+.loss-history-list-title { font-size:clamp(16px,1.6vw,20px); }
+.loss-history-filters { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-bottom:16px; }
+.loss-history-filters label { display:grid; gap:6px; flex:0 1 250px; min-width:0; max-width:100%; font-weight:600; }
+.loss-history-select { position:relative; display:block; min-width:0; }
+.loss-history-select select {
+ appearance:none; width:100%; min-height:44px; padding:8px 36px 8px 12px;
+ border:1px solid var(--loss-line); border-radius:8px; background:var(--loss-surface);
+ color:inherit; font:inherit; font-size:16px; font-weight:400; cursor:pointer;
 }
-@media (max-width:440px) {
- .loss-history-metric { flex-wrap:wrap; gap:6px; }
+.loss-history-select select:focus-visible { outline:2px solid var(--loss-blue); outline-offset:2px; }
+.loss-history-select svg { position:absolute; top:50%; inset-inline-end:12px; width:16px; height:16px; transform:translateY(-50%); pointer-events:none; }
+.loss-history-entries { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.loss-history-entry {
+ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center;
+ width:100%; padding:10px 12px; border:1px solid var(--loss-line); border-radius:10px;
+ background:transparent; color:inherit; text-align:start; cursor:pointer; overflow-wrap:anywhere;
 }
-.loss-request { border: 1px solid var(--loss-line); border-radius: 12px; overflow-wrap: anywhere; }
-.loss-request summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px; cursor: pointer; list-style: none;
-  background: var(--loss-surface); border-radius: 11px;
+.loss-history-entry:hover { background:var(--loss-surface); }
+.loss-history-entry[aria-pressed="true"] { border-color:#ed142c; background:color-mix(in srgb,#ed142c 8%,transparent); }
+.loss-history-entry:focus-visible { outline:2px solid var(--loss-blue); outline-offset:2px; }
+.loss-history-entry time, .loss-history-entry-location { grid-column:1; color:var(--loss-muted); }
+.loss-history-entry-location { display:flex; align-items:center; gap:4px; }
+.loss-history-entry .loss-request-status { justify-self:start; }
+.loss-history-entry-arrow { grid-column:2; grid-row:1 / span 3; transform:rotate(-90deg); }
+.loss-request { border:1px solid var(--loss-line); border-radius:12px; overflow-wrap:anywhere; }
+.loss-request-status svg, .loss-history-entry svg { width:16px; height:16px; flex:none; }
+.loss-request-status { display:inline-flex; align-items:center; gap:6px; padding:3px 8px; border-radius:6px; background:var(--loss-applied-bg,#def5e8); color:var(--loss-applied-ink,#17543a); font-size:.85em; font-weight:650; }
+.loss-request-body { display:grid; gap:14px; }
+.loss-document .loss-document-download { color:var(--loss-blue); border-color:var(--loss-line); background:var(--loss-surface); }
+.loss-document .loss-document-download:hover:enabled { border-color:var(--loss-blue); }
+@media (max-width:720px) {
+ .loss-history-layout { grid-template-columns:minmax(0,1fr); }
 }
-.loss-request summary::-webkit-details-marker { display: none; }
-.loss-request summary svg { width: 16px; height: 16px; flex: none; }
-.loss-request[open] summary { border-radius: 11px 11px 0 0; border-bottom: 1px solid var(--loss-line); }
-.loss-request[open] summary > svg { transform: rotate(180deg); }
-.loss-request[data-status="solicitado"] { border-color:color-mix(in srgb,#e7ad38 45%,var(--loss-line)); }
-.loss-request[data-status="solicitado"] summary { background:color-mix(in srgb,#e7ad38 10%,var(--loss-surface)); }
-.loss-request-summary, .loss-request-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; }
-.loss-request-meta { color:var(--loss-muted); }
-.loss-request-meta > span { display:inline-flex; align-items:center; gap:6px; min-width:0; }
-.loss-request-status { display:inline-flex; align-items:center; gap:6px; padding:3px 8px; border-radius:6px; background:#fff0cb; color:#684500; font-size:.85em; font-weight:650; }
-.loss-request-status[data-status="aplicado"] { background: #def5e8; color: #17543a; }
-.loss-request-status[data-status="rechazado"] { background: #fce2e6; color: #861c31; }
-.loss-request-body { display: grid; gap: 12px; padding: 12px; }
-.loss-request-body dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0; }
-.loss-request-body dl > div { min-width:0; padding:10px 12px; border-radius:8px; background:var(--loss-surface); }
-.loss-request-body dt { font-weight: 700; }
-.loss-request-body dd { margin: 0; white-space: pre-wrap; }
-.loss-request .loss-actions { padding: 0 12px 12px; margin-top: 0; }
+.loss-history-description { display:grid; gap:6px; margin:0; }
+.loss-history-description > div { display:flex; flex-wrap:wrap; gap:2px 8px; min-width:0; }
+.loss-history-description dt { font-weight:700; }
+.loss-history-description dd { margin:0; color:var(--loss-muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+.loss-document { display:grid; gap:6px; }
+.loss-document-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
+.loss-document-heading span { color:var(--loss-muted); font-size:.875em; }
+.loss-document-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.loss-document button { justify-self:start; min-height:44px; font-weight:650; }
+.loss-pdf-dialog { width:min(100% - 24px, 960px); }
+.loss-pdf-dialog object { display:block; width:100%; height:70dvh; margin-top:12px; border:1px solid var(--loss-line); border-radius:8px; }
 .loss-request .loss-history-table { min-width: 0; }
 .loss-history-table tbody tr:nth-child(even) { background:var(--loss-surface); }
 .loss-request .loss-history-table th:first-child { width:42px; text-align:center; }
@@ -834,6 +1061,8 @@ const historyMetrics = computed(() => {
 .loss-request .loss-history-table th:last-child { width:30%; }
 .loss-dialog { width: min(100% - 24px, 900px); max-height: calc(100dvh - 24px); overflow: auto; }
 .loss-dialog-heading { flex-wrap: nowrap; align-items: flex-start; }
+.loss-review-heading-copy { display:flex; align-items:flex-start; gap:12px; min-width:0; }
+.loss-review-heading-copy .loss-history-icon { flex:none; }
 .loss-dialog-heading h2 { margin: 0; font-size: clamp(21px, 2.7vw, 27px); line-height: 1.2; }
 .loss-dialog-heading p { margin: 5px 0 0; }
 .loss-dialog-heading button { flex: none; }
@@ -848,12 +1077,16 @@ const historyMetrics = computed(() => {
   --field-placeholder: #566982;
   --field-focus: #275fb0;
   display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 16px;
   margin: 20px 0;
+  padding: 0 14px 14px;
+  border: 1px solid var(--loss-line);
+  border-radius: 10px;
+  overflow: hidden;
 }
+.loss-review-fields h3 { grid-column:1 / -1; margin:0 -14px; padding:10px 14px; background:var(--loss-surface); }
 .loss-review-fields .flow-field { display:grid; gap:7px; min-width:0; color:var(--field-text); }
-.loss-review-fields .flow-field:has(select) { width: min(100%, 264px); }
-.loss-review-fields .flow-field:has(textarea) { width: min(100%, 328px); }
 .loss-review-fields .flow-field > span { font-weight:650; }
 .loss-comment-count { justify-self:end; color:var(--field-placeholder); }
 .loss-review-fields .flow-field > :is(select, textarea) {
@@ -904,9 +1137,18 @@ const historyMetrics = computed(() => {
 .loss-review-table th small { display: block; margin-top: 4px; font-weight: 400; }
 .loss-review-table :is(th,td):last-child { text-align: end; }
 .loss-review-table td:last-child { font-weight: 700; }
+.loss-dialog .loss-review-table .loss-review-quantity,
+.loss-dialog .loss-review-table .loss-review-index { text-align:center; }
+.loss-numbered-review th.loss-review-index { width:3rem; }
+.loss-numbered-review :is(th,td).loss-review-product { text-align:start; }
+.loss-numbered-review thead .loss-review-product { width:32%; }
+.loss-numbered-review tbody tr:nth-child(even) > :is(th,td) { background:var(--loss-surface); }
+.loss-review-note { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:8px; background:var(--loss-surface); }
+.loss-review-note svg { width:18px; height:18px; flex:none; color:var(--loss-blue); }
+.loss-review-footer { border-top:1px solid var(--loss-line); padding-top:14px; }
 @media (max-width: 600px) {
- .loss-request-body dl { grid-template-columns: minmax(0, 1fr); }
- .loss-form, .loss-products, .loss-requests { padding: 12px; }
+ .loss-review-fields { grid-template-columns: minmax(0, 1fr); }
+ .loss-form, .loss-products { padding: 12px; }
  .loss-table-heading input { width: 100%; }
  .loss-selection-bar { grid-template-columns: minmax(0, 1fr) auto; }
  .loss-selection-bar .loss-selection-total { grid-column: 1; grid-row: 2; text-align: start; }
@@ -923,6 +1165,12 @@ html[data-theme="dark"] .loss-dialog .loss-review-fields {
   color-scheme: dark;
 }
 html[data-theme="dark"] .loss-main {
+  --loss-applied-bg: #18392e;
+  --loss-applied-ink: #a7e6ca;
+  --loss-history-link-border: #496d9d;
+  --loss-history-link-background: #23364f;
+  --loss-history-link-color: #c7dfff;
+  --loss-history-link-hover: #2d496c;
   --loss-muted: #bdcbe0;
   --loss-line: #495970;
   --loss-surface: #273344;

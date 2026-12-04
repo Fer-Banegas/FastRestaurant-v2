@@ -7,7 +7,7 @@ const model = defineModel({ type: String, required: true })
 <template>
  <label class="inventory-history-search">
   <span class="sr-only">Buscar en todas las columnas del historial</span>
-  <input v-model="model" type="search" placeholder=" " />
-  <span class="history-search-hint" aria-hidden="true">Buscar por fecha, ubicación o cualquier elemento de la tabla</span>
+  <IconoAplicacion name="search" class="history-search-icon" aria-hidden="true" />
+  <input v-model="model" type="search" placeholder="Buscar en el historial…" />
  </label>
 </template>

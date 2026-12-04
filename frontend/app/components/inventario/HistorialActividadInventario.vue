@@ -12,6 +12,12 @@ defineExpose({refresh})
 const search=ref(''),from=ref(''),to=ref(''),page=ref(1),detailPage=ref(1),detail=ref(null),detailError=ref(''),detailLoading=ref(false),detailDialog=ref(null),busy=ref(false),feedback=ref(''),detailFeedback=ref('')
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const isTransfer=computed(()=>props.category==='transferidos')
+const pdfDialog=ref(null),pdfUrl=ref('')
+function clearPdfPreview(){
+ if(pdfUrl.value)URL.revokeObjectURL(pdfUrl.value)
+ pdfUrl.value=''
+}
+onBeforeUnmount(clearPdfPreview)
 const listTitle=computed(()=>isTransfer.value?'Últimas transferencias':'Últimas bajas')
 const detailActions = [
  { id:'pdf', label:'Generar PDF' },
@@ -114,7 +120,7 @@ async function exportDetail(action){
  const rows=movement.rows.map(row=>[row.nombre+(row.motivo?` · ${row.motivo}`:''),row.lote,quantity(row),money(row.costo_unitario),money(row.subtotal)])
  rows.push([r.kind==='salida'?'Costo total de salida':'Valor de referencia','','','',money(r.total)])
  const metadata=[`Referencia: ${r.codigo}`,`Sucursal: ${session.value.sucursal.nombre}`,`Origen: ${r.origen}`,`Destino: ${r.destino||'—'}`,`Responsable: ${r.responsable}`,`Fecha y hora: ${date(r.fecha)}`,`Estado: ${r.estado}`,r.kind==='salida'?'Costo conservado al registrar la salida. El destino previsto no acredita ingreso.':'Valor de referencia calculado con el costo del lote.']
- await exportReport(action,{title:detailTitle.value,metadata,columns:['Insumo','Lote',r.kind==='traslado'?'Cantidad solicitada':'Cantidad','Costo unitario','Valor'],rows,widths:[240,330,150,140,140],name:`Movimiento-${r.codigo}.pdf`},detailFeedback)
+ await exportReport(action==='pdf' && !isTransfer.value?'preview':action,{title:detailTitle.value,metadata,columns:['Insumo','Lote',r.kind==='traslado'?'Cantidad solicitada':'Cantidad','Costo unitario','Valor'],rows,widths:[240,330,150,140,140],name:`Movimiento-${r.codigo}.pdf`},detailFeedback)
 }
 /* Exporta los datos que corresponden a reporte. */
 async function exportReport(action,report,message){
@@ -129,6 +135,13 @@ async function exportReport(action,report,message){
    return
   }
   const file=await inventoryTablePdf({title,details:metadata,columns,records:rows,widths,footer:'FastRestaurant · Historial de inventario'})
+  if(action==='preview'){
+   if(!detailDialog.value?.open || !pdfDialog.value)return
+   clearPdfPreview()
+   pdfUrl.value=URL.createObjectURL(file)
+   pdfDialog.value.showModal()
+   return
+  }
   if(action==='share'){const shareFile=new File([file],name,{type:'application/pdf'});const android=window.FastRestaurantAndroid;if(typeof android?.compartirPdf==='function'){
    const encoded=await new Promise((resolve,reject)=>{
     const reader=new FileReader()
@@ -164,7 +177,6 @@ await initialRead
    </div>
    <slot name="action" />
    <!-- Usa el componente AccionesHistorialInventario para el funcionamiento de historial actividad inventario. -->
-   <AccionesHistorialInventario class="history-export-mobile" :disabled="busy||!records.length" @exportar="exportList" />
   </div>
   <p v-if="feedback" role="status">{{ feedback }}</p><p v-if="pending && !data" role="status">Consultando movimientos…</p><p v-else-if="error" role="alert">{{ error }} <button class="inventory-secondary-button" @click="refresh">Reintentar</button></p>
   <section v-else class="inventory-list-panel inventory-history-table" :aria-label="listTitle">
@@ -173,16 +185,16 @@ await initialRead
     <!-- Usa el componente BuscadorHistorialInventario para el funcionamiento de historial actividad inventario. -->
     <BuscadorHistorialInventario v-model="search" />
     <!-- Usa el componente AccionesHistorialInventario para el funcionamiento de historial actividad inventario. -->
-    <AccionesHistorialInventario class="history-export-desktop" :disabled="busy||!records.length" @exportar="exportList" />
+    <AccionesHistorialInventario :disabled="busy||!records.length" @exportar="exportList" />
    </div>
-   <div class="activity-table">
+   <div class="activity-table history-list-scroll" role="region" :aria-label="listTitle" tabindex="0">
     <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-    <table class="inventory-list-table" :class="{ 'activity-transfers-table': isTransfer }">
+    <table class="inventory-list-table inventory-list-red-header history-list-table" :class="{ 'activity-transfers-table': isTransfer }">
      <thead><tr>
       <th scope="col">Fecha</th><th scope="col" class="history-code-col">Referencia</th>
       <th scope="col">Responsable</th>
       <th scope="col" :class="{ 'activity-transfer-route': isTransfer }">{{ isTransfer ? 'Origen / destino' : 'Ubicación' }}</th>
-      <th scope="col" class="history-code-col">Productos</th><th scope="col" class="activity-value">Valor</th><th scope="col" class="activity-state">Estado</th>
+      <th scope="col" class="history-code-col" :class="{ 'activity-loss-products': !isTransfer }">Productos</th><th scope="col" class="activity-value history-list-amount">Valor</th><th scope="col" class="activity-state">Estado</th>
      </tr></thead>
      <tbody v-preserve-table-scroll="page">
       <!-- Repite esta fila una vez por cada registro disponible. -->
@@ -199,8 +211,8 @@ await initialRead
          <span>{{ r.destino }}</span>
         </template>
        </td>
-       <td class="history-code-col">{{ r.productos }}</td>
-       <td class="activity-value"><span :class="{ 'activity-amount': r.total!=null }">{{ listAmount(r.total) }}</span></td>
+       <td class="history-code-col" :class="{ 'activity-loss-products': !isTransfer }">{{ r.productos }}</td>
+       <td class="activity-value history-list-amount"><span :class="{ 'activity-amount': r.total!=null }">{{ listAmount(r.total) }}</span></td>
        <td class="activity-state" :title="r.estado">{{ listStatus(r.estado) }}</td>
       </tr>
       <tr v-if="!records.length"><td colspan="7">No hay movimientos registrados que coincidan con los filtros.</td></tr>
@@ -215,8 +227,8 @@ await initialRead
    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
    <header class="inventory-modal-heading receipt-detail-heading">
     <div>
-     <h2 id="activity-detail-title"><IconoAplicacion name="list" />{{ detailTitle }}</h2>
-     <p>{{ isTransfer ? 'Consulta los datos registrados y los insumos de esta transferencia.' : 'Consulta los datos registrados y los insumos de esta baja.' }}</p>
+     <h2 id="activity-detail-title"><IconoAplicacion v-if="isTransfer" name="list" aria-hidden="true" />{{ detailTitle }}</h2>
+     <p v-if="isTransfer">Consulta los datos registrados y los insumos de esta transferencia.</p>
     </div>
     <!-- Botón «Cerrar detalle del movimiento». Cierra los datos que corresponden a detalle. -->
     <button type="button" class="inventory-status-close receipt-detail-close" aria-label="Cerrar detalle del movimiento" @click="closeDetail"><IconoAplicacion name="close" /></button>
@@ -230,8 +242,8 @@ await initialRead
      <div class="receipt-data-heading">
       <h3 id="activity-data-title">{{ isTransfer ? 'Datos de la transferencia' : 'Datos de la baja' }}</h3>
       <div class="receipt-export-actions receipt-export-desktop">
-       <button v-for="item in detailActions" :key="item.id" type="button"
-        :disabled="busy" @click="exportDetail(item.id)">{{ item.label }}</button>
+       <button v-for="item in detailActions" :key="item.id" type="button" :data-action="item.id"
+        :disabled="busy" @click="exportDetail(item.id)">{{ !isTransfer && item.id==='pdf' ? 'Ver PDF' : item.label }}</button>
       </div>
      </div>
      <dl>
@@ -251,7 +263,7 @@ await initialRead
      <div ref="itemsScroll" class="receipt-items-scroll" role="region" aria-labelledby="activity-items-title" tabindex="0"
       @touchstart.passive="startSwipe" @touchend.passive="finishSwipe" @touchcancel.passive="cancelSwipe">
       <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
-      <table class="inventory-list-table receipt-items-table activity-items-table">
+      <table class="inventory-list-table inventory-list-red-header receipt-items-table activity-items-table">
        <thead><tr><th scope="col">Producto</th><th scope="col">Lote</th><th scope="col">{{ detail.record.kind==='traslado'?'Cantidad solicitada':'Cantidad' }}</th><th scope="col">Costo unitario</th><th scope="col">Subtotal</th><th scope="col">Motivo</th></tr></thead>
        <tbody v-preserve-table-scroll="detailPage"><tr v-for="(r,i) in detailRows" :key="i">
         <th scope="row">{{ r.nombre }}</th><td>{{ r.lote }}</td><td>{{ receiptQuantity(r.cantidad,r.unidad) }}</td>
@@ -267,15 +279,27 @@ await initialRead
      <strong>{{ detail.record.kind==='salida'?'Costo total de salida':'Valor de referencia' }}: {{ money(detail.record.total) }}</strong>
     </div>
     <div class="receipt-export-actions receipt-export-mobile">
-     <button v-for="item in detailActions" :key="item.id" type="button"
-      :disabled="busy" @click="exportDetail(item.id)">{{ item.label }}</button>
+     <button v-for="item in detailActions" :key="item.id" type="button" :data-action="item.id"
+      :disabled="busy" @click="exportDetail(item.id)">{{ !isTransfer && item.id==='pdf' ? 'Ver PDF' : item.label }}</button>
     </div>
     <p v-if="detailFeedback" role="status">{{ detailFeedback }}</p>
    </template>
   </dialog>
+  <dialog ref="pdfDialog" class="inventory-small-dialog activity-pdf-dialog" aria-labelledby="activity-pdf-title" @close="clearPdfPreview">
+   <header class="inventory-modal-heading receipt-detail-heading">
+    <h2 id="activity-pdf-title">PDF de la baja</h2>
+    <button type="button" class="inventory-status-close" aria-label="Cerrar PDF" autofocus @click="pdfDialog.close()"><IconoAplicacion name="close" aria-hidden="true" /></button>
+   </header>
+   <object v-if="pdfUrl" :data="pdfUrl" type="application/pdf" aria-label="Vista previa del PDF de la baja">
+    <a :href="pdfUrl" target="_blank" rel="noopener">Abrir PDF en otra pestaña</a>
+   </object>
+  </dialog>
  </section>
 </template>
 <style scoped>
+.activity-pdf-dialog { width:min(100% - 24px, 960px); }
+.activity-pdf-dialog object { display:block; width:100%; height:70dvh; margin-top:12px; border:0; }
+.activity-table .inventory-list-table .activity-loss-products { text-align:center; }
 /* Ajusta el tamaño y el espacio de «nota». */
 .activity-note { font-size:12px; line-height:1.5; opacity:.8; }
 .activity-date-link {

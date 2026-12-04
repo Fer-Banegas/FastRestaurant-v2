@@ -38,7 +38,7 @@ export async function downloadReceiptPdf(report,code){
  downloadStatus(await receiptPdf(report),receiptPdfName(code));
 }
 /* Prepara los datos de inventario, mesa, PDF que usa esta operación. */
-export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures,sections=[],compactReceipt=false,wrapAllCells=false,summary,detailFontSize=18}){
+export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures,sections=[],compactReceipt=false,wrapAllCells=false,summary,summaryCells,centeredColumns=[],detailFontSize=18}){
  const W=pdfPageSize.width*2,H=pdfPageSize.height*2,left=48,tableWidth=W-left*2,pageBottom=H-100;
  const rasterScale=compactReceipt?2:1;
  const totalWidth=widths.reduce((sum,width)=>sum+width,0);
@@ -49,11 +49,17 @@ export async function inventoryTablePdf({title,details,columns,records,widths,fo
  const lineStep=compactReceipt?19:24;
  const minRowHeight=compactReceipt?32:44;
  const rowHeight=count=>Math.max(minRowHeight,count*lineStep+18);
+ function cellText(value,x,y,index,size,bold,color,maxWidth){
+  const centered=centeredColumns.includes(index);
+  ctx.textAlign=centered?'center':'left';
+  text(value,x+(centered?widths[index]/2:6),y,size,bold,color,maxWidth);
+  ctx.textAlign='left';
+ }
  function wrap(v,w,bold=false,size=cellSize){ctx.font=`${bold?'bold ':''}${size}px Arial`;const result=[];let line='';for(const word of String(v??'').split(/\s+/)){let chunk='';for(const char of word){if(ctx.measureText(chunk+char).width>w){if(line){result.push(line);line=''}result.push(chunk);chunk=''}chunk+=char}if(ctx.measureText(line+' '+chunk).width>w&&line){result.push(line);line=chunk}else line+=(line?' ':'')+chunk}if(line||!result.length)result.push(line);return result}
- function start(showTable=true){canvas=document.createElement('canvas');canvas.width=W*rasterScale;canvas.height=H*rasterScale;ctx=canvas.getContext('2d');ctx.scale(rasterScale,rasterScale);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(logo,48,35,64,64);ctx.textBaseline='middle';text('FastRestaurant',130,67,32,true);ctx.textBaseline='alphabetic';text(title,48,145,30,true);y=177;for(const detail of details){for(const line of wrap(detail,tableWidth,false,detailFontSize)){text(line,left,y,detailFontSize);y+=detailFontSize+6}y+=6}y+=8;pages.push(canvas);if(!showTable)return;heading()}
+ function start(showTable=true){canvas=document.createElement('canvas');canvas.width=W*rasterScale;canvas.height=H*rasterScale;ctx=canvas.getContext('2d');ctx.scale(rasterScale,rasterScale);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(logo,48,35,64,64);ctx.textBaseline='middle';text('FastRestaurant',130,67,32,true);ctx.textBaseline='alphabetic';text(title,48,145,30,true,'#172238',tableWidth);y=177;for(const detail of details){for(const line of wrap(detail,tableWidth,false,detailFontSize)){text(line,left,y,detailFontSize);y+=detailFontSize+6}y+=6}y+=8;pages.push(canvas);if(!showTable)return;heading()}
  function heading(){const headings=columns.map((label,i)=>compactReceipt?[label]:wrap(label,widths[i]-12));const height=compactReceipt?32:Math.max(42,...headings.map(lines=>lines.length*24+16));
  ctx.fillStyle='#ed142c';ctx.fillRect(left,y,tableWidth,height);
- let x=left;headings.forEach((lines,i)=>{lines.forEach((line,j)=>text(line,x+6,y+(compactReceipt?21:22)+j*lineStep,cellSize,true,'#fff',compactReceipt?widths[i]-12:undefined));x+=widths[i]});y+=height;pageStart=y}
+ let x=left;headings.forEach((lines,i)=>{lines.forEach((line,j)=>cellText(line,x,y+(compactReceipt?21:22)+j*lineStep,i,cellSize,true,'#fff',compactReceipt?widths[i]-12:undefined));x+=widths[i]});y+=height;pageStart=y}
  start();
  function drawRecords(records){for(const record of records){
   const lines=record.map((value,i)=>compactReceipt&&!wrapAllCells&&i<10?[value]:wrap(value,widths[i]-12,compactReceipt));
@@ -66,7 +72,7 @@ export async function inventoryTablePdf({title,details,columns,records,widths,fo
    let x=left;
    lines.forEach((cell,i)=>{
     ctx.strokeStyle='#cbd5e1';ctx.strokeRect(x,y,widths[i],height);
-    cell.slice(offset,offset+count).forEach((value,j)=>text(value,x+6,y+(compactReceipt?22:24)+j*lineStep,cellSize,compactReceipt,'#172238',compactReceipt?widths[i]-12:undefined));
+    cell.slice(offset,offset+count).forEach((value,j)=>cellText(value,x,y+(compactReceipt?22:24)+j*lineStep,i,cellSize,compactReceipt,'#172238',compactReceipt?widths[i]-12:undefined));
     x+=widths[i];
    });
    y+=height;offset+=count;
@@ -80,12 +86,19 @@ export async function inventoryTablePdf({title,details,columns,records,widths,fo
   y+=42;text(section.title,left,y,23,true);y+=24;
   heading();drawRecords(section.records);
  }
- if(summary){
+ if(summary||summaryCells){
   if(y+52+(signatures?.length?180:0)>pageBottom)start(false);
   y+=12;
   ctx.fillStyle='#eef1f6';ctx.fillRect(left,y,tableWidth,40);
-  text(summary[0],left+12,y+26,18,true);
-  ctx.textAlign='right';text(summary[1],W-left-12,y+26,18,true);ctx.textAlign='left';
+  if(summaryCells){
+   for(const [index,value] of summaryCells){
+    const x=left+widths.slice(0,index).reduce((sum,width)=>sum+width,0);
+    cellText(value,x,y+26,index,18,true,'#172238',widths[index]-12);
+   }
+  }else{
+   text(summary[0],left+12,y+26,18,true);
+   ctx.textAlign='right';text(summary[1],W-left-12,y+26,18,true);ctx.textAlign='left';
+  }
   y+=40;
  }
  if(signatures?.length){

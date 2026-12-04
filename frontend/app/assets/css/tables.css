@@ -1,7 +1,7 @@
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con tables-main. */
 .tables-main { padding: 24px 24px 30px; max-width: 1640px; margin: auto; }
-.tables-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
-.tables-page-heading h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.9px; color: #111d3d; margin: 0 0 4px; }
+.tables-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 10px; }
+.tables-page-heading h1 { font-size: clamp(28.8px, 3.06vw, 36px); line-height: 1.2; letter-spacing: -.9px; color: #111d3d; margin: 0 0 4px; }
 .tables-page-heading p { color: #7f91b2; font-size: 13px; line-height: 1.5; margin: 0; }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pedido». */
 .tables-new-order { display: flex; align-items: center; gap: 10px; min-height: 43px; padding: 12px 22px; border: 1px solid #ff4b52; border-radius: 8px; background: linear-gradient(110deg,#ff060c,#ee000a); color: white; text-decoration: none; font-size: 14px; white-space: nowrap; }
@@ -83,7 +83,6 @@
 @media(min-width:1600px) {
   /* Ajusta el tamaño y el espacio de los elementos que coinciden con tables-main. */
   .tables-main { padding: 28px 30px 35px; }
-  .tables-page-heading h1 { font-size: 31px; }
   .tables-page-heading p { font-size: 15px; }
   /* Ajusta el tamaño y el espacio de «mesa · filtros». */
   .table-filters button { min-width: 200px; font-size: 15px; min-height: 54px; }
@@ -124,8 +123,7 @@
 @media(max-width:650px) {
   /* Ajusta el tamaño y el espacio de los elementos que coinciden con tables-main. */
   .tables-main { padding: 22px 14px 25px; }
-  .tables-page-heading { gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
-  .tables-page-heading h1 { font-size: 27px; }
+  .tables-page-heading { gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
   /* Ajusta el tamaño y el espacio de «pedido». */
   .tables-new-order { min-height: 44px; font-size: 12px; padding: 11px 15px; }
   .table-filter-panel { padding: 8px; }

@@ -14,6 +14,7 @@ const dialog=ref(null)
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const selected=ref(null)
 const view=ref('menu')
+let initialView='menu'
 const people=computed(()=>{
  const local=cart.details.value.local
  if(cart.channel.value==='local'&&local.tableId===selected.value?.id)return local.people
@@ -102,13 +103,14 @@ async function confirmCancellation(){
   cancellingReservation.value=false
  }
 }
-function open(table){
+function open(table, entry='menu'){
+ if((entry==='reserve' || table.status==='reserved') && !props.canReserve)return
+ initialView=entry
  cancellationStatus.value=''
- if(table.status==='reserved' && !props.canReserve)return
  reservationReceipt.value=null;reservationError.value='';reservationAttempt=undefined
- selected.value=table;view.value='menu';message.value='';validation.value={};orderNotes.value=''
+ selected.value=table;view.value=initialView;message.value='';validation.value={};orderNotes.value=''
  reservation.value={name:'',phone:'',date:'',time:'',minutes:defaultReservationMinutes,people:Math.min(2,reservationCapacity.value),notes:''}
- edition.value={number:table.number??table.id,status:table.status,capacity:4,location:'',description:''}
+ edition.value={number:table.number??table.id,status:table.status,capacity:table.capacity,location:table.locationName??'',description:''}
  dialog.value.showModal()
  void loadUpcomingReservations()
 }
@@ -119,7 +121,7 @@ function changeView(next){
 }
 function closeView(){
  if(savingReservation.value)return
- if(['reserve','reservations'].includes(view.value))changeView('menu')
+ if(initialView==='menu' && ['reserve','reservations'].includes(view.value))changeView('menu')
  else dialog.value?.close()
 }
 function updateReservationText(field,event){
