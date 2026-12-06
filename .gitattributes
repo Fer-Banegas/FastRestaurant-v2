@@ -1,0 +1,2 @@
+database/postgresql/migrations/*.sql text eol=lf
+database/postgresql/production/**/*.sql text eol=lf

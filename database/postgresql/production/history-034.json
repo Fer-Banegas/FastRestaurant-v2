@@ -1,0 +1,175 @@
+{
+  "sourceCommit": "31563d596e911a119c11988be7004f507899f72f",
+  "migrations": [
+    {
+      "version": "001",
+      "file": "001_estructura_inicial.sql",
+      "sha256": "056009d2781e6ca1da2b36daa08bcb98485f9d285c701baa0b63d331733b5814"
+    },
+    {
+      "version": "002",
+      "file": "002_correccion_validadores.sql",
+      "sha256": "23d7ead831a49b964803baf5b5d70765cd48289e301b54dce1aacd4d350d0888"
+    },
+    {
+      "version": "003",
+      "file": "003_precision_sanitizacion_auditoria.sql",
+      "sha256": "34a97131e157b6786d520149a2d5de3a2196f86f12aabf83442840180289cca8"
+    },
+    {
+      "version": "004",
+      "file": "004_presentaciones_recepcion.sql",
+      "sha256": "ed8b69ce4e0226f43a3cd05f88d04015ecf1c278f58f3831fad3652226185cc9"
+    },
+    {
+      "version": "005",
+      "file": "005_integridad_presentacion.sql",
+      "sha256": "934dc069fba9c570aab5d6cc9c07534f695d795a3904a9b85c1b937757d90a49"
+    },
+    {
+      "version": "006",
+      "file": "006_configuracion_ubicaciones.sql",
+      "sha256": "af5c5c4d7e9c86e0af6b77f01b12782244c8d501f0f19576f1e6bdf4441302a5"
+    },
+    {
+      "version": "007",
+      "file": "007_unidad_preferida_ubicaciones.sql",
+      "sha256": "2226789bc26d90279859392d3120714c1869394f811435364a4b5cf8802165c3"
+    },
+    {
+      "version": "008",
+      "file": "008_unidades_por_modalidad.sql",
+      "sha256": "12398c5cdd4ad3ecb80865b12d5960946958a246b287a5d2b93549c04ac4c129"
+    },
+    {
+      "version": "009",
+      "file": "009_factura_adjunto_recepcion.sql",
+      "sha256": "113b757170de91661844c6598945e59a7ac8ca7941e09f1880927530c2f89a7d"
+    },
+    {
+      "version": "010",
+      "file": "010_modalidad_insumos.sql",
+      "sha256": "fb77c1d0f4b2802b96b4312b4d044d9f8dee07d6e9bebcea5b28a442b4d3a916"
+    },
+    {
+      "version": "011",
+      "file": "011_catalogo_proveedores.sql",
+      "sha256": "c1d9f01c85f7fa92c51e979cc2a7e35b5f930c60e9f01ba103da61fe469ba1f8"
+    },
+    {
+      "version": "012",
+      "file": "012_salidas_materia_prima.sql",
+      "sha256": "14f07b120db9acc127059b91c39453b049887b841d49283dab647443ff0dcbc2"
+    },
+    {
+      "version": "013",
+      "file": "013_validacion_salidas_materia_prima.sql",
+      "sha256": "3077cf39dbcb3ced5a6459d328585a0fe0fd1dd359d277426c623f10d53556a2"
+    },
+    {
+      "version": "014",
+      "file": "014_hora_recepcion.sql",
+      "sha256": "249f66ed4a07c4ee750d17093537ac487933dfe43c49bd9ccbc1b66662302985"
+    },
+    {
+      "version": "015",
+      "file": "015_tipos_conservacion.sql",
+      "sha256": "36d2e9241079ddfc47d502499d0a2395637fd348f3c7a324ff0d4c81988f8d43"
+    },
+    {
+      "version": "016",
+      "file": "016_catalogo_persistente.sql",
+      "sha256": "805fc68f9daeb628895016370417ff092db9122e196e93347f1e1d27791ccc3e"
+    },
+    {
+      "version": "017",
+      "file": "017_indicaciones_insumos.sql",
+      "sha256": "87394731df7d1da0537a10298ed7d15c0e9c1e935a022a5bd59278e54595d0e3"
+    },
+    {
+      "version": "018",
+      "file": "018_tres_tipos_conservacion.sql",
+      "sha256": "1c358f4662c13bdfc11e3a00047e683e00dfce4576ca17b3ce84e8503ae94f7c"
+    },
+    {
+      "version": "019",
+      "file": "019_borradores_recepcion_compartidos.sql",
+      "sha256": "679514cd7fd57e842628f3777f3cc66110ca3a1a1a15dbbff818a87741ecf143"
+    },
+    {
+      "version": "020",
+      "file": "020_borradores_pedido_compartidos.sql",
+      "sha256": "130849fb93b14809be115b29d8ecb54f56ebf496ef9eb704d42f215ac7aea599"
+    },
+    {
+      "version": "021",
+      "file": "021_borradores_sin_caducidad.sql",
+      "sha256": "196aeacd2ba4eb0dae121c9b1209cb57e4767b0a7c072f0cbf7e7c840740ae80"
+    },
+    {
+      "version": "022",
+      "file": "022_restaurar_vencimiento_borradores.sql",
+      "sha256": "61c2aa18e65fae370e1862855a71b3a05a80695e140ac9e238f4809943a18f07"
+    },
+    {
+      "version": "023",
+      "file": "023_fotografia_platillo.sql",
+      "sha256": "0b0590aeb23d1f680fc4110904d35bd6ae2ea8bfeb7255b76ef928d22b875b1e"
+    },
+    {
+      "version": "024",
+      "file": "024_apartados_insumos_pedido.sql",
+      "sha256": "2f0def7ce0c7824eb2f050113df8cc0c1ecae70b8f6c99961b2a4279e1707855"
+    },
+    {
+      "version": "025",
+      "file": "025_folios_diarios_comandas.sql",
+      "sha256": "5dbea6c3b5fb4f511588f2838f21d2de31b6b6a7bb384f0cb64e25c21af9b398"
+    },
+    {
+      "version": "026",
+      "file": "026_cola_comandas_lan.sql",
+      "sha256": "a05b2d5cc3cd815e11660b5f4eb3f6302686ac1b6cd2f602ee4959dd1ec75e20"
+    },
+    {
+      "version": "027",
+      "file": "027_cuentas_consumo_local.sql",
+      "sha256": "2042b299271c280b6ce5fefcb0f978b25157b14ab47f5f551b85e722a5192a14"
+    },
+    {
+      "version": "028",
+      "file": "028_impresion_precuenta_prueba.sql",
+      "sha256": "9e5dc4693deaf4e7ca593dfc1cf72f1430dbc1880bc787d661bfb96cdd6fc4d0"
+    },
+    {
+      "version": "029",
+      "file": "029_comprobantes_transferencia.sql",
+      "sha256": "00589c1cadb2e727bb49a6c59dea6d7900323b40561c94b04248ced7d9b97432"
+    },
+    {
+      "version": "030",
+      "file": "030_respaldo_documental_cobros.sql",
+      "sha256": "94f6b6545e2ae00230c89a0e5031d88a4c2dd092eb7507acfd8c514885976ad3"
+    },
+    {
+      "version": "031",
+      "file": "031_operaciones_turnos_caja.sql",
+      "sha256": "6619898d496357000a3559d72235db53ee399e99d2976492cf16af7f967efe64"
+    },
+    {
+      "version": "032",
+      "file": "032_numeracion_mesas_por_area.sql",
+      "sha256": "a308a585b5dbbaddb9a4899732f18510a008c6f2e0a17f54066cf46fe5d5b8b0"
+    },
+    {
+      "version": "033",
+      "file": "033_disponibilidad_lotes_vencidos.sql",
+      "sha256": "aa06a5c377dbee0bb6ec9f39fda638b6911239a81382cac304c0806442381765"
+    },
+    {
+      "version": "034",
+      "file": "034_bajas_directas_autorizadas.sql",
+      "sha256": "5fde334cfa8e95a29ffa74f8b9f6e9d9f40a37d929a2143d09853a34ec60e844"
+    }
+  ]
+}
