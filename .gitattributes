@@ -1,2 +1,4 @@
 database/postgresql/migrations/*.sql text eol=lf
 database/postgresql/production/**/*.sql text eol=lf
+database/postgresql/production/baseline-034/manifest.json text eol=lf
+database/postgresql/production/history-034.json text eol=lf
