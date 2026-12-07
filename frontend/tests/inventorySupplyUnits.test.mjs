@@ -17,6 +17,9 @@ test('Volumen solo Bebidas y cajas disponibles para bebidas porcionadas',()=>{
   assert.ok(inventorySupplyUnits(mode,'carnes').every(([unit])=>!['L','ml'].includes(unit)));
  }
  assert.ok(inventorySupplyUnits('bruto','bebidas').some(([unit])=>unit==='L'));
+ assert.ok(inventorySupplyUnits('porcionado','carnes').every(([unit])=>!['caja','carton'].includes(unit)));
+ assert.ok(inventorySupplyUnits('mixto','bebidas').some(([unit])=>unit==='L'));
+ assert.ok(inventorySupplyUnits('mixto','bebidas').some(([unit])=>unit==='ml'));
  for(const unit of ['ml','caja','carton'])assert.ok(inventorySupplyUnits('porcionado','bebidas').some(([code])=>code===unit));
 });
 test('Refrescos ofrece solo volumen ML con las presentaciones marcadas',async()=>{

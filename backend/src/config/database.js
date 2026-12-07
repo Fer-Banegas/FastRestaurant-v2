@@ -20,9 +20,9 @@ pool.on('error', (error) => {
 });
 
 /* Pregunta a PostgreSQL qué base y qué usuario se están usando en la conexión. */
-export async function verificarConexion() {
+export async function verificarConexion(queryTimeout) {
   const resultado = await pool.query(
-    'SELECT current_database() AS base_de_datos, current_user AS usuario'
+    { text: 'SELECT current_database() AS base_de_datos, current_user AS usuario', query_timeout: queryTimeout }
   );
 
   return resultado.rows[0];

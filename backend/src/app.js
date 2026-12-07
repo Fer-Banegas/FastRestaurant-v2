@@ -6,6 +6,7 @@ import inventoryRoutes from './routes/inventory.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import kitchenPilotRoutes from './routes/kitchen-pilot.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
+import { readiness } from './routes/health.routes.js';
 import reportsRoutes from './routes/reports.routes.js';
 /* Crea la aplicación Express que recibirá las solicitudes. */
 const app=express();
@@ -16,6 +17,7 @@ app.use('/api',(_req,res,next)=>{
   res.set('X-Content-Type-Options','nosniff');
   next();
 });
+app.get('/api/health/ready', readiness());
 /* Aplica un límite propio al contenido JSON que recibe /api/inventario/recepciones. */
 app.use('/api/inventario/recepciones',express.json({limit:'11mb'}));
 /* Aplica un límite propio al contenido JSON que recibe /api/inventario/catalogo/importar. */

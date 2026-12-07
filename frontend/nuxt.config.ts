@@ -11,6 +11,7 @@ const inventoryFullReloadFiles = [
 export default defineNuxtConfig({
   buildDir: process.env.NUXT_BUILD_DIR || '.nuxt',
   compatibilityDate: '2025-07-15',
+  nitro: { preset: 'node-server' },
   devtools: { enabled: false },
   devServer: { port: 3001 },
   vite: {
