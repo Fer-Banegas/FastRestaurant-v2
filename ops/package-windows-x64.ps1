@@ -53,6 +53,8 @@ try {
     if (Get-ChildItem -LiteralPath frontend -Force -File -Filter '.env*') {
         throw 'Usa un checkout de compilación sin archivos .env del frontend.'
     }
+    Invoke-Checked pnpm @('--pm-on-fail=error','--dir','backend','install','--frozen-lockfile')
+    Invoke-Checked node @('ops/test-backend-isolated.mjs')
     Invoke-Checked pnpm @('--dir','frontend','install','--frozen-lockfile')
     Invoke-Checked node @('--test','frontend/tests/*.test.mjs')
     Invoke-Checked node @('--test','database/postgresql/production/integrity.test.mjs')
@@ -73,6 +75,17 @@ try {
     if ($entries | Where-Object { $_.Name -like '.env*' -or $_.Name -eq '.npmrc' -or $_.Name -match '\.(pem|key|pfx|p12)$' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }) {
         throw 'El paquete contiene configuración privada o enlaces de archivos.'
     }
+    $appFiles = $entries | Where-Object {
+        -not $_.PSIsContainer -and $_.FullName -notmatch '[\\/]node_modules[\\/]' -and
+        $_.Extension -match '^\.(js|mjs|cjs|json|html|map|txt|ps1|css|yaml|yml)$'
+    }
+    $sensitivePattern = '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}|postgres(?:ql)?://[^:/ @]+:[^/@ ]+@|Restaurante Hotel Playa Caribe|ARPSERVER'
+    foreach ($file in $appFiles) {
+        if (Select-String -LiteralPath $file.FullName -Pattern $sensitivePattern -Quiet) {
+            throw "Contenido reservado detectado en $($file.Name)."
+        }
+    }
+    Write-Output 'Contenido revisado: sin archivos de entorno, enlaces ni patrones privados en el código distribuido.'
     $candidate = Join-Path $stage 'FastRestaurant-windows-x64.zip'
     $files = @($entries | Where-Object { -not $_.PSIsContainer } | ForEach-Object { $_.FullName })
     New-RuntimeZip $stage $candidate $files

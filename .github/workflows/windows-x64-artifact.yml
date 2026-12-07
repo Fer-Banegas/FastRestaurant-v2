@@ -1,0 +1,50 @@
+name: Candidato Windows x64
+
+on:
+  push:
+    branches: [codex/windows-x64-artifact]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          architecture: x64
+          package-manager-cache: false
+      - name: Preparar pnpm
+        run: npm install --global pnpm@11.5.2
+      - name: Probar, compilar y verificar el ZIP extraído
+        run: ./ops/package-windows-x64.ps1 -Destination "${{ runner.temp }}/fastrestaurant-candidate"
+      - name: Registrar procedencia y comprobar SHA-256
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'fastrestaurant-candidate'
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $commit -cne $env:GITHUB_SHA) { throw 'Commit de origen inesperado.' }
+          Set-Content -LiteralPath (Join-Path $folder 'commit.txt') -Value $commit -Encoding ascii
+          $zip = Join-Path $folder 'FastRestaurant-windows-x64.zip'
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $reference = (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim()
+          if ($reference -cne "$hash  FastRestaurant-windows-x64.zip") { throw 'SHA-256 inesperado.' }
+          Write-Output "Commit $commit"
+          Write-Output "SHA-256 $hash"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Commit $commit · SHA-256 $hash"
+      - name: Conservar el candidato verificado
+        uses: actions/upload-artifact@v7
+        with:
+          name: FastRestaurant-windows-x64-${{ github.sha }}
+          path: ${{ runner.temp }}/fastrestaurant-candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

@@ -51,8 +51,7 @@ export function prebillLines(account, { taxExample = false, includeEstimates = f
     for (const line of rest) add(line);
   };
 
-  center('Restaurante Hotel Playa Caribe');
-  center('Tela Atlántida');
+  center('FastRestaurant');
   rule();
   center(payment ? 'ESTO NO ES UNA FACTURA' : 'ESTO NO ES UNA FACTURA,');
   center(payment ? 'COMPROBANTE INTERNO DE COBRO' : 'ES UNA PRECUENTA');
