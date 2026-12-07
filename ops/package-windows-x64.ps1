@@ -54,8 +54,8 @@ try {
         throw 'Usa un checkout de compilación sin archivos .env del frontend.'
     }
     Invoke-Checked pnpm @('--pm-on-fail=error','--dir','backend','install','--frozen-lockfile')
-    Invoke-Checked node @('ops/test-backend-isolated.mjs')
     Invoke-Checked pnpm @('--dir','frontend','install','--frozen-lockfile')
+    Invoke-Checked node @('ops/test-backend-isolated.mjs')
     Invoke-Checked node @('--test','frontend/tests/*.test.mjs')
     Invoke-Checked node @('--test','database/postgresql/production/integrity.test.mjs')
     Invoke-Checked pnpm @('--dir','frontend','build')
