@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne las operaciones sobre las fichas de insumos. */
 import { assertAvailableSupplyName } from './inventory-supply-name.repository.js';
 import {isBottledDrinkCategory,validDrinkVolume} from '../services/soft-drink-volumes.js';
@@ -10,7 +11,7 @@ export const portionedFoodsCategory='Alimentos Porcionados';
 
 /* Registra los datos que corresponden a categoría. */
 export async function registerPortionedFoodsCategory(session){
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El alta de categorías está habilitada únicamente en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'El alta de categorías está habilitada para este entorno.');
  const {empresa_id:company,usuario_id:actor}=session;
  const client=await pool.connect();
  const rows=async(sql,params)=>(await client.query(sql,params)).rows;
@@ -18,7 +19,7 @@ export async function registerPortionedFoodsCategory(session){
   /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
   await client.query('BEGIN');
   const [identity]=await rows('SELECT current_database() AS db,current_user AS usuario');
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+company]);
   if(!await hasSupplyPermission(rows,session,'inventario.recibir'))throw new ReceiptError(403,'No tienes permiso para registrar categorías.');
   const matches=await rows('SELECT id,nombre,activa FROM categorias_insumos WHERE empresa_id=$1 AND lower(nombre)=lower($2)',[company,portionedFoodsCategory]);
@@ -58,7 +59,7 @@ export async function hasSupplyPermission(rows,session,permission,{requiresInven
 
 /* Crea los datos que corresponden a insumo. */
 export async function createSupply(session,input,connection){
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El alta de insumos está habilitada únicamente en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'El alta de insumos está habilitada para este entorno.');
  const minimum=validateSupplyMinimum(input.minimum);
  if(minimum===null)throw new ReceiptError(400,'Introduce el stock mínimo del insumo.');
  const softDrink=isBottledDrinkCategory(input.category);
@@ -81,7 +82,7 @@ export async function createSupply(session,input,connection){
  try{
   if(!connection)await client.query('BEGIN');
   const [identity]=await rows('SELECT current_database() AS db,current_user AS usuario');
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+company]);
   const access=await hasSupplyPermission(rows,session,'inventario.recibir');
   if(!access)throw new ReceiptError(403,'No tienes permiso para registrar insumos.');
@@ -133,14 +134,14 @@ export async function editSupply(session,{id,name,description,version,minimum:mi
  if(stockMode!==undefined&&!['bruto','porcionado','mixto'].includes(stockMode))throw new ReceiptError(400,'Selecciona una modalidad válida.');
  const minimum=validateSupplyMinimum(minimumInput);
  if(minimum!==null&&(typeof stockVersion!=='string'||!/^[a-f0-9]{32}$/.test(stockVersion)))throw new ReceiptError(400,'Vuelve a consultar los mínimos del insumo.');
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'La edición de insumos está habilitada únicamente en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'La edición de insumos está habilitada para este entorno.');
  const {empresa_id:company,usuario_id:actor}=session;
  const client=connection??await pool.connect();
  const rows=async(sql,params)=>(await client.query(sql,params)).rows;
  try{
   if(!connection)await client.query('BEGIN');
   const [identity]=await rows('SELECT current_database() AS db,current_user AS usuario');
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+company]);
   if(!await hasSupplyPermission(rows,session,'inventario.insumos.editar'))throw new ReceiptError(403,'No tienes permiso para editar insumos.');
   const [current]=await rows(`SELECT nombre,descripcion,categoria_id,perecedero,modalidad_stock,tipos_conservacion,presentacion_tipo,contenido_presentacion::text,unidad_contenido_id,(SELECT p.nombre FROM insumos_proveedores ip JOIN proveedores p ON (p.empresa_id,p.id)=(ip.empresa_id,ip.proveedor_id) AND p.activo WHERE ip.empresa_id=insumos.empresa_id AND ip.insumo_id=insumos.id ORDER BY p.nombre LIMIT 1) AS proveedor,(SELECT nombre FROM categorias_insumos WHERE id=insumos.categoria_id AND empresa_id=insumos.empresa_id) AS categoria,(SELECT codigo FROM unidades_medida WHERE id=insumos.unidad_base_id AND empresa_id=insumos.empresa_id) AS unidad_base,actualizado_en::text AS version

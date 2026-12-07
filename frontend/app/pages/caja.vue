@@ -128,6 +128,7 @@ const discountEnabled = ref(false)
 const discountType = ref('')
 const discountMode = ref('percent')
 const discountValue = ref('')
+const discountComments = ref('')
 const discountIdentity = ref('')
 const seniorBirthDate = ref('')
 const birthDateTouched = ref(false)
@@ -153,14 +154,24 @@ const discountOptions = [
 ]
 const discountOption = computed(() => discountOptions.find(option => option.id === discountType.value))
 const discountBase = computed(() => Math.round(Number(paymentTaxSummary.value?.subtotal ?? paymentSubtotal.value / 100) * 100))
+const manualDiscountLimit = computed(() => discountMode.value === 'amount' ? discountBase.value : 10000)
+const manualDiscountError = computed(() => {
+  if (!discountValue.value) return ''
+  const amount = paymentAmountCents(discountValue.value.replace(/\.$/, ''))
+  if (discountMode.value === 'amount' && amount !== null && amount > manualDiscountLimit.value) {
+    return 'No puede colocar un valor superior al subtotal.'
+  }
+  if (amount !== null && amount > 0 && amount <= manualDiscountLimit.value) return ''
+  return discountMode.value === 'amount' ? 'Ingresa un monto mayor que cero.'
+    : 'Ingresa un porcentaje mayor que cero y hasta 100 %.'
+})
 const discountCents = computed(() => {
   if (!discountEnabled.value || !discountOption.value) return null
   if (['senior', 'promotion'].includes(discountType.value)) return appliedCalculation.value?.amount ?? null
   if (discountOption.value.rate != null) return Math.round(discountBase.value * discountOption.value.rate / 100)
   const amount = paymentAmountCents(discountValue.value)
-  if (amount === null || amount <= 0) return null
-  if (discountMode.value === 'amount') return amount <= discountBase.value ? amount : null
-  return amount <= 10000 ? Math.round(discountBase.value * amount / 10000) : null
+  if (amount === null || amount <= 0 || amount > manualDiscountLimit.value) return null
+  return discountMode.value === 'amount' ? amount : Math.round(discountBase.value * amount / 10000)
 })
 const paymentPrincipal = computed(() => {
   if (!discountEnabled.value) return paymentSubtotal.value
@@ -314,6 +325,7 @@ async function openPayment() {
   discountType.value = ''
   discountMode.value = 'percent'
   discountValue.value = ''
+  discountComments.value = ''
   discountIdentity.value = ''
   seniorBirthDate.value = ''
   birthDateTouched.value = false
@@ -507,7 +519,7 @@ async function downloadPaidPrebill() {
   downloadingPrebill.value = true
   printMessage.value = ''
   try {
-    const { pdf } = await ticketDocument(cashierPrebillLines(account), 215.43)
+    const { pdf } = await ticketDocument(cashierPrebillLines(account), 215.43, { archiveSection: 'precuentas' })
     if (selected.value !== account) return
     const url = URL.createObjectURL(pdf)
     const link = document.createElement('a')
@@ -539,7 +551,7 @@ async function viewDocument(title, lines, { receipt = false, paymentConfirmed = 
   pdfLoading.value = true
   if (!pdfDialog.value.open) pdfDialog.value.showModal()
   try {
-    const result = await ticketDocument(lines, 215.43, { a4: receipt })
+    const result = await ticketDocument(lines, 215.43, { a4: receipt, archiveSection: receipt ? 'comprobantes-internos-de-cobro' : 'precuentas' })
     if (request === pdfRequest) {
       pdfPages.value = result.previews.map(blob => URL.createObjectURL(blob))
       pdfDownload.value = URL.createObjectURL(result.pdf)
@@ -736,7 +748,7 @@ onBeforeUnmount(() => {
             ? ['cashier-checkout', { 'is-processing-payment': paymentAccount }]
             : ['cashier-card cashier-detail', { 'cart-confirm-dialog cashier-recent-dialog': viewingShifts }]"
           aria-label="Detalle de precuenta" @cancel="cancelAccountDialog" @close="selectedId = ''">
-          <div :class="{ 'cashier-card cashier-detail cashier-ticket': tab === 'pending' }">
+          <div :class="{ 'cashier-card cashier-detail cashier-ticket cashier-voucher-paper': tab === 'pending' }">
           <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
           <header v-if="tab !== 'paid' && !selected" class="cashier-detail-heading">
             <h2>{{ viewingShifts ? 'Detalle del cobro' : 'Detalle de precuenta' }}</h2>
@@ -920,14 +932,19 @@ onBeforeUnmount(() => {
                         <input :value="discountIdentity" inputmode="numeric" maxlength="20" autocomplete="off"
                           @input="digitsOnly($event); discountIdentity = $event.target.value">
                       </label>
-                      <label v-else-if="discountOption" class="payment-field"><span>Valor del descuento</span>
+                      <label v-else-if="discountOption" class="payment-field manual-discount-field"
+                        :class="{ 'manual-discount-invalid': discountType === 'manual' && manualDiscountError }"><span>Valor del descuento</span>
                         <span class="payment-with-icon"><span>{{ discountMode === 'amount' ? 'L' : '%' }}</span>
                           <input v-if="discountType === 'manual'" :value="discountValue" inputmode="decimal" maxlength="10"
-                            :aria-invalid="Boolean(discountValue && discountCents === null)"
+                            :aria-invalid="Boolean(manualDiscountError)"
+                            :aria-describedby="manualDiscountError ? 'manual-discount-error' : 'manual-discount-limit'"
                             @input="discountValue = filterPaymentAmount($event)">
                           <input v-else :value="discountOption.rate.toFixed(2)" readonly>
                         </span>
-                        <small v-if="discountValue && discountCents === null" class="field-error">{{ discountMode === 'amount' ? 'Ingresa un monto mayor que cero y hasta el subtotal.' : 'Ingresa un porcentaje mayor que cero y hasta 100 %.' }}</small>
+                        <small v-if="discountType === 'manual'" id="manual-discount-limit">
+                          Máximo {{ discountMode === 'amount' ? money.format(discountBase / 100) : '100 %' }}
+                        </small>
+                        <small v-if="discountType === 'manual' && manualDiscountError" id="manual-discount-error" class="manual-discount-error" role="alert">{{ manualDiscountError }}</small>
                       </label>
                       <div v-if="discountType === 'senior'" class="payment-field payment-discount-preview senior-consumption">
                         <strong>Consumo de la persona beneficiaria</strong>
@@ -952,13 +969,17 @@ onBeforeUnmount(() => {
                           <small v-else class="senior-eligible">Cumple el requisito de edad para el descuento de tercera edad.</small>
                         </span>
                       </label>
+                      <label v-if="discountOption" class="payment-field payment-wide">
+                        <span>Comentarios</span>
+                        <textarea v-model="discountComments" rows="2" maxlength="200"></textarea>
+                      </label>
                       <small v-if="discountType === 'promotion' && !promotionCalculation" class="field-error payment-discount-preview">La promoción requiere el desglose de ISV de los productos.</small>
                       <small v-if="['manual', 'business'].includes(discountType)" class="payment-discount-preview">Este descuento aún no está habilitado para cobros.</small>
                     </div>
                   </div>
                 </div>
               </section>
-              <dl class="payment-summary payment-totals">
+              <dl v-if="!(discountEnabled && discountType === 'manual' && manualDiscountError)" class="payment-summary payment-totals">
                 <div>
                   <dt>{{ paymentTaxSummary ? 'Subtotal sin ISV' : 'Subtotal' }}</dt>
                   <dd>{{ money.format(paymentTaxSummary?.subtotal ?? paymentSubtotal / 100) }}</dd>
@@ -1383,6 +1404,27 @@ onBeforeUnmount(() => {
 .cashier-payment .payment-notes textarea { resize: vertical; min-height: 104px; }
 .cashier-payment :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
 .cashier-payment .payment-with-icon:focus-within { border-color: var(--cash-muted); }
+.cashier-payment .manual-discount-invalid .payment-with-icon {
+  border-color: #b91c28;
+  box-shadow: 0 0 0 1px #b91c28;
+}
+.payment-field .manual-discount-error {
+  display: block;
+  padding: 8px 12px;
+  border-inline-start: 3px solid currentColor;
+  border-radius: 6px;
+  background: #fff0f1;
+  color: #a81426;
+  font-weight: 700;
+}
+:global(html[data-theme="dark"]) .payment-field .manual-discount-error {
+  background: #42202a;
+  color: #ffadb6;
+}
+:global(html[data-theme="dark"]) .cashier-payment .manual-discount-invalid .payment-with-icon {
+  border-color: #ff8d9d;
+  box-shadow: 0 0 0 1px #ff8d9d;
+}
 .cashier-payment .payment-with-icon input:focus-visible { outline: none; }
 .cashier-payment .payment-with-icon input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
 /* Ajusta el aspecto de «pago · notas». */
@@ -1426,8 +1468,14 @@ onBeforeUnmount(() => {
 /* Ajusta el aspecto de «cajero · detalle». */
 .cashier-detail { container-type: inline-size; }
 .cashier-recent-dialog { width: min(650px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: var(--cash-ink); }
-.cashier-ticket {
+:global(.cashier-voucher-paper) {
   --ticket-edge: 8px;
+  mask:
+    conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 16px var(--ticket-edge) repeat-x,
+    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--ticket-edge) + 2px) no-repeat,
+    conic-gradient(from 315deg at 50% 100%, #000 90deg, transparent 0) bottom / 16px var(--ticket-edge) repeat-x;
+}
+.cashier-ticket {
   min-width: 0;
   max-height: inherit;
   border: 0;
@@ -1435,10 +1483,6 @@ onBeforeUnmount(() => {
   color: var(--cash-ink);
   overflow: auto;
   overscroll-behavior: contain;
-  mask:
-    conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 16px var(--ticket-edge) repeat-x,
-    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--ticket-edge) + 2px) no-repeat,
-    conic-gradient(from 315deg at 50% 100%, #000 90deg, transparent 0) bottom / 16px var(--ticket-edge) repeat-x;
   padding: calc(10px + var(--ticket-edge)) clamp(10px, 3vw, 20px);
 }
 .cashier-ticket:focus { outline: none; }

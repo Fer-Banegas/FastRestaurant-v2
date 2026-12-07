@@ -22,7 +22,12 @@ pool.on('error', (error) => {
 /* Pregunta a PostgreSQL qué base y qué usuario se están usando en la conexión. */
 export async function verificarConexion(queryTimeout) {
   const resultado = await pool.query(
-    { text: 'SELECT current_database() AS base_de_datos, current_user AS usuario', query_timeout: queryTimeout }
+    {
+      text: 'SELECT current_database() AS base_de_datos, current_user AS usuario'
+        + (process.env.FASTRESTAURANT_DB_PROFILE === 'production'
+          ? ', public.fastrestaurant_runtime_ready() AS production_ready' : ''),
+      query_timeout: queryTimeout,
+    }
   );
 
   return resultado.rows[0];

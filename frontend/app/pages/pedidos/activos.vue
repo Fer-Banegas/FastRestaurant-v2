@@ -247,7 +247,7 @@ async function preview(receipt = false) {
     const lines = receipt ? account.comprobante_interno
       : account.precuenta ?? prebillLines(account, { taxExample: Boolean(account.test) })
     if (!lines?.length) throw new Error('El documento no está disponible.')
-    const result = await ticketDocument(lines, 215.43)
+    const result = await ticketDocument(lines, 215.43, { archiveSection: account.test ? undefined : receipt ? 'comprobantes-internos-de-cobro' : 'precuentas' })
     if (selected.value?.id !== id || !dialog.value || (!receipt && !prebillSummary.value?.open)) return
     receiptPreview.value = receipt
     if (receipt) printKey = operationUuid()

@@ -15,6 +15,8 @@ const dialog = ref(null)
 const mode = ref('abrir')
 const shiftId = ref('')
 const historyId = ref('')
+const historyDialog = ref(null)
+const historyError = ref('')
 /* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const month = ref('')
 const cashier = ref('')
@@ -56,6 +58,12 @@ const active = computed(() => shifts.value.find(row => row.id === shiftId.value)
 const recent = computed(() => (data.value?.recent ?? []).filter(row => row.turno_id === active.value?.id))
 /* Recupera el cierre elegido para mostrar su efectivo contado y ofrecer su PDF. */
 const selectedHistory = computed(() => history.value.find(row => row.id === historyId.value))
+function showHistory(id) {
+  historyId.value = id
+  historyError.value = ''
+  if (selectedHistory.value && !historyDialog.value.open) historyDialog.value.showModal()
+}
+const recordedMoney = value => value == null ? 'Sin registro' : money.format(value)
 /* Conserva los cierres que coinciden con el mes y el cajero elegidos. */
 const filtered = computed(() => history.value.filter(row => (!month.value || monthKey(row.cerrado_en) === month.value) && (!cashier.value || row.cajero === cashier.value)))
 /* Mantiene al día los datos de páginas cuando cambia la información de la que dependen. */
@@ -145,7 +153,7 @@ async function downloadClose(shift) {
     `Efectivo a entregar: ${money.format(closed ? shift.efectivo_entregado : delivery.value)}`,
   ]
   try {
-    const { pdf } = await ticketDocument(lines, undefined, { a4: true })
+    const { pdf } = await ticketDocument(lines, undefined, { a4: true, archiveSection: closed ? 'cierres-de-caja' : undefined })
     const url = URL.createObjectURL(pdf)
     const link = document.createElement('a')
     link.href = url
@@ -153,7 +161,7 @@ async function downloadClose(shift) {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch {
-    const target = dialog.value?.open ? formError : message
+    const target = historyDialog.value?.open ? historyError : dialog.value?.open ? formError : message
     target.value = 'No se pudo generar el PDF.'
   }
 }
@@ -189,14 +197,20 @@ const {page:recentPage,pages:recentPages,visible:recentRows}=usePagedList(recent
         <div v-if="rows.length" class="shift-table-region" tabindex="0" role="region" aria-label="Historial de cierres">
           <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
           <table>
-            <thead><tr><th># Sesión</th><th>Apertura</th><th>Cierre</th><th>Cajero</th><th>Total cobrado</th></tr></thead>
+            <thead><tr><th># Sesión</th><th>Apertura</th><th>Cierre</th><th>Cajero</th><th>Total cobrado</th><th scope="col">Acciones</th></tr></thead>
             <tbody v-preserve-table-scroll="page">
               <!-- Repite esta fila una vez por cada registro disponible. -->
-              <tr v-for="row in rows" :key="row.id" :class="{ chosen: historyId === row.id }" @click="historyId = row.id">
-                <th scope="row"><button type="button" class="shift-link" :aria-pressed="historyId === row.id" @click.stop="historyId = row.id">{{ row.id.slice(0, 8).toUpperCase() }}</button></th>
+              <tr v-for="row in rows" :key="row.id" :class="{ chosen: historyId === row.id }" @click="showHistory(row.id)">
+                <th scope="row"><button type="button" class="shift-link" aria-haspopup="dialog" @click.stop="showHistory(row.id)">{{ row.id.slice(0, 8).toUpperCase() }}</button></th>
                 <td>{{ date(row.abierto_en) }}<br>{{ time(row.abierto_en) }}</td>
                 <td>{{ date(row.cerrado_en) }}<br>{{ time(row.cerrado_en) }}</td>
                 <td>{{ row.cajero }}</td><td><strong>{{ money.format(row.total) }}</strong></td>
+                <td>
+                  <button type="button" class="secondary-button shift-history-action shift-voucher-view" aria-haspopup="dialog"
+                    :aria-label="'Ver detalles del cierre ' + row.id.slice(0, 8).toUpperCase()" @click.stop="showHistory(row.id)">
+                    <IconoAplicacion name="eye" />Ver detalles
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -204,18 +218,6 @@ const {page:recentPage,pages:recentPages,visible:recentRows}=usePagedList(recent
         <p v-else>No hay cierres para estos filtros.</p>
         <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
         <PaginacionSistema v-if="rows.length" v-model="page" :pages="pages" label="Paginación de cierres de caja" />
-        <div v-if="selectedHistory" class="shift-summary">
-          <strong>{{ selectedHistory.caja }} · {{ timestamp(selectedHistory.cerrado_en) }}</strong>
-          <span>Efectivo contado: {{ money.format(selectedHistory.efectivo_contado) }}</span>
-          <template v-if="selectedHistory.pendientes_relevo">
-            <strong>Pendientes al cerrar ({{ selectedHistory.pendientes_relevo.length }})</strong>
-            <ul v-if="selectedHistory.pendientes_relevo.length">
-              <li v-for="row in selectedHistory.pendientes_relevo" :key="row.id">{{ row.folio }} · Mesa {{ row.mesa }} · {{ money.format(row.total) }}</li>
-            </ul>
-          </template>
-          <!-- Botón «Descargar cierre (PDF)». Genera un PDF A4 con la conciliación del turno y distingue la vista previa del cierre ya confirmado. -->
-          <button type="button" class="secondary-button" @click="downloadClose(selectedHistory)"><IconoAplicacion name="download" />Descargar cierre (PDF)</button>
-        </div>
       </section>
 
       <section v-else class="shift-card shift-recent">
@@ -280,6 +282,57 @@ const {page:recentPage,pages:recentPages,visible:recentRows}=usePagedList(recent
       </section>
     </div>
   </template>
+
+  <dialog ref="historyDialog" class="shift-voucher-dialog" aria-labelledby="shift-history-title" @close="historyId = ''">
+    <article class="cashier-voucher-paper shift-voucher">
+      <header class="shift-heading shift-voucher-heading">
+        <h2 id="shift-history-title">Cierre {{ selectedHistory?.id.slice(0, 8).toUpperCase() }}</h2>
+        <button type="button" class="icon-button" aria-label="Cerrar" autofocus @click="historyDialog.close()"><IconoAplicacion name="close" /></button>
+      </header>
+      <template v-if="selectedHistory">
+        <dl class="shift-voucher-facts">
+          <div><dt>Caja</dt><dd>{{ selectedHistory.caja }}</dd></div>
+          <div><dt>Cajero</dt><dd>{{ selectedHistory.cajero }}</dd></div>
+          <div><dt>Apertura</dt><dd>{{ date(selectedHistory.abierto_en) }}<br>{{ time(selectedHistory.abierto_en) }}</dd></div>
+          <div><dt>Cierre</dt><dd>{{ date(selectedHistory.cerrado_en) }}<br>{{ time(selectedHistory.cerrado_en) }}</dd></div>
+          <div v-if="selectedHistory.observaciones" class="shift-wide"><dt>Observaciones de apertura</dt><dd>{{ selectedHistory.observaciones }}</dd></div>
+        </dl>
+
+        <h3>Resumen de cobros</h3>
+        <table class="shift-voucher-amounts">
+          <thead><tr><th scope="col">Concepto</th><th scope="col">Monto</th></tr></thead>
+          <tbody>
+            <tr v-for="[label, key] in summaryRows.filter(([, key]) => key !== 'total')" :key="key">
+              <th scope="row">{{ label }}</th><td>{{ recordedMoney(selectedHistory[key]) }}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Conciliación de efectivo</h3>
+        <dl class="shift-voucher-reconciliation">
+          <div><dt>Efectivo esperado</dt><dd>{{ recordedMoney(selectedHistory.efectivo_esperado) }}</dd></div>
+          <div><dt>Efectivo contado</dt><dd>{{ recordedMoney(selectedHistory.efectivo_contado) }}</dd></div>
+          <div><dt>Fondo retenido</dt><dd>{{ recordedMoney(selectedHistory.fondo_retenido) }}</dd></div>
+          <div><dt>Efectivo entregado</dt><dd>{{ recordedMoney(selectedHistory.efectivo_entregado) }}</dd></div>
+        </dl>
+
+        <details v-if="Array.isArray(selectedHistory.pendientes_relevo)" class="shift-voucher-pending">
+          <summary>Pendientes al cerrar ({{ selectedHistory.pendientes_relevo.length }})</summary>
+          <ul v-if="selectedHistory.pendientes_relevo.length">
+            <li v-for="row in selectedHistory.pendientes_relevo" :key="row.id">{{ row.folio }} · Mesa {{ row.mesa }} · {{ money.format(row.total) }}</li>
+          </ul>
+          <p v-else>Sin cuentas pendientes al cerrar.</p>
+        </details>
+
+        <dl class="shift-voucher-total"><dt>Total cobrado</dt><dd>{{ recordedMoney(selectedHistory.total) }}</dd></dl>
+        <p v-if="historyError" class="field-error" role="alert">{{ historyError }}</p>
+        <footer class="shift-actions shift-voucher-footer">
+          <button type="button" class="primary-button" @click="downloadClose(selectedHistory)"><IconoAplicacion name="download" />Descargar cierre (PDF)</button>
+        </footer>
+      </template>
+      <p v-else>El cierre ya no está disponible.</p>
+    </article>
+  </dialog>
 
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
   <dialog ref="dialog" class="cart-confirm-dialog shift-dialog" aria-labelledby="shift-dialog-title" @cancel="busy && $event.preventDefault()">
@@ -391,6 +444,81 @@ h3 { font-size: 1rem; }
 .shift-table-region :is(th, td) { padding: 8px; text-align: start; border-bottom: 1px solid var(--cash-border); }
 .shift-table-region thead { background: #c91930; color: white; }
 .shift-table-region td:last-child { white-space: nowrap; }
+.shift-history-action { min-height: 44px; }
+.shift-voucher-view.secondary-button {
+  --view-ink: #23479a;
+  --view-bg: #e9efff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-inline: 12px;
+  border: 1px solid var(--view-ink);
+  background: var(--view-bg);
+  color: var(--view-ink);
+  font-weight: 650;
+}
+.shift-voucher-view.secondary-button:hover { filter: brightness(.94); }
+:global(html[data-theme="dark"]) .shift-voucher-view.secondary-button {
+  --view-ink: #c6d5ff;
+  --view-bg: #25375c;
+}
+.shift-voucher-dialog {
+  width: min(38rem, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cash-ink);
+  overflow: hidden;
+}
+.shift-voucher-dialog::backdrop { background: #17243d55; }
+.shift-voucher {
+  box-sizing: border-box;
+  max-height: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: calc(12px + var(--ticket-edge, 8px)) clamp(12px, 3vw, 20px);
+  background: var(--cash-surface);
+}
+.shift-voucher-heading, .shift-voucher-reconciliation { border-bottom: 1px dashed var(--cash-border); }
+.shift-voucher-heading { padding-bottom: 8px; }
+.shift-voucher-heading h2 { margin: 0; font-size: clamp(1.25rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
+.shift-voucher-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 10px;
+  background: var(--cash-soft);
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+}
+.shift-voucher-facts dt { color: var(--cash-muted); font-size: .82rem; }
+.shift-voucher dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.shift-voucher-amounts {
+  width: 100%;
+  margin-bottom: 14px;
+  border-spacing: 0;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.shift-voucher-amounts thead { background: #c91930; color: #fff; }
+.shift-voucher-amounts :is(th, td) { text-align: start; padding: 8px; }
+.shift-voucher-amounts tbody tr + tr > * { border-top: 1px solid var(--cash-border); }
+.shift-voucher-amounts tr > :last-child { text-align: end; }
+.shift-voucher-reconciliation { display: grid; gap: 6px; padding: 0 8px 10px; }
+.shift-voucher-reconciliation > div, .shift-voucher-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.shift-voucher-pending { background: var(--cash-soft); padding: 8px 10px; border-radius: 8px; }
+.shift-voucher-pending summary { font-weight: 650; cursor: pointer; }
+.shift-voucher-total { padding: 10px; background: var(--cash-tint); border-radius: 8px; font-weight: 750; }
+.shift-voucher-footer { border-top: 1px dashed var(--cash-border); padding-top: 12px; }
+@media (max-width: 540px) {
+  .shift-voucher-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.shift-history-action svg { width: 16px; height: 16px; }
 .shift-table-region .chosen { background: var(--cash-tint); }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «turno». */
 .shift-link { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; min-height: 44px; }
@@ -398,7 +526,7 @@ h3 { font-size: 1rem; }
 .shift-summary div { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; padding: 4px; }
 .shift-summary dt { display: inline-flex; align-items: center; gap: 6px; }
 .shift-summary svg, .shift-actions svg { width: 16px; height: 16px; flex: none; }
-.shift-summary dd { margin: 0; font-weight: 650; }
+.shift-summary dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .shift-summary .total, .shift-total { padding: 8px; border-radius: 7px; background: var(--cash-tint); }
 /* Ajusta los colores y bordes de «turno · total». */
 .shift-total.balanced { color: #137347; background: #e5f6ec; }

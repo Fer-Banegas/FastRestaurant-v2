@@ -6,10 +6,11 @@ const emit=defineEmits(['update:search','select'])
 const {session,logout}=useAuth()
 const route=useRoute()
 const unreadNotifications=ref(0)
-const {canPreviewInventory,canReadInventory,canViewCashier,hasPermission}=usePermissions()
-// Activa este valor para volver a mostrar Caja en la navegación.
-const showCashierInSidebar = false
-const showCashier = computed(() => showCashierInSidebar && canViewCashier.value)
+const archiveFailed = ref(false)
+function reportArchiveFailure() { archiveFailed.value = true }
+onMounted(() => window.addEventListener('fastrestaurant:pdf-archive-failed', reportArchiveFailure))
+onBeforeUnmount(() => window.removeEventListener('fastrestaurant:pdf-archive-failed', reportArchiveFailure))
+const {canPreviewInventory,canReadInventory,canViewCashier:showCashier,hasPermission}=usePermissions()
 const canCountOrders = computed(() =>
   hasPermission('pedidos.ver_propios') || hasPermission('pedidos.ver_sucursal'))
 const { data: activeOrders, refresh: refreshActiveOrders } = useFetch('/api/pedidos/cuentas/activas/contador', {
@@ -167,6 +168,10 @@ async function signOut(){
           </details>
         </div>
       </header>
+      <div v-if="archiveFailed" class="pdf-archive-notice" role="alert">
+        No se pudo guardar una copia del PDF en el servidor.
+        <button type="button" class="text-button" @click="archiveFailed = false">Cerrar aviso</button>
+      </div>
       <slot />
     </div>
   </div>

@@ -2,12 +2,12 @@
 import {readCashShifts,writeCashShift} from '../repositories/cash-shift.repository.js';
 import {registerCashierPayment} from '../repositories/cashier-payment.repository.js';
 import {getTestAccount,addTestConsumption,printTestAccount} from '../repositories/test-accounts.repository.js';
-import {listOrderHistory,getOrderHistoryDetail,printExternalOrderDocument,getOrderAccount,listActiveAccounts,countActiveAccounts,countPendingCashierAccounts,listPendingCashierAccounts,getPendingCashierAccount,listPaidCashierAccounts,getPaidCashierAccount,getTransferAttachment,printInternalCashierReceipt,requestPrebill,finishAccountService} from '../repositories/active-accounts.repository.js';
+import {listOrderHistory,getOrderHistoryDetail,printHistoricalCommand,printExternalOrderDocument,getOrderAccount,listActiveAccounts,countActiveAccounts,countPendingCashierAccounts,listPendingCashierAccounts,getPendingCashierAccount,listPaidCashierAccounts,getPaidCashierAccount,getTransferAttachment,printInternalCashierReceipt,requestPrebill,finishAccountService} from '../repositories/active-accounts.repository.js';
 import {requestKitchenPrint} from '../repositories/kitchen-print.repository.js';
 import {cancelTableReservation,listUpcomingTableReservations,reserveOrderTable} from '../repositories/order-draft.repository.js';
 import * as drafts from '../controllers/order-draft.controller.js';
 import {Router} from 'express';
-import {requireBrowserIntent,requireSession} from '../middleware/auth.js';
+import {requireBrowserIntent,requirePermission,requireSession} from '../middleware/auth.js';
 import {canDispatchKitchenPilot,dispatchKitchenPilot,pilotProduct} from '../repositories/order-kitchen-pilot.repository.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
 import {holdOrder,sendOrder,discardHeldOrder} from '../repositories/order-kitchen.repository.js';
@@ -41,6 +41,8 @@ router.get('/cuentas/activas/contador',operational(countActiveAccounts));
 router.get('/externos/activos/:id',operational((session,_body,req)=>getOrderHistoryDetail(session,req.params.id,'external-active')));
 router.post('/externos/:id/imprimir',requireBrowserIntent,operational((session,body,req)=>printExternalOrderDocument(session,req.params.id,body)));
 router.get('/historial',operational((session,_body,req)=>listOrderHistory(session,req.query.pagina,req.query)));
+router.get('/historial/recientes/:id',requirePermission('dashboard.ver'),
+  operational((session,_body,req)=>getOrderHistoryDetail(session,req.params.id,'dashboard')));
 router.get('/historial/:id',operational((session,_body,req)=>getOrderHistoryDetail(session,req.params.id)));
 /* Consulta las cajas asignadas, los turnos propios, los cierres de la sucursal y los cobros recientes del turno. */
 router.get('/caja/turnos',operational(readCashShifts));
@@ -82,7 +84,11 @@ router.post('/cuentas/:id/terminar-servicio',requireBrowserIntent,operational((s
 /* Aparta los insumos del borrador para que puedan usarse al confirmar el pedido. */
 router.put('/operativo/apartado',requireBrowserIntent,operational((session,body)=>holdOrder(session,body)));
 /* Recibe una solicitud para crear o ejecutar lo solicitado en «/comandas/imprimir». */
-router.post('/comandas/imprimir',requireBrowserIntent,operational(requestKitchenPrint));
+router.post('/comandas/imprimir',requireBrowserIntent,operational((session,body)=>{
+  if (body?.orderId === undefined && body?.commandId === undefined) return requestKitchenPrint(session,body);
+  if (body.destination !== 'kitchen' || body.operation !== undefined) throw new ReceiptError(400,'Solicitud de impresión inválida.');
+  return printHistoricalCommand(session,body.orderId,body.commandId,body);
+}));
 /* Confirma el pedido junto con sus comandas y movimientos de inventario en una sola transacción. */
 router.post('/operativo/enviar',requireBrowserIntent,operational((session,body)=>sendOrder(session,body)));
 /* Suelta los apartados cuando el usuario descarta el borrador. */

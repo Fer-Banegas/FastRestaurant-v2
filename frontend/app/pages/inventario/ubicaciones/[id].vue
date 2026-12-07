@@ -227,7 +227,7 @@ async function exportLocation(action){
    if(typeof android?.imprimir==='function')android.imprimir(html)
    else printInventoryHtml(html)
   }else{
-   const pdf=await inventoryTablePdf({title,details:[`Sucursal: ${branch}`,`Fecha y hora de generación: ${generated}`,`Filtro: ${filter}`],columns:cols,records,widths:[28,75,132,89,78,104,104,106,86,110,88],compactReceipt:true,wrapAllCells:true,summary,footer,signatures:[['Generado por',author]]})
+   const pdf=await inventoryTablePdf({title,archiveSection:'inventario-existencias',details:[`Sucursal: ${branch}`,`Fecha y hora de generación: ${generated}`,`Filtro: ${filter}`],columns:cols,records,widths:[28,75,132,89,78,104,104,106,86,110,88],compactReceipt:true,wrapAllCells:true,summary,footer,signatures:[['Generado por',author]]})
    if(action==='share'){
     if(typeof android?.compartirPdf==='function'){
      const reader=new FileReader()

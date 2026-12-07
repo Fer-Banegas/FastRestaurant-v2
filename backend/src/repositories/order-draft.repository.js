@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 import { isHondurasPhone } from '../../../shared/honduras-phone.mjs';
 /* Este archivo reúne los borradores de pedido, sus reglas y su recuperación. */
 import {tableHeldByOtherDraft,tableReservationBlocked,tableReservationStart} from './table-reservation-window.js';
@@ -14,12 +15,12 @@ async function ownerLock(c,s){await c.query('SELECT pg_advisory_xact_lock(hashte
 async function latest(c,s){return (await c.query("SELECT * FROM borradores_pedido WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 ORDER BY (estado='activo') DESC,actualizado_en DESC,operacion LIMIT 1 FOR UPDATE",args(s))).rows[0];}
 /* Abre una transacción para agrupar los cambios y revertirlos juntos si falla uno de los pasos. */
 async function transaction(s,fn,connection,{readOnly=false,prepareDraft=!readOnly}={}){
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Borradores de pedidos habilitados únicamente en test.');
+ if(!hasCapability('orders'))throw new ReceiptError(403,'Borradores de pedidos habilitados para este entorno.');
  const c=connection??await pool.connect();
  try{
   if(!connection)await c.query(readOnly?'BEGIN READ ONLY':'BEGIN');
   const identity=(await c.query('SELECT current_database() db,current_user usuario')).rows[0];
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('orders', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   const codes=(await c.query(`SELECT DISTINCT p.codigo FROM usuarios_sucursales_roles a JOIN usuarios u ON (u.empresa_id,u.id)=(a.empresa_id,a.usuario_id) AND u.activo JOIN roles r ON (r.empresa_id,r.id)=(a.empresa_id,a.rol_id) AND r.activo JOIN roles_permisos rp ON (rp.empresa_id,rp.rol_id)=(r.empresa_id,r.id) JOIN permisos p ON (p.empresa_id,p.id)=(rp.empresa_id,rp.permiso_id) WHERE a.empresa_id=$1 AND a.sucursal_id=$2 AND a.usuario_id=$3 AND a.activo`,args(s))).rows.map(p=>p.codigo);
   if(!codes.includes('dashboard.ver')||!codes.some(p=>['pedidos.ver_propios','pedidos.ver_sucursal'].includes(p)))throw new ReceiptError(403,'No tienes permiso para preparar pedidos.');
   if(prepareDraft){
@@ -41,7 +42,7 @@ export async function getOrderDraft(s,operation=null,connection){
 /* Prepara los datos de lista, pedido que usa esta operación. */
 export async function listOrderTables(s,connection) {
  if(process.env.DB_NAME==='fastrestaurant_v2_dev')return {tables:null};
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Destino no autorizado.');
+ if(!hasCapability('orders'))throw new ReceiptError(403,'Destino no autorizado.');
  return transaction(s,async (c,codes)=>{
   const { rows }=await c.query(`
    SELECT m.numero,m.numero_area,m.capacidad,m.area_id,a.nombre AS ubicacion,
@@ -310,6 +311,9 @@ export async function completeOrderDraft(c,s,operation,result,draft){
 }
 /* Completa los datos que corresponden a pedido, vista previa. */
 export async function finishOrderPreview(s,command,connection){return transaction(s,async c=>{
+ if (process.env.FASTRESTAURANT_DB_PROFILE === 'production') {
+  throw new ReceiptError(403,'La finalización de vistas previas está reservada para pruebas.');
+ }
  const r=await lockOrderDraft(c,s,command.revision,command.operation);
  if(r.contenido.accountId)throw new ReceiptError(409,'Los consumos de una cuenta requieren envío operativo a cocina.');
  if(!r.contenido.lines.length)throw new ReceiptError(400,'Agrega productos antes de finalizar la vista previa.');

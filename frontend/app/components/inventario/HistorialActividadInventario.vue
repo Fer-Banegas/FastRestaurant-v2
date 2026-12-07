@@ -134,7 +134,7 @@ async function exportReport(action,report,message){
    downloadStatus(inventoryTableXlsx([[title],...metadata.map(value=>[value])],columns,rows),name.replace(/\.pdf$/,'.xlsx'))
    return
   }
-  const file=await inventoryTablePdf({title,details:metadata,columns,records:rows,widths,footer:'FastRestaurant · Historial de inventario'})
+  const file=await inventoryTablePdf({title,details:metadata,columns,records:rows,widths,archiveSection:isTransfer.value?'inventario-transferencias':'inventario-bajas',footer:'FastRestaurant · Historial de inventario'})
   if(action==='preview'){
    if(!detailDialog.value?.open || !pdfDialog.value)return
    clearPdfPreview()

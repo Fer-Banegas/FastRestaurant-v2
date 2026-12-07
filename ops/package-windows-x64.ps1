@@ -62,6 +62,7 @@ try {
     Copy-Item backend/package.json,backend/pnpm-lock.yaml "$stage/backend"
     Copy-Item backend/src "$stage/backend" -Recurse
     Copy-Item shared "$stage/shared" -Recurse
+    Copy-Item ops/winsw "$stage/winsw" -Recurse
     $nitro = Get-Content -LiteralPath 'frontend/.output/nitro.json' -Raw | ConvertFrom-Json
     if ($nitro.preset -ne 'node-server') { throw 'Se requiere la salida Nitro node-server.' }
     Copy-Item frontend/.output "$stage/frontend" -Recurse

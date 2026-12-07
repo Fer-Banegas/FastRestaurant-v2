@@ -367,6 +367,7 @@ async function downloadLossReceipt(loss, preview = false) {
    ? ['Total de la baja',inventoryMoney(total)]
    : ['Total parcial · faltan costos',missingCosts===records.length?'Sin costos registrados':inventoryMoney(total)]
   const blob = await inventoryTablePdf({
+    archiveSection: 'inventario-bajas',
    title:loss.ubicacion ? `${title} - ${loss.ubicacion}` : title,
    details:[
     `Folio: ${loss.codigo}`, `Sucursal: ${session.value.sucursal.nombre}`,

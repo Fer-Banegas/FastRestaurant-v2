@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
+import { once } from 'node:events';
+import { pdfFromImages } from '../../../shared/raster-pdf.mjs';
+import { hashPassword } from '../../../backend/src/security/password.js';
 import { clientFor, identity, runProduction, structuralCatalog, transaction } from './control.mjs';
 import { database, migrator, owner, readBaseline, readMigrations, sha256 } from './integrity.mjs';
 import { app, backup, provisionRoles } from './roles.mjs';
@@ -35,8 +39,8 @@ try {
   const executable = name => join(resolve(bin),name + (process.platform === 'win32' ? '.exe' : ''));
   const run = (name,args,env=environment) => exec(executable(name),args,{env,windowsHide:true,maxBuffer:16*1024*1024});
   const bundle = await readBaseline(baselinePath,manifestHash);
-  const migrations = (await readMigrations()).slice(0,35);
-  if (migrations.at(-1)?.file !== securityMigration) throw new Error('Falta la migración de seguridad 035.');
+  const migrations = (await readMigrations()).slice(0,36);
+  if (migrations[34]?.file !== securityMigration || migrations[35]?.version !== '036') throw new Error('Falta la migración de seguridad 035.');
   for (const tool of ['initdb','pg_ctl','pg_dump','pg_restore']) {
     const {stdout} = await run(tool,['--version']);
     if (!/\(PostgreSQL\) 18\./.test(stdout)) throw new Error('Herramienta PostgreSQL incompatible.');
@@ -92,22 +96,51 @@ try {
     await reject(client.query('CREATE TABLE public.migrador_sin_asumir (id integer)'),'42501');
     await runProduction(client,maintenance,'install',bundle,migrations);
     const result = await runProduction(client,maintenance,'apply',bundle,migrations);
-    assert.deepEqual(result.applied,['035']);
+    assert.deepEqual(result.applied,['035','036']);
     assert.ok((await runProduction(client,maintenance,'verify',bundle,migrations)).security.privilegesSha256);
   });
-  mark('migrador restringido, instalación 034, aplicación y verificación 035');
+  mark('migrador restringido, instalación 034, aplicación y verificación 035/036');
 
+  const appPassword = password();
   const fixture = await withClient(maintenance,client=>transaction(client,async()=>{
     await client.query('SET LOCAL ROLE fastrestaurant_v2_owner');
     const make = async (sql,args=[]) => (await client.query(sql,args)).rows[0].id;
     const company = await make("INSERT INTO empresas(nombre) VALUES('Ensayo 2B') RETURNING id");
     const branch = await make("INSERT INTO sucursales(empresa_id,codigo,nombre) VALUES($1,'SEG','Ensayo') RETURNING id",[company]);
-    const user = await make("INSERT INTO usuarios(empresa_id,nombre_usuario,nombre_completo,hash_contrasena) VALUES($1,'ensayo','Ensayo',repeat('0',64)) RETURNING id",[company]);
+    const user = await make("INSERT INTO usuarios(empresa_id,nombre_usuario,nombre_completo,hash_contrasena) VALUES($1,'ensayo','Ensayo',$2) RETURNING id",[company,await hashPassword(appPassword)]);
     const role = await make("INSERT INTO roles(empresa_id,codigo,nombre) VALUES($1,'ensayo','Ensayo') RETURNING id",[company]);
     await client.query('INSERT INTO usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)',[company,branch,user,role]);
-    return {company,branch,user};
+    const permission = await make("INSERT INTO permisos(empresa_id,codigo,descripcion) VALUES($1,'dashboard.ver','Ensayo') RETURNING id",[company]);
+    await client.query('INSERT INTO roles_permisos(empresa_id,rol_id,permiso_id) VALUES($1,$2,$3)',[company,role,permission]);
+    const inventory = await make("INSERT INTO permisos(empresa_id,codigo,descripcion) VALUES($1,'inventario.ver','Ensayo') RETURNING id",[company]);
+    await client.query('INSERT INTO roles_permisos(empresa_id,rol_id,permiso_id) VALUES($1,$2,$3)',[company,role,inventory]);
+    const station = await make("INSERT INTO estaciones_cocina(empresa_id,sucursal_id,nombre) VALUES($1,$2,'Cocina') RETURNING id",[company,branch]);
+    const order = await make(`INSERT INTO pedidos(empresa_id,sucursal_id,codigo,tipo,creado_por,tomado_por,modificado_por,clave_operacion)
+      VALUES($1,$2,'ENSAYO-HIST','pickup',$3,$3,$3,gen_random_uuid()) RETURNING id`,[company,branch,user]);
+    const command = await make(`INSERT INTO comandas(empresa_id,sucursal_id,pedido_id,estacion_id,enviado_por,enviado_en,revision,clave_operacion)
+      VALUES($1,$2,$3,$4,$5,clock_timestamp(),1,gen_random_uuid()) RETURNING id`,[company,branch,order,station,user]);
+    const tableSession = await make(`INSERT INTO sesiones_mesa(empresa_id,sucursal_id,abierta_por,personas)
+      VALUES($1,$2,$3,1) RETURNING id`,[company,branch,user]);
+    const local = await make(`INSERT INTO pedidos(empresa_id,sucursal_id,codigo,tipo,sesion_mesa_id,
+      creado_por,tomado_por,modificado_por,clave_operacion)
+      VALUES($1,$2,'ENSAYO-PRE','local',$4,$3,$3,$3,gen_random_uuid()) RETURNING id`,
+    [company,branch,user,tableSession]);
+    const drafts = [];
+    for (const real of [false,true]) {
+      drafts.push((await client.query(`INSERT INTO borradores_pedido
+        (empresa_id,sucursal_id,usuario_id,estado,resultado)
+        VALUES($1,$2,$3,'finalizado',$4) RETURNING operacion`,
+      [company,branch,user,{real,impresion:{real,number:'ENSAYO',groups:[],count:0}}])).rows[0].operacion);
+    }
+    return {company,branch,user,order,command,local,drafts};
   }));
   await withClient(runtime,async client=>{
+    assert.equal((await client.query('SELECT public.fastrestaurant_runtime_ready() AS ready')).rows[0].ready,true);
+    for (const [table,column] of Object.entries({cajas:'id',cajas_usuarios:'caja_id',cajas_metodos_pago:'caja_id',
+      metodos_pago:'id',estaciones_cocina:'id',lotes_insumos:'id'})) {
+      await client.query(`SELECT ${column} FROM public.${table} FOR SHARE`);
+      await reject(client.query(`UPDATE public.${table} SET ${column}=${column} WHERE false`),'42501');
+    }
     for (const sql of ['CREATE TABLE public.prohibida(id int)','CREATE TEMP TABLE prohibida(id int)',
       'ALTER TABLE public.areas_mesas DISABLE TRIGGER auditar','DROP TABLE public.areas_mesas',
       'TRUNCATE public.areas_mesas','SET ROLE fastrestaurant_v2_owner','SELECT public.auditar_cambio()',
@@ -155,7 +188,88 @@ try {
   });
   mark('rollback ante falta real de permiso de escritura del auditor');
 
-  const later = {version:'036',file:'036_ensayo_seguridad.sql',sql:'CREATE TABLE public.fr_security_future(id int PRIMARY KEY);'};
+  const kitchenSecret = password(), prebillSecret = password();
+  const config = [
+    {company:fixture.company,branch:fixture.branch,destination:'kitchen',sha256:sha256(kitchenSecret)},
+    {company:fixture.company,branch:fixture.branch,destination:'prebill',sha256:sha256(prebillSecret)},
+  ];
+  const archiveDirectory = join(directory,'pdf');
+  Object.assign(process.env,{NODE_ENV:'production',HOST:host,DB_HOST:host,DB_PORT:String(port),DB_NAME:database,
+    DB_USER:runtime.user,DB_PASSWORD:runtime.password,FASTRESTAURANT_DB_PROFILE:'production',
+    FASTRESTAURANT_PRODUCTION_CAPABILITIES:'orders,printing,pdf-archive',FASTRESTAURANT_PRINT_AGENTS:JSON.stringify(config),
+    FASTRESTAURANT_DOCUMENT_ARCHIVE_DIR:archiveDirectory});
+  const {pool} = await import('../../../backend/src/config/database.js');
+  const {default: api} = await import('../../../backend/src/app.js');
+  const printer = await import('../../../backend/src/repositories/kitchen-print.repository.js');
+  const http = createHttpServer(api);
+  try {
+    http.listen(0,host);
+    await once(http,'listening');
+    const url = 'http://'+host+':'+http.address().port+'/api';
+    assert.equal((await fetch(url+'/health/ready')).status,200);
+    const headers = {'Content-Type':'application/json','X-FastRestaurant-Request':'1'};
+    const login = await fetch(url+'/auth/login',{method:'POST',headers,
+      body:JSON.stringify({identifier:'ensayo',password:appPassword})});
+    assert.equal(login.status,200);
+    const cookie = login.headers.get('set-cookie');
+    assert.match(cookie,/HttpOnly/i);
+    assert.match(cookie,/Secure/i);
+    assert.equal((await fetch(url+'/auth/me',{headers:{Cookie:cookie.split(';')[0]}})).status,200);
+    assert.equal((await fetch(url+'/pedidos/caja/turnos',{headers:{Cookie:cookie.split(';')[0]}})).status,403);
+    assert.deepEqual(await (await fetch(url+'/pedidos/piloto/estado',{headers:{Cookie:cookie.split(';')[0]}})).json(),{product:null});
+    mark('HTTP readiness, autenticación, cookie Secure y rechazo de Caja desactivada y del piloto');
+
+    const actor = {empresa_id:fixture.company,sucursal_id:fixture.branch,usuario_id:fixture.user};
+    const key = randomUUID();
+    for (let attempt=0;attempt<2;attempt++) {
+      assert.deepEqual(await printer.queueHistoricalKitchenCopy(actor,fixture.order,fixture.command,key,['ENSAYO']),{queued:true});
+    }
+    const claim = secret => fetch(url+'/impresion/agente/siguiente',{method:'POST',headers:{Authorization:'Bearer '+secret}});
+    assert.equal((await claim(prebillSecret)).status,204);
+    const kitchen = await claim(kitchenSecret);
+    assert.equal(kitchen.status,200);
+    const job = await kitchen.json();
+    assert.ok(Buffer.from(job.payload,'base64').includes(Buffer.from('REIMPRESION')));
+    await pool.query("UPDATE cola_comandas_lan SET tomado_en=clock_timestamp()-interval '3 minutes' WHERE id=$1",[job.id]);
+    assert.equal((await claim(kitchenSecret)).status,204);
+    assert.equal((await pool.query('SELECT estado FROM cola_comandas_lan WHERE id=$1',[job.id])).rows[0].estado,'incierto');
+    const currentPrint = operation => fetch(url+'/pedidos/comandas/imprimir',{method:'POST',
+      headers:{...headers,Cookie:cookie.split(';')[0]},
+      body:JSON.stringify({operation,destination:'kitchen',key:randomUUID()})});
+    assert.equal((await currentPrint(fixture.drafts[0])).status,404);
+    assert.equal((await currentPrint(fixture.drafts[1])).status,200);
+    const currentKitchen = await claim(kitchenSecret);
+    assert.equal(currentKitchen.status,200);
+    assert.ok(Buffer.from((await currentKitchen.json()).payload,'base64').includes(Buffer.from('ORDEN DE COCINA')));
+
+    const prebill = await printer.queuePrebillStationTicket(pool,actor,fixture.local,randomUUID(),['PRECUENTA ENSAYO']);
+    assert.equal((await claim(kitchenSecret)).status,204);
+    const prebillClaim = await claim(prebillSecret);
+    assert.equal(prebillClaim.status,200);
+    assert.equal((await prebillClaim.json()).id,prebill.id);
+    const finish = secret => fetch(url+'/impresion/agente/'+prebill.id+'/resultado',{method:'POST',
+      headers:{...headers,Authorization:'Bearer '+secret},body:JSON.stringify({status:'enviado',spoolJob:1})});
+    assert.equal((await finish(kitchenSecret)).status,409);
+    assert.equal((await finish(prebillSecret)).status,204);
+    assert.equal((await finish(prebillSecret)).status,204);
+    mark('Cocina histórica, reintento idempotente, recuperación incierta y precuenta con destino separado');
+
+    const pdf = Buffer.from(await pdfFromImages([{width:1,height:1,bytes:Uint8Array.of(255,216,255,217)}]).arrayBuffer());
+    const archive = section => fetch(url+'/documentos/pdf/'+section,{method:'POST',headers:{
+      ...headers,'Content-Type':'application/pdf',Cookie:cookie.split(';')[0],
+    },body:pdf});
+    assert.equal((await archive('comprobantes-internos-de-cobro')).status,403);
+    assert.equal((await archive('inventario-ingresos')).status,204);
+    const files = (await readdir(archiveDirectory,{recursive:true})).filter(file=>file.endsWith('.pdf'));
+    assert.equal(files.length,1);
+    assert.deepEqual(await readFile(join(archiveDirectory,files[0])),pdf);
+    mark('PDF HTTP privado por sucursal, bytes conservados y permiso prohibido rechazado');
+  } finally {
+    await new Promise(resolveClose=>http.close(resolveClose));
+    await pool.end();
+  }
+
+  const later = {version:'037',file:'037_ensayo_seguridad.sql',sql:'CREATE TABLE public.fr_security_future(id int PRIMARY KEY);'};
   later.sha256=sha256(later.sql);
   const future = [...migrations,later];
   await withClient(maintenance,async client=>{
@@ -182,7 +296,7 @@ try {
     });
     await runProduction(client,maintenance,'verify',bundle,future);
   });
-  mark('migración futura 036 y detección de PUBLIC en tabla y columna');
+  mark('migración futura 037 y detección de PUBLIC en tabla y columna');
 
   await withClient(reader,async client=>{
     await reject(client.query('INSERT INTO public.fr_security_future VALUES (1)'),'42501');

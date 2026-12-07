@@ -1,6 +1,8 @@
 /* Este archivo reúne las rutas de la API, los límites de solicitudes y las respuestas de error comunes. */
 import kitchenPrintAgentRoutes from './routes/kitchen-print-agent.routes.js';
 import express from 'express';
+import { hasCapability } from './config/database-profile.js';
+import documentArchiveRoutes from './routes/document-archive.routes.js';
 import menuRoutes from './routes/menu.routes.js';
 import inventoryRoutes from './routes/inventory.routes.js';
 import authRoutes from './routes/auth.routes.js';
@@ -18,6 +20,16 @@ app.use('/api',(_req,res,next)=>{
   next();
 });
 app.get('/api/health/ready', readiness());
+const productionCapability = capability => (_req, res, next) => {
+  if (process.env.FASTRESTAURANT_DB_PROFILE !== 'production' || hasCapability(capability)) return next();
+  return res.status(403).json({ message: 'Operación no habilitada en esta instalación.' });
+};
+app.use('/api/pedidos/caja', productionCapability('cashier'));
+app.use('/api/pedidos', productionCapability('orders'));
+app.use('/api/inventario', productionCapability('inventory'));
+app.use('/api/menu', productionCapability('menu'));
+app.use('/api/reportes', productionCapability('reports'));
+
 /* Aplica un límite propio al contenido JSON que recibe /api/inventario/recepciones. */
 app.use('/api/inventario/recepciones',express.json({limit:'11mb'}));
 /* Aplica un límite propio al contenido JSON que recibe /api/inventario/catalogo/importar. */
@@ -33,6 +45,7 @@ app.use('/api/menu',express.json({limit:'5mb'}));
 /* Aplica un límite propio al contenido JSON que recibe /api/pedidos/caja/:id/cobro. */
 app.use('/api/pedidos/caja/:id/cobro',express.json({limit:'7mb'}));
 /* Aplica el límite general de JSON a las rutas que no tienen uno propio. */
+app.use('/api/documentos/pdf',documentArchiveRoutes);
 app.use(express.json({limit:'8kb'}));
 /* Conecta las solicitudes de /api/menu con su grupo de rutas. */
 app.use('/api/menu',menuRoutes);

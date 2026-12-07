@@ -286,7 +286,7 @@ function outgoingPdf(receipt) {
  if (preparedReport !== receipt) {
   preparedReport = receipt
   const r = receipt
-  preparedPdf = inventoryTablePdf({title:r.title,detailFontSize:24,details:[...r.details,'Solo rebaja el origen. Destino previsto; sin ingreso automático.'],columns:outgoingColumns,records:r.records,sections:[{title:'Registro manual de resultados · completar por el comercio',columns:['Insumo / cantidad','Producto obtenido','Cantidad / unidad obtenida','Ubicación / fecha de ingreso','Folio / sobrante'],widths:[170,180,140,170,140],records:Array.from({length:outgoingResultRowCount},()=>Array(5).fill(''))}],widths:[85,180,95,65,65,90,100],footer:'Resultados e ingresos posteriores se registran manualmente por el comercio.',signatures:[['Entregado por',r.signer],['Recibido por','Nombre y firma: __________________']]})
+  preparedPdf = inventoryTablePdf({archiveSection:'inventario-salidas',title:r.title,detailFontSize:24,details:[...r.details,'Solo rebaja el origen. Destino previsto; sin ingreso automático.'],columns:outgoingColumns,records:r.records,sections:[{title:'Registro manual de resultados · completar por el comercio',columns:['Insumo / cantidad','Producto obtenido','Cantidad / unidad obtenida','Ubicación / fecha de ingreso','Folio / sobrante'],widths:[170,180,140,170,140],records:Array.from({length:outgoingResultRowCount},()=>Array(5).fill(''))}],widths:[85,180,95,65,65,90,100],footer:'Resultados e ingresos posteriores se registran manualmente por el comercio.',signatures:[['Entregado por',r.signer],['Recibido por','Nombre y firma: __________________']]})
   const pending = preparedPdf
   void pending.catch(() => {
    if (preparedPdf === pending) {

@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 import { customerNameError, isCustomerName } from '../../../shared/customer-name.mjs';
 import { hondurasPhoneError, isHondurasPhone } from '../../../shared/honduras-phone.mjs';
 /* Este archivo reúne el envío de pedidos a cocina y su impacto en el inventario. */
@@ -18,16 +19,16 @@ const fail=(message,status=409)=>{throw new ReceiptError(status,message)};
 const rows=async(c,sql,args)=>(await c.query(sql,args)).rows;
 
 /* Comprueba que el envío operativo esté habilitado para la base activa y para los permisos del usuario. */
-export const canSendOrder=s=>process.env.DB_NAME==='fastrestaurant_v2_test'&&s.branch.permisos.includes(permission);
+export const canSendOrder=s=>hasCapability('orders')&&s.branch.permisos.includes(permission);
 
 /* Abre una transacción para agrupar los cambios y revertirlos juntos si falla uno de los pasos. */
 async function transaction(s,action,work,connection){
- if(!canSendOrder(s))fail('Tu cuenta no tiene permiso para enviar pedidos a cocina en test.',403);
+ if(!canSendOrder(s))fail('Tu cuenta no tiene permiso para enviar pedidos a cocina para este entorno.',403);
  const c=connection??await pool.connect();
  try{
   if(!connection)await c.query('BEGIN');
   const [identity]=await rows(c,'SELECT current_database() db,current_user actor');
-  if(identity.db!=='fastrestaurant_v2_test'||identity.actor!=='fastrestaurant_v2_app')fail('Destino no autorizado.',403);
+  if(!matchesCapability('orders', identity.db, identity.actor))fail('Destino no autorizado.',403);
   await c.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo',$3,true)",[s.usuario_id,s.id||'',action]);
   await lockOrderInventory(c,s);
   const result=await work(c,[s.empresa_id,s.sucursal_id]);

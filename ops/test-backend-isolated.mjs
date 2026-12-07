@@ -7,7 +7,8 @@ const suites = [
   'inventory-entry-next-row', 'inventory-location-presentation', 'inventory-receipt-date',
   'inventory-receipt-state', 'inventory-receipt-storage-mode', 'kitchen-ticket-changes',
   'menu-photo', 'notification-popover-placement', 'order-composition-dialog',
-  'order-composition-pricing', 'order-composition', 'order-draft-client',
+  'order-composition-pricing', 'order-composition', 'order-draft-client', 'order-document-archive',
+  'database-profile',
   'recipe-add-picker', 'recipe-cost',
 ];
 

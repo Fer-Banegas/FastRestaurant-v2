@@ -2,7 +2,7 @@ name: Candidato Windows x64
 
 on:
   push:
-    branches: [codex/windows-x64-artifact]
+    branches: [codex/windows-x64-artifact, codex/fastrestaurant-production-candidate]
 
 permissions:
   contents: read

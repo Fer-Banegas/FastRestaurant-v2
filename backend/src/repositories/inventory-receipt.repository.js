@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne la recepción de insumos, su validación y la actualización de existencias. */
 import { compatibleConservation, conservationEnforced, conservationError } from '../services/inventory-conservation.js';
 import { assertAvailableSupplyName } from './inventory-supply-name.repository.js';
@@ -7,13 +8,13 @@ import {ReceiptError,validateReceiptDateWindow,validateReceiptStorageMode} from 
 /* Guarda la recepción, crea los movimientos de entrada y actualiza existencias antes de confirmar. */
 export async function receiveInventory(session,input,connection){
  if(input.rows.some(row=>row.minimo!==undefined&&row.minimo!==''))throw new ReceiptError(400,'El stock mínimo se administra exclusivamente desde Insumos.');
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'El registro de inventario está habilitado únicamente en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'El registro de inventario está habilitado para este entorno.');
  const c=connection??await pool.connect(),hash=createHash('sha256').update(JSON.stringify({...input,draftVersion:undefined})).digest('hex');
  const empresa=session.empresa_id,sucursal=session.sucursal_id,actor=session.usuario_id;
  const insert=async(table,row)=>{const keys=Object.keys(row);return(await c.query(`INSERT INTO ${table}(${keys.join(',')}) VALUES(${keys.map((_,i)=>'$'+(i+1)).join(',')}) RETURNING *`,Object.values(row))).rows[0]};
  try{
   if(!connection)await c.query('BEGIN');
-  const identity=(await c.query('SELECT current_database() AS db,current_user AS usuario')).rows[0];if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado');
+  const identity=(await c.query('SELECT current_database() AS db,current_user AS usuario')).rows[0];if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado');
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+empresa]);
   const permission=await c.query(`SELECT 1 FROM usuarios_sucursales_roles a JOIN usuarios u ON u.id=a.usuario_id AND u.empresa_id=a.empresa_id AND u.activo JOIN roles r ON r.id=a.rol_id AND r.empresa_id=a.empresa_id AND r.activo JOIN roles_permisos rp ON rp.rol_id=r.id AND rp.empresa_id=a.empresa_id JOIN permisos p ON p.id=rp.permiso_id AND p.empresa_id=a.empresa_id WHERE a.empresa_id=$1 AND a.sucursal_id=$2 AND a.usuario_id=$3 AND a.activo AND p.codigo='inventario.recibir'`,[empresa,sucursal,actor]);
   if(!permission.rowCount)throw new ReceiptError(403,'No tienes permiso para registrar recepciones.');

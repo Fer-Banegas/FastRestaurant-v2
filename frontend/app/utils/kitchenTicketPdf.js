@@ -1,12 +1,13 @@
 /* Este archivo reúne el funcionamiento de cocina ticket PDF. */
+import { archiveGeneratedPdf } from './archivePdf.client.js'
 import { kitchenTicketRows } from './kitchenEscPos.js'
 import { pdfFromImages, pdfPageSize } from './inventoryPdf.client.js'
 
 /* Prepara los datos de cocina, documento que usa esta operación. */
-export const kitchenTicketDocument = (order, destination) => ticketDocument(kitchenTicketRows(order, destination))
+export const kitchenTicketDocument = (order, destination) => ticketDocument(kitchenTicketRows(order, destination), undefined, { archiveSection: order.real ? 'comandas' : undefined })
 
 /* Prepara los datos de documento que usa esta operación. */
-export async function ticketDocument(lines, paperWidth = 227, { a4 = false } = {}) {
+export async function ticketDocument(lines, paperWidth = 227, { a4 = false, archiveSection } = {}) {
   const margin = a4 ? 102 : 20
   const rowsPerPage = a4 ? 44 : 90
   if (a4) lines = lines.flatMap(line => line.match(/.{1,58}(?:\s|$)|.{1,58}/gu) ?? [''])
@@ -46,5 +47,5 @@ export async function ticketDocument(lines, paperWidth = 227, { a4 = false } = {
       bytes: new Uint8Array(await image.arrayBuffer()),
     })
   }
-  return { pdf: pdfFromImages(pages), previews }
+  return { pdf: await archiveGeneratedPdf(pdfFromImages(pages), archiveSection), previews }
 }

@@ -67,6 +67,7 @@ const firstName=computed(()=>session.value?.usuario.nombre.split(' ')[0])
 const pages=computed(()=>Math.max(1,Math.ceil((data.value?.total || 0)/10)))
 const scope=computed(()=>data.value?.alcance==='propios'?'Tus pedidos':'Toda la sucursal')
 const stateNames={borrador:'Borrador',confirmado:'Pendiente',en_preparacion:'En preparación',listo:'Listo',servido:'Servido',pendiente_cobro:'Pendiente de cobro',finalizado:'Finalizado',cancelado:'Cancelado'}
+const recentOrderDetail = id => ({ path: '/pedidos/historial', query: { reciente: id } })
 const types={local:'Consumo en local',delivery:'Delivery',pickup:'Para llevar'}
 const money=value=>value===null || value===undefined?'—':new Intl.NumberFormat('es-HN',{style:'currency',currency:session.value?.moneda || 'HNL'}).format(value)
 const todayLabel=computed(()=>data.value?.actualizadoEn
@@ -221,8 +222,8 @@ function resetFilters(){search.value='';querySearch.value='';status.value='todos
                   </tr>
                 </thead>
                 <tbody v-preserve-table-scroll="data?.page ?? page">
-                  <tr v-for="order in data.orders" :key="order.id">
-                    <td><strong>#{{ order.folio || order.codigo }}</strong></td>
+                  <tr v-for="order in data.orders" :key="order.id" class="recent-order-row" @click="navigateTo(recentOrderDetail(order.id))">
+                    <td><NuxtLink class="recent-order-link" :to="recentOrderDetail(order.id)" @click.stop>#{{ order.folio || order.codigo }}</NuxtLink></td>
                     <td>{{ order.cliente_nombre || (order.mesa ? `Mesa ${order.mesa}` : 'Sin cliente') }}</td>
                     <td>{{ types[order.tipo] }}</td>
                     <td>{{ time(order.creado_en) }}</td>
@@ -257,6 +258,9 @@ function resetFilters(){search.value='';querySearch.value='';status.value='todos
 </template>
 
 <style scoped>
+.recent-order-row { cursor: pointer; }
+.recent-order-link { color: inherit; font-weight: 700; text-underline-offset: 3px; }
+
 .dashboard-main {
   --dashboard-surface: #fff;
   --dashboard-chart-track: #e6eaf2;

@@ -1,3 +1,4 @@
+import { hasCapability } from '../config/database-profile.js';
 /* Este archivo reúne la preparación, el envío y el seguimiento de trabajos de impresión. */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -11,10 +12,12 @@ import { compositionChanges, compositionChangeRows } from '../../../shared/order
 const destinations = ['kitchen', 'reception', 'prebill'];
 const digest = value => createHash('sha256').update(value).digest();
 const configuredAgents = () => {
+  if (process.env.FASTRESTAURANT_DB_PROFILE === 'production' && !hasCapability('printing')) return [];
   let config;
   try {
     config = JSON.parse(process.env.FASTRESTAURANT_PRINT_AGENTS ??
-      readFileSync(new URL('../../.env.print-agents.json', import.meta.url), 'utf8'));
+      (process.env.FASTRESTAURANT_DB_PROFILE === 'production' ? '[]'
+        : readFileSync(new URL('../../.env.print-agents.json', import.meta.url), 'utf8')));
   }
   catch { return []; }
   if (!Array.isArray(config)) return [];
@@ -90,7 +93,11 @@ export async function buildPrintSnapshot(client, s, draft, result) {
 /* Prepara los datos de cocina, impresión que usa esta operación. */
 export async function enqueueKitchenPrint(client, s, operation, target, key, order) {
   if (!routeConfigured(s, target)) return false;
-  const bytes = Buffer.from(kitchenEscPos(order, target));
+  return enqueueKitchenBytes(client, s, operation, target, key, kitchenEscPos(order, target));
+}
+
+async function enqueueKitchenBytes(client, s, operation, target, key, content) {
+  const bytes = Buffer.from(content);
   if (bytes.length > 65536) return false;
   await client.query(`INSERT INTO cola_comandas_lan (empresa_id,sucursal_id,usuario_id,operacion,destino,clave,contenido)
     VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (empresa_id,sucursal_id,usuario_id,operacion,destino,clave) DO NOTHING`,
@@ -98,15 +105,55 @@ export async function enqueueKitchenPrint(client, s, operation, target, key, ord
   return true;
 }
 
+export async function queueHistoricalKitchenCopy(s, orderId, commandId, key, lines) {
+  if (!routeConfigured(s, 'kitchen')) {
+    throw new ReceiptError(409, 'Configura la estación de Cocina para imprimir esta comanda.');
+  }
+  const { rows: [origin] } = await pool.query(`SELECT b.operacion, b.usuario_id
+    FROM comandas c
+    JOIN borradores_pedido b ON (b.empresa_id,b.sucursal_id,b.usuario_id,b.operacion)
+      =(c.empresa_id,c.sucursal_id,c.enviado_por,c.clave_operacion)
+    WHERE (c.empresa_id,c.sucursal_id,c.pedido_id,c.id)=($1,$2,$3,$4) AND b.estado='finalizado'`,
+  [s.empresa_id, s.sucursal_id, orderId, commandId]);
+  if (!origin && process.env.FASTRESTAURANT_DB_PROFILE === 'production') {
+    const bytes = Buffer.from(encodeTicketLines(['COPIA - REIMPRESION', ...lines]));
+    if (bytes.length > 65536) throw new ReceiptError(409, 'La comanda excede el tamaño máximo de impresión.');
+    const {rows} = await pool.query(`INSERT INTO cola_comandas_lan
+      (empresa_id,sucursal_id,usuario_id,comanda_historica_id,destino,clave,contenido)
+      SELECT empresa_id,sucursal_id,$5,id,'kitchen',$6,$7 FROM comandas
+      WHERE (empresa_id,sucursal_id,pedido_id,id)=($1,$2,$3,$4)
+      ON CONFLICT (empresa_id,sucursal_id,comanda_historica_id,clave)
+        WHERE comanda_historica_id IS NOT NULL DO NOTHING RETURNING id`,
+    [s.empresa_id, s.sucursal_id, orderId, commandId, s.usuario_id, key, bytes]);
+    if (!rows.length) {
+      const {rowCount} = await pool.query(`SELECT 1 FROM cola_comandas_lan q JOIN comandas c
+          ON (c.empresa_id,c.sucursal_id,c.id)=(q.empresa_id,q.sucursal_id,q.comanda_historica_id)
+        WHERE (q.empresa_id,q.sucursal_id,c.pedido_id,c.id,q.clave)=($1,$2,$3,$4,$5)
+          AND q.destino='kitchen'`,[s.empresa_id,s.sucursal_id,orderId,commandId,key]);
+      if (!rowCount) throw new ReceiptError(404, 'Comanda no disponible.');
+    }
+    return {queued:true};
+  }
+  if (!origin) throw new ReceiptError(409, 'La comanda no tiene un origen compatible con la cola de Cocina.');
+
+  // La referencia de la cola conserva el borrador y su usuario original.
+  const source = { ...s, usuario_id: origin.usuario_id };
+  if (!await enqueueKitchenBytes(pool, source, origin.operacion, 'kitchen', key,
+    encodeTicketLines(['COPIA - REIMPRESION', ...lines]))) {
+    throw new ReceiptError(409, 'La comanda excede el tamaño máximo de impresión.');
+  }
+  return { queued: true };
+}
+
 /* Solicita los datos que corresponden a cocina, impresión. */
 export async function requestKitchenPrint(s, { operation, destination, key } = {}) {
   if (!draftUuid(operation) || !draftUuid(key) || !['kitchen','reception'].includes(destination)) {
     throw new ReceiptError(400, 'Solicitud de impresión inválida.');
   }
-  const { rows: [draft] } = await pool.query(`SELECT resultado->'impresion' AS ticket
+  const { rows: [draft] } = await pool.query(`SELECT resultado->'impresion' AS ticket, resultado->>'real' AS real
     FROM borradores_pedido WHERE empresa_id=$1 AND sucursal_id=$2 AND usuario_id=$3 AND operacion=$4 AND estado='finalizado'`,
   [...scope(s), operation]);
-  if (!draft?.ticket) throw new ReceiptError(404, 'No hay una comanda guardada para este pedido.');
+  if (!draft?.ticket || (process.env.FASTRESTAURANT_DB_PROFILE === 'production' && draft.real !== 'true')) throw new ReceiptError(404, 'No hay una comanda guardada para este pedido.');
   if (!await enqueueKitchenPrint(pool, s, operation, destination, key, draft.ticket)) {
     throw new ReceiptError(409, 'No hay una ruta de impresión disponible para ese destino o la comanda excede el tamaño admitido.');
   }

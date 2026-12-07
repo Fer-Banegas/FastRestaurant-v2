@@ -6,6 +6,8 @@ import { operationUuid } from '~/utils/operationUuid'
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Historial de pedidos | FastRestaurant' })
 const { session } = useAuth()
+const route = useRoute()
+const recentOrderId = computed(() => typeof route.query.reciente === 'string' ? route.query.reciente : '')
 const page = ref(1)
 const dateFilter = ref({ periodo: 'todos' })
 const query = computed(() => ({ pagina: page.value, ...dateFilter.value }))
@@ -54,6 +56,7 @@ const documentError = ref('')
 const printing = ref(false)
 let documentRequest = 0
 let printKey
+const historyPrintKeys = new Map()
 const paymentLabels = {cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia'}
 const paymentFieldLabels = {
   marca: 'Marca de tarjeta', banco: 'Banco / Emisor', ultimos_digitos: 'Últimos 4 dígitos',
@@ -80,18 +83,18 @@ function clearDocument() {
   documentPreview.value = null
 }
 
-async function previewDocument(title, lines, prebill = false, receipt = false) {
+async function previewDocument(title, lines, prebill = false, receipt = false, commandId = null) {
   clearDocument()
   const request = documentRequest
   documentStatus.value = ''
   documentError.value = ''
-  documentPreview.value = {title,prebill,receipt}
+  documentPreview.value = {title,prebill,receipt,commandId}
   if (!detailDialog.value.open) detailDialog.value.showModal()
   try {
-    const result = await ticketDocument(lines,215.43)
+    const result = await ticketDocument(lines,215.43,{archiveSection:receipt ? 'comprobantes-internos-de-cobro' : prebill ? 'precuentas' : 'comandas'})
     if (request !== documentRequest) return
     documentPreview.value = {
-      title,prebill,receipt,url:URL.createObjectURL(result.pdf),
+      title,prebill,receipt,commandId,url:URL.createObjectURL(result.pdf),
       images:result.previews.map(image=>URL.createObjectURL(image)),
     }
   } catch {
@@ -113,6 +116,29 @@ async function printDocument(documentView = documentPreview.value) {
   ticketMessage.value = null
   documentError.value = ''
   documentStatus.value = ''
+  if (documentView && !documentView.prebill && !documentView.receipt) {
+    if (!order?.id || !documentView.commandId) {
+      report('No se pudo identificar la comanda guardada.')
+      return
+    }
+    printing.value = true
+    try {
+      const {commandId} = documentView
+      const key = historyPrintKeys.get(commandId) ?? operationUuid()
+      historyPrintKeys.set(commandId, key)
+      await $fetch('/api/pedidos/comandas/imprimir', {
+        method: 'POST', headers: {'X-FastRestaurant-Request':'1'},
+        body: {orderId:order.id, commandId, destination:'kitchen', key},
+      })
+      historyPrintKeys.delete(commandId)
+      report('Comanda en cola de Cocina.', false)
+    } catch (error) {
+      report(error.data?.message || 'No se pudo confirmar el envío. Revisa la cola antes de repetirlo.')
+    } finally {
+      printing.value = false
+    }
+    return
+  }
   const target = detail.value?.reimpresion
   const external = order?.tipo !== 'local' && (!documentView || documentView.prebill)
   if ((documentView && !documentView.prebill) || (!target && !external)) {
@@ -130,7 +156,7 @@ async function printDocument(documentView = documentPreview.value) {
     const temporaryUrls = []
     try {
       if (!documentView) {
-        const {previews} = await ticketDocument(detail.value.precuenta, 215.43)
+        const {previews} = await ticketDocument(detail.value.precuenta, 215.43,{archiveSection:'precuentas'})
         for (const preview of previews) temporaryUrls.push(URL.createObjectURL(preview))
       }
       await Promise.all((documentView?.images ?? temporaryUrls).map(url => {
@@ -181,7 +207,7 @@ async function downloadPrebill() {
   downloading.value = true
   ticketMessage.value = null
   try {
-    const {pdf} = await ticketDocument(account.precuenta, 215.43)
+    const {pdf} = await ticketDocument(account.precuenta, 215.43,{archiveSection:'precuentas'})
     if (detail.value !== account) return
     const url = URL.createObjectURL(pdf)
     const link = document.createElement('a')
@@ -239,8 +265,12 @@ async function showDetail(order, opener) {
   detailPending.value = true
   ticketMessage.value = null
   try {
-    const result = await $fetch(`/api/pedidos/historial/${encodeURIComponent(order.id)}`, { cache: 'no-store' })
-    if (request === detailRequest) detail.value = result
+    const path = order.recent ? '/api/pedidos/historial/recientes' : '/api/pedidos/historial'
+    const result = await $fetch(`${path}/${encodeURIComponent(order.id)}`, { cache: 'no-store' })
+    if (request === detailRequest) {
+      detail.value = result
+      if (order.recent) selectedOrder.value = { ...order, ...result, cliente: result.cliente_nombre }
+    }
   } catch {
     if (request === detailRequest) detailError.value = 'No se pudo consultar el detalle del pedido.'
   } finally {
@@ -254,7 +284,14 @@ async function showDetail(order, opener) {
   animateTicket()
 }
 
+onMounted(() => {
+  watch(recentOrderId, id => {
+    if (id) void showDetail({ id, recent: true })
+  }, { immediate: true })
+})
+
 function clearDetail() {
+  const returnToDashboard = selectedOrder.value?.recent
   ticketAnimation?.cancel()
   ticketAnimation = undefined
   closingTicket.value = false
@@ -264,6 +301,7 @@ function clearDetail() {
   selectedOrder.value = null
   detail.value = null
   clearDocument()
+  if (returnToDashboard) void navigateTo('/dashboard', { replace: true })
 }
 </script>
 
@@ -309,7 +347,7 @@ function clearDetail() {
         aria-labelledby="history-detail-title" @cancel.prevent="closeTicket" @close="clearDetail">
         <div v-if="selectedOrder" class="history-panel">
           <header>
-            <h2 id="history-detail-title">Pedido {{ selectedOrder.folio || selectedOrder.codigo }}</h2>
+            <h2 id="history-detail-title">{{ selectedOrder.folio || selectedOrder.codigo ? 'Pedido ' + (selectedOrder.folio || selectedOrder.codigo) : 'Detalle del pedido' }}</h2>
             <button type="button" class="icon-button history-action" aria-label="Cerrar detalle" autofocus @click="closeTicket"><IconoAplicacion name="close" /></button>
           </header>
           <div class="history-ticket-body" tabindex="0" role="region" aria-label="Contenido del pedido">
@@ -349,7 +387,7 @@ function clearDetail() {
                       <div v-if="command.enviado_en"><dt>Fecha de envío</dt><dd>{{ date.format(new Date(command.enviado_en)) }}</dd></div>
                     </dl>
                     <button type="button" class="secondary-button history-ticket-action history-command-action"
-                      @click="previewDocument('Comanda ' + (command.folio || command.codigo), command.lineas)"><IconoAplicacion name="eye" />Ver comanda</button>
+                      @click="previewDocument('Comanda ' + (command.folio || command.codigo), command.lineas, false, false, command.id)"><IconoAplicacion name="eye" />Ver comanda</button>
                   </div>
                 </details>
               </div>

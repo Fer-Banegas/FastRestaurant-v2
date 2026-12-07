@@ -9,7 +9,7 @@ node --test 'frontend/tests/*.test.mjs'
 powershell -NoProfile -File ops/package-windows-x64.ps1 -Destination "$env:TEMP\FastRestaurant-paquete"
 ```
 
-El último comando crea un ZIP candidato y su SHA-256 en una carpeta nueva. Exige que pasen las pruebas web y de integridad de PostgreSQL. Compila Nitro en Windows, instala las dependencias de ejecución del backend desde el lockfile y verifica el arranque de Nitro y la carga del backend desde el ZIP extraído. La prueba del proxy usa un backend HTTP sintético. El ZIP incluye únicamente el backend, el frontend compilado y los módulos compartidos.
+El último comando crea un ZIP candidato y su SHA-256 en una carpeta nueva. Exige que pasen las pruebas web y de integridad de PostgreSQL. Compila Nitro en Windows, instala las dependencias de ejecución del backend desde el lockfile y verifica el arranque de Nitro y la carga del backend desde el ZIP extraído. La prueba del proxy usa un backend HTTP sintético. El ZIP incluye únicamente el backend, el frontend compilado, los módulos compartidos y las plantillas WinSW.
 
 Entradas previstas para dos servicios Windows, con directorio de trabajo en la raíz extraída y `node.exe` de Node 24 x64 instalado en el equipo:
 
@@ -20,7 +20,9 @@ Entradas previstas para dos servicios Windows, con directorio de trabajo en la r
 
 Provisionar el entorno privado fuera del ZIP. Usar únicamente PostgreSQL 18 aislado con datos sintéticos, nombre DEV o TEST permitido y rol `fastrestaurant_v2_app`. El backend conserva su verificación de identidad y durabilidad al arrancar. Una vez iniciado, la prueba de disponibilidad es `GET http://127.0.0.1:3000/api/health/ready`. El servicio frontend puede consultar el mismo endpoint por su proxy. Queda por validar el registro, reinicio y cierre de ambos procesos bajo un gestor de servicios Windows aprobado y comprobar la disponibilidad con un PostgreSQL sintético real.
 
-## Validación de la rama
+Para el perfil productivo, las migraciones y el ensayo separado de recuperación, consultar [Candidato de producción Windows x64](../docs/candidato_produccion_windows.md).
+
+## Validación del artefacto de ensayo anterior
 
 - macOS ARM64 con Node.js 24.22.0 y pnpm 11.5.2. Frontend **32/32**, backend aislado **51/51** en 20 archivos, incluida disponibilidad, e integridad PostgreSQL **8/8**. Las suites con conexión a bases existentes quedaron fuera.
 - Compilación Nitro `node-server`, instalación aislada de dependencias de producción desde el lockfile y arranque del contenido extraído de un ZIP de ensayo pasaron en macOS. Este ensayo usó las herramientas ZIP locales. El script PowerShell y la instalación y el reinicio de servicios siguen pendientes en Windows x64.

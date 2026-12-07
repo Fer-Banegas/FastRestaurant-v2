@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne la consulta de las cuentas de mesa y el paso de una precuenta a Caja. */
 import {prebillLines} from '../../../shared/prebill.mjs';
 import {loadCashierCommands} from './cashier-document.repository.js';
@@ -6,7 +7,7 @@ import { pool } from '../config/database.js';
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
 import { orderHistoryBounds } from '../services/order-history-period.js';
 import { draftUuid } from '../services/order-draft.validation.js';
-import { queuePrebill, queuePrebillStationTicket } from './kitchen-print.repository.js';
+import { queueHistoricalKitchenCopy, queuePrebill, queuePrebillStationTicket } from './kitchen-print.repository.js';
 
 const active = "('confirmado','en_preparacion','listo','servido')";
 const completedService = 'terminar_servicio_mesa';
@@ -102,7 +103,7 @@ export async function getPaidCashierAccount(s,id) {
   assertCashierScope(s);
   await assertPaidCashierAccess(s,id);
   const account = await getActiveAccount(s,id,pool,false,true);
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') return account;
+  if (!hasCapability('orders')) return account;
   const {rows:[attachment]} = await readTransferAttachment(s,id,"c.nombre,c.tipo,e.datos->>'method' AS metodo");
   /* Recupera el cobro confirmado y sus documentos archivados, si existen. */
   const {rows:[payment]} = await pool.query(`SELECT e.ocurrido_en AS pagado_en,
@@ -156,7 +157,7 @@ function readTransferAttachment(s,id,columns) {
 /* Busca el archivo de un cobro finalizado y comprueba que pertenece a la sucursal del usuario. */
 export async function getTransferAttachment(s,id) {
   assertCashierScope(s);
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test' || !draftUuid(id)) fail(404,'Comprobante no disponible.');
+  if (!hasCapability('cashier') || !draftUuid(id)) fail(404,'Comprobante no disponible.');
   await assertPaidCashierAccess(s,id);
   const {rows:[attachment]} = await readTransferAttachment(s,id,'c.nombre,c.tipo,c.contenido');
   if (!attachment) fail(404,'Comprobante no disponible.');
@@ -308,7 +309,8 @@ export async function listOrderHistory(s,pageValue,filters) {
 /* Abre un pedido del historial y recupera sus documentos de consulta. */
 export async function getOrderHistoryDetail(s,id,view='history') {
   if (!draftUuid(id)) fail(404,'Pedido histórico no disponible.');
-  const orderScope = view === 'external-active' ? externalActiveOrder : view === 'external-document'
+  const dashboardScope = 'p.empresa_id=$1 AND p.sucursal_id=$2 AND ($4::boolean OR p.tomado_por=$3)';
+  const orderScope = view === 'dashboard' ? dashboardScope : view === 'external-active' ? externalActiveOrder : view === 'external-document'
     ? `(${externalActiveOrder} OR (p.tipo IN ('delivery','pickup') AND ${archivedOrder}))` : historicalOrder;
   const {rows:[order]} = await pool.query(`SELECT p.id,p.codigo,p.tipo,p.estado,p.cliente_nombre,p.confirmado_en,
     b.resultado->>'folio' AS folio,u.nombre_completo AS mesero,
@@ -346,7 +348,7 @@ export async function getOrderHistoryDetail(s,id,view='history') {
     && (canAuditCashier(s) || order.cajero_id===s.usuario_id);
   const canViewPrebill = order.tipo === 'local' && canViewPayment;
   // La precuenta reúne toda la cuenta. Las comandas de esta vista corresponden solo al pedido elegido.
-  const {rows:[archive]} = order.evento_id && process.env.DB_NAME==='fastrestaurant_v2_test'
+  const {rows:[archive]} = order.evento_id && hasCapability('pdf-archive')
     ? await pool.query(`SELECT CASE WHEN $4::boolean THEN precuenta END AS precuenta,
       (SELECT jsonb_agg(doc ORDER BY posicion)
         FROM jsonb_array_elements(comandas) WITH ORDINALITY AS command(doc,posicion)
@@ -356,7 +358,7 @@ export async function getOrderHistoryDetail(s,id,view='history') {
   let precuenta = order.precuenta_cierre ?? archive?.precuenta ?? null;
   let reimpresion = order.precuenta_cierre ? {id:order.id,revision:order.revision_cierre,pagada:false} : null;
   let cobro = null;
-  if (canViewPrebill && process.env.DB_NAME==='fastrestaurant_v2_test') {
+  if (canViewPrebill && hasCapability('orders')) {
     const account = await getPaidCashierAccount(s,order.cuenta_id);
     precuenta = account.precuenta_caja ?? precuenta ?? prebillLines(account);
     reimpresion = {id:account.id,revision:account.revision};
@@ -387,13 +389,14 @@ export async function getOrderHistoryDetail(s,id,view='history') {
   const commands = archive?.comandas ?? await loadCashierCommands(pool,scope,order,{includeRelated:false});
   return {id:order.id,codigo:order.codigo,folio:order.folio,tipo:order.tipo,estado:order.estado,
     cliente_nombre:order.cliente_nombre,confirmado_en:order.confirmado_en,mesero:order.mesero,
+    mesa:order.mesa,numero_mesa:order.numero_mesa,ubicacion_mesa:order.ubicacion_mesa,
     items,precuenta,comprobante_interno,reimpresion,cobro,comandas:commands.map(({id,folio,codigo,estacion,revision,lineas,enviado_en}) =>
     ({id,folio,codigo,estacion,revision,lineas,enviado_en}))};
 }
 
 export async function getOrderAccount(s,id,paid,previewIsv = false,db = pool) {
   if (paid) await assertPaidCashierAccess(s,id);
-  const showPreview = previewIsv && !paid && process.env.DB_NAME === 'fastrestaurant_v2_test';
+  const showPreview = previewIsv && !paid && hasCapability('orders');
   if (showPreview) assertCashierScope(s);
   const account = await getActiveAccount(s,id,db,false,paid);
   return showPreview && account.servicio_terminado ? addEstimatedIsv(s,account,db) : account;
@@ -461,7 +464,7 @@ export async function getActiveAccount(s, id, db = pool, lock = false, paid = fa
   const canOperate = s.branch.permisos.includes('pedidos.enviar_cocina');
   return {...account, pagada:paid, total:rows[0]?.total ?? '0.00', items, comandas, revision,
     servicio_terminado:servicioTerminado, canAdd:!paid && canOperate && !servicioTerminado,
-    canFinish:!paid && process.env.DB_NAME==='fastrestaurant_v2_test' && canOperate && !servicioTerminado};
+    canFinish:!paid && hasCapability('orders') && canOperate && !servicioTerminado};
 }
 
 /* Comprueba si quedó guardado el evento que marca el servicio como terminado. */
@@ -490,8 +493,8 @@ async function closedPrebill(db,s,id) {
 /* Cierra el servicio de mesa y conserva la precuenta para el cobro externo. */
 export async function finishAccountService(s,id,command,connection) {
   const {revision} = command ?? {};
-  if (process.env.DB_NAME!=='fastrestaurant_v2_test' || !s.branch.permisos.includes('pedidos.enviar_cocina')) {
-    fail(403,'No tienes permiso para terminar el servicio de esta cuenta en test.');
+  if (!hasCapability('orders') || !s.branch.permisos.includes('pedidos.enviar_cocina')) {
+    fail(403,'No tienes permiso para terminar el servicio de esta cuenta para este entorno.');
   }
   if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) fail(400,'Versión de la precuenta inválida.');
   if (!draftUuid(id)) fail(400,'Cuenta inválida.');
@@ -501,7 +504,7 @@ export async function finishAccountService(s,id,command,connection) {
     /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
     if (!connection) await client.query('BEGIN');
     const {rows:[destination]} = await client.query('SELECT current_database() AS db,current_user AS actor');
-    if (destination.db !== 'fastrestaurant_v2_test' || destination.actor !== 'fastrestaurant_v2_app') {
+    if (!matchesCapability('orders', destination.db, destination.actor)) {
       fail(403,'Destino no autorizado.');
     }
     await client.query("SELECT set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo',$3,true)",
@@ -568,7 +571,7 @@ export async function finishAccountService(s,id,command,connection) {
 
 /* Comprueba la versión de la precuenta y envía una copia a la cola de impresión. */
 export async function requestPrebill(s,id,{key,revision,isvVistaPrevia,pagada}={},connection) {
-  if (process.env.DB_NAME!=='fastrestaurant_v2_test') fail(403,'La impresión de precuentas solo está habilitada en test.');
+  if (!hasCapability('printing')) fail(403,'La impresión de precuentas solo está habilitada para este entorno.');
   if(!draftUuid(key)||typeof revision!=='string') fail(400,'Solicitud de precuenta inválida.');
   const client=connection ?? await pool.connect();
   try {
@@ -600,7 +603,7 @@ export async function requestPrebill(s,id,{key,revision,isvVistaPrevia,pagada}={
 }
 
 export async function printInternalCashierReceipt(s,id,{retryJob}={}) {
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') fail(403,'La impresión de Caja solo está habilitada en test.');
+  if (!hasCapability('printing')) fail(403,'La impresión de Caja solo está habilitada para este entorno.');
   if (retryJob !== undefined && !draftUuid(retryJob)) fail(400,'Envío anterior inválido.');
   const account = await getPaidCashierAccount(s,id);
   const client = await pool.connect();
@@ -617,8 +620,20 @@ export async function printInternalCashierReceipt(s,id,{retryJob}={}) {
   }
 }
 
+export async function printHistoricalCommand(s, id, commandId, { key } = {}) {
+  if (!hasCapability('printing') || !s.branch.permisos.includes('pedidos.enviar_cocina')) {
+    fail(403, 'No tienes permiso para reenviar comandas a Cocina.');
+  }
+  if (!draftUuid(commandId) || !draftUuid(key)) fail(400, 'Solicitud de impresión inválida.');
+  const order = await getOrderHistoryDetail(s, id);
+  if (order.estado === 'cancelado') fail(409, 'El pedido está cancelado.');
+  const command = order.comandas.find(item => item.id === commandId);
+  if (!command?.lineas?.length) fail(404, 'La comanda no está disponible.');
+  return queueHistoricalKitchenCopy(s, order.id, command.id, key, command.lineas);
+}
+
 export async function printExternalOrderDocument(s,id,{key,document='precuenta'}={}) {
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') fail(403,'La impresión de pedidos solo está habilitada en test.');
+  if (!hasCapability('printing')) fail(403,'La impresión de pedidos solo está habilitada para este entorno.');
   if (!draftUuid(key) || !['precuenta','comprobante_interno'].includes(document)) fail(400,'Solicitud de impresión inválida.');
   const order = await getOrderHistoryDetail(s,id,'external-document');
   const lines = order[document];
