@@ -232,6 +232,7 @@ async function orderDestination(c,scope,type,details,actor,accountLinked){
 }
 
 /* Confirma el pedido junto con sus comandas y movimientos de inventario en una sola transacción. */
+// La operación identifica el envío. La revisión protege el contenido del borrador y la selección identifica el apartado.
 export async function sendOrder(s,command,connection){
  const {operation,revision,selection}=command??{};
  if(![operation,revision,selection].every(draftUuid))fail('Identificadores de pedido inválidos.',400);

@@ -49,7 +49,7 @@ app.use('/api/pedidos',kitchenPilotRoutes);
 app.use('/api/impresion/agente',kitchenPrintAgentRoutes);
 /* Responde cuando ninguna ruta de la API coincide con la solicitud. */
 app.use('/api',(_req,res)=>res.status(404).json({message:'Ruta no disponible.'}));
-/* Convierte errores de lectura del cuerpo y errores inesperados en respuestas controladas. */
+/* El cliente recibe mensajes controlados. El registro interno usa el código del error, sin el cuerpo de la solicitud. */
 app.use((error,_req,res,_next)=>{
   if(error.type==='entity.parse.failed'||error.type==='entity.too.large')return res.status(error.status).json({message:'La solicitud no es válida.'});
   console.error('Error de API:',/^[A-Z0-9_]+$/.test(error.code||'')?error.code:'INTERNAL_ERROR');

@@ -55,14 +55,34 @@ if(restore){search.value=restore.search;availability.value=restore.availability;
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const productPage=ref(restore?.productPage??1)
 /* Prepara los datos de insumo que usa esta operación. */
-function rememberSupplyOrigin(){supplyReturn.value={path:route.fullPath,locationId:route.params.id,search:search.value,availability:availability.value,sortKey:sortKey.value,sortDirection:sortDirection.value,productPage:productPage.value,scrollY:window.scrollY,returning:false}}
+function recordarOrigenDelInsumo() {
+  supplyReturn.value = {
+    path: route.fullPath,
+    locationId: route.params.id,
+    search: search.value,
+    availability: availability.value,
+    sortKey: sortKey.value,
+    sortDirection: sortDirection.value,
+    productPage: productPage.value,
+    scrollY: window.scrollY,
+    returning: false
+  };
+}
 
 const columns=[['codigo','Código'],['nombreVisible','Nombre'],['unidadVisible','Peso / presentación'],['categoria','Categoría'],['fisico','Saldo físico'],['costo_unitario','Costo unitario'],['valor_inventario','Valor en inventario'],['minimo','Stock mínimo'],['ultima_edicion','Última edición'],['estado','Estado']].map(([key,label])=>({key,label}))
 const productColumnWidths=[8,12,11,9,10,13,11,8,9,9]
 const numericFields=new Set(['fisico','costo_unitario','valor_inventario','minimo'])
 const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'})
 /* Compara los datos que corresponden a decimal. */
-function compareDecimal(a,b){const parts=v=>{const [whole,fraction='']=String(v).split('.');return BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,'0').slice(0,6))};const x=parts(a),y=parts(b);return x<y?-1:x>y?1:0}
+function compararCantidadesDecimales(a, b) {
+  const parts = v => {
+    const [whole, fraction = ''] = String(v).split('.');
+    return BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0').slice(0, 6));
+  };
+  const x = parts(a),
+    y = parts(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
 function toggleSort(key) {
  if (sortKey.value !== key) {
   sortKey.value = key
@@ -82,7 +102,7 @@ const sorted = computed(() => {
  return [...filtered.value].sort((a, b) => {
   const x = a[key], y = b[key]
   if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1
-  const order = numericFields.has(key) ? compareDecimal(x, y)
+  const order = numericFields.has(key) ? compararCantidadesDecimales(x, y)
    : collator.compare(key === 'estado' ? stateLabel[x] : x, key === 'estado' ? stateLabel[y] : y)
   return order * direction || collator.compare(a.codigo, b.codigo)
  })
@@ -150,14 +170,17 @@ const compactProductTable = ref(null)
 const tableHeight = reactive({ desktop: 0, compact: 0 })
 
 /* Cambia los datos que corresponden a producto, página. */
-async function changeProductPage(page) {
- const scrollTop = window.scrollY
- // Reserve the current height in the same render that replaces the rows.
- tableHeight.desktop = Math.ceil(desktopProductTable.value?.getBoundingClientRect().height ?? 0)
- tableHeight.compact = Math.ceil(compactProductTable.value?.getBoundingClientRect().height ?? 0)
- productPage.value = page
- await nextTick()
- if (window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: 'instant' })
+async function cambiarPaginaDeProductos(page) {
+  const scrollTop = window.scrollY;
+  // Reserve the current height in the same render that replaces the rows.
+  tableHeight.desktop = Math.ceil(desktopProductTable.value?.getBoundingClientRect().height ?? 0);
+  tableHeight.compact = Math.ceil(compactProductTable.value?.getBoundingClientRect().height ?? 0);
+  productPage.value = page;
+  await nextTick();
+  if (window.scrollY !== scrollTop) window.scrollTo({
+    top: scrollTop,
+    behavior: 'instant'
+  });
 }
 
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
@@ -345,8 +368,8 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
   <small>Disponible: {{ quantity(p,p.disponibleVisible) }}</small>
   <small v-if="Number(p.vencido)>0" class="zone-expired-stock">Vencido: {{ quantity(p,p.vencidoVisible) }}</small>
 </td><td class="zone-cost" data-label="Costo unitario"><span>{{ money(p.costo_unitario) }}<span v-if="p.costo_unitario!=null"> por {{ costUnit(p) }}</span></span></td><td class="zone-amount" data-label="Valor en inventario"><strong>{{ inventoryValueMoney(p.valor_inventario) }}</strong><small v-if="p.sin_costo">Costo incompleto</small></td>
-<td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="rememberSupplyOrigin" :to="editMinimumRoute(p.id)">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
-<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table></div><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta ubicación' }}</h3></div></div>
+<td class="zone-amount" data-label="Stock mínimo"><NuxtLink v-if="p.minimo===null && canEdit" class="zone-minimum-link" @click="recordarOrigenDelInsumo" :to="editMinimumRoute(p.id)">Sin definir</NuxtLink><span v-else>{{ p.minimo===null?'Sin definir':quantity(p,p.minimoVisible) }}</span></td>
+<td data-label="Última edición"><time v-if="p.ultima_edicion" :datetime="p.ultima_edicion">{{ edited(p.ultima_edicion) }}</time><span v-else>Sin fecha registrada</span></td><td data-label="Estado"><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="recordarOrigenDelInsumo">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td></tr></tbody></table></div><div v-if="!filtered.length" class="inventory-empty"><IconoAplicacion name="search" /><h3>{{ products.length?'Sin coincidencias para estos filtros':'Sin insumos en esta ubicación' }}</h3></div></div>
      <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
      <section class="zone-compact-list inventory-list-panel" aria-labelledby="zone-compact-list-title" :aria-busy="pending">
       <h2 id="zone-compact-list-title" class="inventory-list-title">Listado de productos</h2>
@@ -370,7 +393,7 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
           <small v-if="Number(p.vencido)>0" class="zone-expired-stock">Vencido: {{ quantity(p,p.vencidoVisible) }}</small>
          </td>
          <td>{{ inventoryValueMoney(p.valor_inventario) }}</td>
-         <td><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="rememberSupplyOrigin">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
+         <td><NuxtLink v-if="p.estado==='sin_minimo' && canEdit" class="zone-minimum-link" :to="editMinimumRoute(p.id)" @click="recordarOrigenDelInsumo">{{ stateLabel[p.estado] }}</NuxtLink><a v-else-if="p.estado==='bajo'" href="#zone-products" class="zone-minimum-link" :title="'Filtrar por '+stateLabel[p.estado]" @click.prevent="filterState(p.estado)">{{ stateLabel[p.estado] }}</a><span v-else>{{ stateLabel[p.estado] }}</span></td>
         </tr>
         <tr v-if="!sorted.length">
          <td colspan="5">{{ products.length ? 'Sin coincidencias para estos filtros' : 'Sin insumos en esta ubicación' }}</td>
@@ -380,7 +403,7 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
       </div>
      </section>
      <!-- Usa el componente PaginacionSistema para el detalle de una ubicación de inventario seleccionada en la dirección. -->
-     <PaginacionSistema v-if="productPages > 1" :model-value="productPage" :pages="productPages" @update:model-value="changeProductPage" label="Paginación del listado de productos">
+     <PaginacionSistema v-if="productPages > 1" :model-value="productPage" :pages="productPages" @update:model-value="cambiarPaginaDeProductos" label="Paginación del listado de productos">
       {{ productOffset + 1 }}–{{ productOffset + visibleProducts.length }} de {{ filtered.length }} insumos
      </PaginacionSistema>
      <div class="inventory-list-summary" aria-label="Totales del listado">
@@ -439,97 +462,340 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
 }
 
 
-.inventory-zone-main{container:zone-detail / inline-size;min-width:0;box-sizing:border-box}
-.inventory-zone-main .inventory-storage-panel{min-width:0}
-.inventory-zone-main .inventory-zone-table{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:auto}
-.inventory-zone-main .inventory-zone-table table{width:100%;min-width:0;table-layout:fixed}
-.inventory-zone-main .inventory-zone-table th:nth-child(n){width:auto;min-width:0}
-.inventory-zone-main .inventory-zone-table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:clamp(6px,.7cqi,12px)}
+.inventory-zone-main {
+  container: zone-detail / inline-size;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.inventory-zone-main .inventory-storage-panel {
+  min-width: 0;
+}
+.inventory-zone-main .inventory-zone-table {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: auto;
+}
+.inventory-zone-main .inventory-zone-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+.inventory-zone-main .inventory-zone-table th:nth-child(n) {
+  width: auto;
+  min-width: 0;
+}
+.inventory-zone-main .inventory-zone-table :is(th,td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: clamp(6px,.7cqi,12px);
+}
 /* Ajusta el tamaño y el espacio de «inventario». */
-.inventory-zone-main .inventory-zone-table .inventory-sort-button{width:100%;min-width:0;white-space:normal;gap:4px}
-.inventory-zone-main .inventory-zone-table .management-tag{display:inline-block;box-sizing:border-box;max-width:100%;height:auto;white-space:normal;overflow-wrap:normal;line-height:1.4;padding:5px 7px}
+.inventory-zone-main .inventory-zone-table .inventory-sort-button {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+  gap: 4px;
+}
+.inventory-zone-main .inventory-zone-table .management-tag {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: normal;
+  line-height: 1.4;
+  padding: 5px 7px;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container zone-detail (max-width:700px){/* Ajusta el tamaño y el espacio de «inventario». */ .inventory-zone-main .inventory-zone-table table{min-width:760px}}
+@container zone-detail (max-width:700px){/* Ajusta el tamaño y el espacio de «inventario». */ .inventory-zone-main .inventory-zone-table table {
+    min-width: 760px;
+  }}
 
-.inventory-zone-main .zone-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
-.zone-stock-alerts{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 12px;padding:0}
-.zone-stock-alerts li{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 4px 0 10px;border:1px solid #b7784055;border-radius:9px;background:#d995251a;color:inherit;font-size:.875rem;font-weight:600}
-.zone-stock-alerts svg{width:16px;height:16px;flex:none;color:#b67520}
-.zone-stock-alerts button{width:38px;height:38px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:20px;cursor:pointer}
+.inventory-zone-main .zone-heading {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+}
+.zone-stock-alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.zone-stock-alerts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px 0 10px;
+  border: 1px solid #b7784055;
+  border-radius: 9px;
+  background: #d995251a;
+  color: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.zone-stock-alerts svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: #b67520;
+}
+.zone-stock-alerts button {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-heading. */
-.zone-heading :is(.zone-back,.zone-refresh){box-sizing:border-box;min-height:32px;height:32px;border-radius:8px;line-height:1.15}
-.zone-heading .zone-back{grid-column:2;grid-row:1;padding:3px 8px;white-space:nowrap}
-.zone-title-row{display:flex;align-items:center;gap:clamp(4px,1cqi,12px);min-width:0}
-.zone-title-row h1{margin:0;font-size:clamp(26px,4cqi,42px);min-width:0;overflow-wrap:anywhere}
+.zone-heading :is(.zone-back,.zone-refresh) {
+  box-sizing: border-box;
+  min-height: 32px;
+  height: 32px;
+  border-radius: 8px;
+  line-height: 1.15;
+}
+.zone-heading .zone-back {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.zone-title-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px,1cqi,12px);
+  min-width: 0;
+}
+.zone-title-row h1 {
+  margin: 0;
+  font-size: clamp(26px,4cqi,42px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con zone-heading. */
-.zone-heading .zone-refresh{width:32px;min-width:32px;padding:0;justify-content:center;flex:none}
-.zone-report-note{margin:6px 0;font-size:.875rem}
-.zone-report-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:10px}
-.zone-report-actions button{min-height:44px}
+.zone-heading .zone-refresh {
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+}
+.zone-report-note {
+  margin: 6px 0;
+  font-size: .875rem;
+}
+.zone-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.zone-report-actions button {
+  min-height: 44px;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container zone-detail (max-width:480px){
  /* Ajusta el tamaño y el espacio de «fila». */
- .zone-title-row h1{font-size:clamp(24px,7.5cqi,34px)}
- .zone-heading .zone-back{font-size:12px}
+ .zone-title-row h1 {
+    font-size: clamp(24px,7.5cqi,34px);
+  }
+ .zone-heading .zone-back {
+    font-size: 12px;
+  }
 }
-.zone-refresh :deep(svg){width:17px;height:17px}
-.zone-summary .inventory-stat-card{min-height:76px;padding:12px 14px;text-align:center;cursor:pointer;flex-direction:row;gap:12px}
-.zone-summary .inventory-stat-card > div{display:grid;gap:5px;min-width:0;flex:1}
-.zone-summary .inventory-stat-card h2{margin:0;min-height:0;font-size:clamp(13px,1.2vw,16px);font-weight:700}
-.zone-summary .inventory-stat-card strong{font-size:clamp(20px,1.6vw,24px)}
-.zone-summary .inventory-items-label{font-size:12px;font-weight:400}
-.zone-summary .inventory-stat-icon{background:transparent;flex:none;width:44px;height:44px}
+.zone-refresh :deep(svg) {
+  width: 17px;
+  height: 17px;
+}
+.zone-summary .inventory-stat-card {
+  min-height: 76px;
+  padding: 12px 14px;
+  text-align: center;
+  cursor: pointer;
+  flex-direction: row;
+  gap: 12px;
+}
+.zone-summary .inventory-stat-card > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.zone-summary .inventory-stat-card h2 {
+  margin: 0;
+  min-height: 0;
+  font-size: clamp(13px,1.2vw,16px);
+  font-weight: 700;
+}
+.zone-summary .inventory-stat-card strong {
+  font-size: clamp(20px,1.6vw,24px);
+}
+.zone-summary .inventory-items-label {
+  font-size: 12px;
+  font-weight: 400;
+}
+.zone-summary .inventory-stat-icon {
+  background: transparent;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-summary. */
-.zone-summary .inventory-stat-icon :deep(svg){width:100%;height:100%}
-.zone-summary :is(.zone-no-stock,.zone-expiry){min-height:68px;padding-block:8px}
-.zone-summary .zone-expiry > div{container-type:inline-size}
-.zone-summary .zone-expiry h2{white-space:nowrap;font-size:clamp(11px,10cqi,15px)}
+.zone-summary .inventory-stat-icon :deep(svg) {
+  width: 100%;
+  height: 100%;
+}
+.zone-summary :is(.zone-no-stock,.zone-expiry) {
+  min-height: 68px;
+  padding-block: 8px;
+}
+.zone-summary .zone-expiry > div {
+  container-type: inline-size;
+}
+.zone-summary .zone-expiry h2 {
+  white-space: nowrap;
+  font-size: clamp(11px,10cqi,15px);
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container zone-detail (max-width:480px){
  /* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-summary. */
- .zone-summary .inventory-stat-card{padding-inline:7px;gap:5px}
- .zone-summary .inventory-stat-icon{width:clamp(32px,10cqi,44px);height:clamp(36px,11cqi,44px)}
+ .zone-summary .inventory-stat-card {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+ .zone-summary .inventory-stat-icon {
+    width: clamp(32px,10cqi,44px);
+    height: clamp(36px,11cqi,44px);
+  }
 }
-.zone-product-actions{display:flex;flex-wrap:wrap;gap:10px}
-.inventory-zone-main .inventory-storage-heading{flex-wrap:wrap}
-.inventory-zone-main .inventory-storage-heading > div:first-child{flex:1 1 260px;min-width:0}
+.zone-product-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.inventory-zone-main .inventory-storage-heading {
+  flex-wrap: wrap;
+}
+.inventory-zone-main .inventory-storage-heading > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «escritorio». */
-.zone-desktop-actions{max-width:100%;margin-inline-start:auto;justify-content:flex-end}
-.inventory-zone-main .zone-desktop-actions > :is(a,button){white-space:nowrap}
+.zone-desktop-actions {
+  max-width: 100%;
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+.inventory-zone-main .zone-desktop-actions > :is(a,button) {
+  white-space: nowrap;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container zone-detail (max-width:700px){
  /* Ajusta el tamaño y el espacio de «escritorio». */
- .zone-desktop-actions{gap:6px}
- .inventory-zone-main .zone-desktop-actions > :is(a,button){padding-inline:8px;font-size:12px}
- .zone-desktop-actions svg{width:16px;height:16px}
+ .zone-desktop-actions {
+    gap: 6px;
+  }
+ .inventory-zone-main .zone-desktop-actions > :is(a,button) {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+ .zone-desktop-actions svg {
+    width: 16px;
+    height: 16px;
+  }
 }
-.zone-compact-actions{display:none;margin:0 0 16px}
-.zone-compact-actions > :is(a,button){flex:1 1 0;min-width:0;min-height:44px;padding-inline:4px;justify-content:center;text-align:center;white-space:normal;line-height:1.2}
+.zone-compact-actions {
+  display: none;
+  margin: 0 0 16px;
+}
+.zone-compact-actions > :is(a,button) {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 4px;
+  justify-content: center;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.2;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:560px){/* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-compact-actions. */ .zone-compact-actions > :is(a,button){font-size:12px}.zone-compact-actions > :is(a,button) svg{display:none}}
-.zone-expiry-dialog .inventory-dialog-heading{display:flex;justify-content:space-between;gap:12px}
-.zone-refresh .is-refreshing{animation:zone-refresh-spin .85s linear infinite}
+@media(max-width:560px){/* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-compact-actions. */ .zone-compact-actions > :is(a,button) {
+    font-size: 12px;
+  }.zone-compact-actions > :is(a,button) svg {
+    display: none;
+  }}
+.zone-expiry-dialog .inventory-dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.zone-refresh .is-refreshing {
+  animation: zone-refresh-spin .85s linear infinite;
+}
 /* Define las etapas de la animación para que el cambio se vea continuo. */
-@keyframes zone-refresh-spin{to{transform:rotate(360deg)}}
+@keyframes zone-refresh-spin{to {
+    transform: rotate(360deg);
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(prefers-reduced-motion:reduce){/* Ajusta el aspecto de los elementos que coinciden con zone-refresh. */ .zone-refresh .is-refreshing{animation:none}}
+@media(prefers-reduced-motion:reduce){/* Ajusta el aspecto de los elementos que coinciden con zone-refresh. */ .zone-refresh .is-refreshing {
+    animation: none;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:560px){
  /* Ajusta el tamaño y el espacio de «producto». */
- .zone-product-actions{width:100%}
- .inventory-zone-main .zone-compact-actions{gap:clamp(4px,1.5vw,8px);flex-wrap:nowrap}
- .inventory-zone-main .zone-compact-actions > :is(a,button){padding-inline:2px;font-size:clamp(9px,3vw,12px);white-space:nowrap}
+ .zone-product-actions {
+    width: 100%;
+  }
+ .inventory-zone-main .zone-compact-actions {
+    gap: clamp(4px,1.5vw,8px);
+    flex-wrap: nowrap;
+  }
+ .inventory-zone-main .zone-compact-actions > :is(a,button) {
+    padding-inline: 2px;
+    font-size: clamp(9px,3vw,12px);
+    white-space: nowrap;
+  }
 }
-.inventory-zone-main .inventory-zone-table .zone-amount{text-align:center}
-.inventory-zone-main .inventory-zone-table .zone-cost{text-align:left;font-size:clamp(11px,.95cqi,14px)}
+.inventory-zone-main .inventory-zone-table .zone-amount {
+  text-align: center;
+}
+.inventory-zone-main .inventory-zone-table .zone-cost {
+  text-align: left;
+  font-size: clamp(11px,.95cqi,14px);
+}
 /* Ajusta el aspecto de «costo». */
-.zone-cost > span{white-space:nowrap;overflow-wrap:normal}
-.zone-minimum-link{color:#68aaff;text-decoration:underline;text-underline-offset:3px}
-#zone-products{scroll-margin-top:20px}
+.zone-cost > span {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.zone-minimum-link {
+  color: #68aaff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#zone-products {
+  scroll-margin-top: 20px;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container zone-detail (max-width:1000px){/* Ajusta el tamaño y el espacio de «inventario». */ .inventory-zone-main .inventory-zone-table table{min-width:1000px}}
+@container zone-detail (max-width:1000px){/* Ajusta el tamaño y el espacio de «inventario». */ .inventory-zone-main .inventory-zone-table table {
+    min-width: 1000px;
+  }}
 
-.zone-desktop-list-title { display: none; }
+.zone-desktop-list-title {
+  display: none;
+}
 
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (min-width: 781px) and (hover: hover) and (pointer: fine) {
@@ -595,8 +861,13 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
  font-weight: inherit;
 }
 /* Ajusta el aspecto de «etiqueta». */
-.zone-sort-label { overflow-wrap: normal; }
-.zone-sort-arrow { text-align: center; font-weight: 600; }
+.zone-sort-label {
+  overflow-wrap: normal;
+}
+.zone-sort-arrow {
+  text-align: center;
+  font-weight: 600;
+}
 .inventory-zone-main .zone-desktop-list.receipt-grid thead .inventory-sort-button,
 .inventory-zone-main .zone-desktop-list.receipt-grid thead .inventory-sort-button > span {
  color: inherit;
@@ -616,27 +887,60 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
 
 
 /* The compact list is independent of the desktop grid and its striped rows. */
-.inventory-zone-main .zone-section-title{font-size:clamp(21.186px,2.9425cqi,28.248px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
-.zone-compact-list{display:none}
-.zone-compact-index{width:8%}
-.zone-compact-name,.zone-compact-value{width:25%}
-.zone-compact-table :is(th:nth-child(3), .zone-compact-stock){text-align:center}
-.zone-compact-stock > span{display:block}
-.zone-compact-table td:nth-child(4){font-variant-numeric:tabular-nums}
+.inventory-zone-main .zone-section-title {
+  font-size: clamp(21.186px,2.9425cqi,28.248px);
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.zone-compact-list {
+  display: none;
+}
+.zone-compact-index {
+  width: 8%;
+}
+.zone-compact-name,.zone-compact-value {
+  width: 25%;
+}
+.zone-compact-table :is(th:nth-child(3), .zone-compact-stock) {
+  text-align: center;
+}
+.zone-compact-stock > span {
+  display: block;
+}
+.zone-compact-table td:nth-child(4) {
+  font-variant-numeric: tabular-nums;
+}
 /* Ajusta la posición y la distribución de «inventario». */
-.zone-native-inventory .zone-compact-list{display:block}
-.zone-native-inventory :is(.zone-desktop-list,.zone-desktop-actions){display:none}
-.zone-native-inventory .zone-compact-actions{display:flex}
+.zone-native-inventory .zone-compact-list {
+  display: block;
+}
+.zone-native-inventory :is(.zone-desktop-list,.zone-desktop-actions) {
+  display: none;
+}
+.zone-native-inventory .zone-compact-actions {
+  display: flex;
+}
 /* Ajusta la posición y la distribución de «inventario». */
-.inventory-zone-main.zone-native-inventory .inventory-storage-heading > div:first-child{flex:0 1 auto}
+.inventory-zone-main.zone-native-inventory .inventory-storage-heading > div:first-child {
+  flex: 0 1 auto;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width:800px), (max-width:900px) and (max-height:500px), (any-pointer:coarse) and (max-width:1366px) {
  /* Ajusta la posición y la distribución de «inventario». */
- .inventory-zone-main .inventory-storage-heading > div:first-child{flex:0 1 auto}
- .zone-compact-list{display:block}
- :is(.zone-desktop-list,.zone-desktop-actions){display:none}
+ .inventory-zone-main .inventory-storage-heading > div:first-child {
+    flex: 0 1 auto;
+  }
+ .zone-compact-list {
+    display: block;
+  }
+ :is(.zone-desktop-list,.zone-desktop-actions) {
+    display: none;
+  }
  /* Ajusta la posición y la distribución de los elementos que coinciden con zone-compact-actions. */
- .zone-compact-actions{display:flex}
+ .zone-compact-actions {
+    display: flex;
+  }
 }
 .inventory-zone-main .zone-product-actions .zone-loss-action {
  background:#8a4b10;
@@ -648,7 +952,9 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
  border-color:#92531a;
 }
 /* Ajusta el tamaño y el espacio de «escritorio». */
-.zone-desktop-actions > .inventory-primary-button { margin-inline-end:10px; }
+.zone-desktop-actions > .inventory-primary-button {
+  margin-inline-end: 10px;
+}
 
 .zone-heading .zone-back {
   background: #2864b8;
@@ -664,10 +970,31 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
   outline-offset: 3px;
 }
 
-.zone-heading .zone-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.zone-heading .zone-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con zone-back-arrow. */
-.zone-back-arrow { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.zone-compact-stock small, .zone-amount small { display: block; }
-.zone-expired-stock { color: #a31b34; font-weight: 600; }
-html[data-theme="dark"] .zone-expired-stock { color: #ff9aab; }
+.zone-back-arrow {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.zone-compact-stock small, .zone-amount small {
+  display: block;
+}
+.zone-expired-stock {
+  color: #a31b34;
+  font-weight: 600;
+}
+html[data-theme="dark"] .zone-expired-stock {
+  color: #ff9aab;
+}
 </style>

@@ -20,9 +20,11 @@ const receiptOrigin=computed(()=>{
  const owner=user?JSON.stringify([user.empresa,user.sucursal.nombre,user.usuario.identificador]):''
  return route.query.desde==='recepcion'&&receiptSupply.value?.owner===owner?receiptSupply.value:null
 })
-function categoryFitsReceipt(category){
- const origin=receiptOrigin.value
- return !origin || compatibleConservation(true,origin.conservationType,category?.conservation)
+// Al abrir el catálogo desde una recepción, limita las categorías a la conservación de la ubicación.
+function categoriaCompatibleConRecepcion(categoria) {
+  const origen = receiptOrigin.value
+  if (!origen) return true
+  return compatibleConservation(true, origen.conservationType, categoria?.conservation)
 }
 /* Prepara los datos de recepción que usa esta operación. */
 async function returnToReceipt(){
@@ -105,24 +107,27 @@ watch(catalogModes, modes => {
  catalogModeIndex.value = Math.max(0, Math.min(catalogModeIndex.value, modes.length - 1))
 })
 
-function navigateCatalogModes(event) {
- const count = catalogModes.value.length
- if (!count) return
- const index = catalogModeIndex.value
- const next = {
-  ArrowLeft: (index - 1 + count) % count,
-  ArrowRight: (index + 1) % count,
-  Home: 0,
-  End: count - 1,
- }[event.key]
- if (next === undefined) return
- event.preventDefault()
- catalogModeIndex.value = next
- event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus()
+function navegarModalidadesCatalogo(event) {
+  const count = catalogModes.value.length;
+  if (!count) return;
+  const index = catalogModeIndex.value;
+  const next = {
+    ArrowLeft: (index - 1 + count) % count,
+    ArrowRight: (index + 1) % count,
+    Home: 0,
+    End: count - 1
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  catalogModeIndex.value = next;
+  event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
 }
 
 /* Crea los datos que corresponden a modo. */
-function createInMode(mode){open(null,mode);create()}
+function crearEnModalidad(mode) {
+  open(null, mode);
+  create();
+}
 const registrationTime=ref(null)
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const registrationFormatter=computed(()=>new Intl.DateTimeFormat('es-HN',{
@@ -196,12 +201,12 @@ const categoryManagerMode=ref(null)
 const categoryManagerPanel=ref(null)
 useTabPanelMotion(categoryManagerMode,categoryManagerPanel)
 /* Prepara los datos de categoría, modo que usa esta operación. */
-function switchCategoryManagerMode(mode){
+function cambiarModalidadDelGestor(mode){
  categoryManagerMode.value=mode
  categorySearch.value=''
  categoryNotice.value=''
 }
-function navigateManagerModes(event){
+function navegarModalidadesDelGestor(event){
  const index=categoryModes.findIndex(mode=>mode.id===categoryManagerMode.value?.id)
  let next=index
  if(event.key==='ArrowRight')next=(index+1)%categoryModes.length
@@ -210,7 +215,7 @@ function navigateManagerModes(event){
  else if(event.key==='End')next=categoryModes.length-1
  else return
  event.preventDefault()
- switchCategoryManagerMode(categoryModes[next])
+ cambiarModalidadDelGestor(categoryModes[next])
  event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus()
 }
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
@@ -306,15 +311,17 @@ const duplicateCategory=computed(()=>{
 function blockCategorySpecialCharacters(event){
  if(event.data && /[^\p{L}\p{M}\p{N} ]/u.test(event.data))event.preventDefault()
 }
-/* Limpia los datos que corresponden a categoría, nombre. */
-function cleanCategoryName(event){
- const input=event.target
- const caret=input.selectionStart
- const clean=value=>value.replace(/[^\p{L}\p{M}\p{N} ]/gu,'').slice(0,80)
- const prefix=clean(input.value.slice(0,caret))
- input.value=clean(input.value)
- categoryName.value=input.value
- input.setSelectionRange(prefix.length,prefix.length)
+// Al limpiar caracteres pegados, conserva la posición relativa del cursor.
+function limpiarNombreCategoria(evento) {
+ const campo = evento.target
+ const posicion = campo.selectionStart
+ function limpiarTexto(texto) {
+  return texto.replace(/[^\p{L}\p{M}\p{N} ]/gu, '').slice(0, 80)
+ }
+ const prefijoLimpio = limpiarTexto(campo.value.slice(0, posicion))
+ campo.value = limpiarTexto(campo.value)
+ categoryName.value = campo.value
+ campo.setSelectionRange(prefijoLimpio.length, prefijoLimpio.length)
 }
 const categoryReady=computed(()=>Boolean(categoryName.value.trim() && !duplicateCategory.value &&
  !/[^\p{L}\p{M}\p{N} ]/u.test(categoryName.value) && categoryName.value.length<=80 &&
@@ -322,7 +329,7 @@ const categoryReady=computed(()=>Boolean(categoryName.value.trim() && !duplicate
  categoryDraft.conservation.length>0 && categoryDraft.conservation.length<=maxCategoryConservation &&
  categoryUnits.value.some(([unit])=>unit===categoryDraft.unit)))
 /* Muestra los datos que corresponden a categoría, formulario. */
-function showCategoryForm(category=null,event=null){
+function mostrarFormularioCategoria(category=null,event=null){
  categoryActionTrigger=event?.currentTarget
  categoryEditing.value=category
  Object.assign(categoryDraft,{mode:category?.mode||categoryManagerMode.value?.id,
@@ -333,13 +340,13 @@ function showCategoryForm(category=null,event=null){
  nextTick(()=>categoryNameInput.value?.focus())
 }
 /* Muestra los datos que corresponden a categoría. */
-function showCategoryDetails(category,event){
+function mostrarDetalleCategoria(category,event){
  categoryActionTrigger=event.currentTarget
  categoryDetails.value=category
  nextTick(()=>categoryBackButton.value?.focus())
 }
 /* Muestra los datos que corresponden a categoría, lista. */
-function showCategoryList(){
+function mostrarListaCategorias(){
  categoryCreating.value=false
  categoryDetails.value=null
  nextTick(()=>{
@@ -363,7 +370,7 @@ function openCategoryManager(createFirst=false){
  categorySearch.value=''
  categoryNotice.value=''
  categoryManager.value?.showModal()
- if(createFirst)showCategoryForm()
+ if(createFirst)mostrarFormularioCategoria()
 }
 /* Guarda los datos que corresponden a vista previa, categoría. */
 async function savePreviewCategory(){
@@ -384,7 +391,7 @@ async function savePreviewCategory(){
  }
  categorySearch.value=''
  categoryNotice.value=edited?`Se actualizó «${name}» en PostgreSQL.`:`Se creó «${name}» en PostgreSQL.`
- showCategoryList()
+ mostrarListaCategorias()
 }
 /* Alterna los datos que corresponden a vista previa, categoría. */
 async function togglePreviewCategory(category){
@@ -397,7 +404,7 @@ async function togglePreviewCategory(category){
 /* Mantiene al día los datos de categorías cuando cambia la información de la que dependen. */
 const visibleCategories=computed(()=>[...persistentCategories.value,...categories,...previewCategories.value.filter(category=>
  categoryKey(category.name)!==portionedFoodsCategoryId||previewSupplies.value.some(supply=>supply.category===category.id)
-)].filter(c=>categoryFitsReceipt(c)&&normalize(c.name+' '+c.description).includes(normalize(search.value))))
+)].filter(c=>categoriaCompatibleConRecepcion(c)&&normalize(c.name+' '+c.description).includes(normalize(search.value))))
 /* Prepara los datos de conteo que usa esta operación. */
 const count=(id,mode)=>products.value.filter(p=>p.category===id&&(!mode||p.stockMode===mode)&&!p.inactive).length
 const catalogCategories=computed(()=>catalogMode.value ? modeCategories(catalogMode.value.id) : [])
@@ -425,7 +432,7 @@ const formCategories=computed(()=>(persistentCategories.value.length ? persisten
  : categories.filter(category=>{
   if(category.id===portionedFoodsCategoryId)return editing.value ? editing.value.category===category.id||editing.value.unit==='PORCION'&&form.stockMode==='porcionado' : form.stockMode==='porcionado'
   return editing.value||!selectedStockMode.value||selectedStockMode.value==='porcionado'||!isBottledDrinkCategory(category.id)
- })).filter(category=>editing.value||categoryFitsReceipt(category)))
+ })).filter(category=>editing.value||categoriaCompatibleConRecepcion(category)))
 const formCategory=computed(()=>formCategories.value.find(category=>category.id===form.category))
 const formError=ref('')
 const duplicateNameMessage='Ya existe un insumo creado con este nombre.'
@@ -704,7 +711,7 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
    <div class="configuration-tabs-scroll supply-mode-tabs">
     <div class="configuration-tabs" role="tablist" aria-label="Modalidades de insumos"
      :style="{ '--selected-tab': catalogModeIndex, '--tab-count': catalogModes.length }"
-     @keydown="navigateCatalogModes">
+     @keydown="navegarModalidadesCatalogo">
      <!-- Botón de esta sección. Prepara los datos de modo que usa esta operación. -->
      <button v-for="(mode, index) in catalogModes" :id="`supply-tab-${mode.id}`" :key="mode.id"
       type="button" role="tab" aria-controls="supply-mode-panel" :aria-selected="catalogModeIndex === index"
@@ -777,9 +784,9 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
    <button type="button" class="inventory-status-close" aria-label="Cerrar administración de categorías" @click="categoryManager.close()">×</button>
   </header>
   <div v-if="!categoryCreating && !categoryDetails" class="configuration-tabs-scroll supply-manager-tabs">
-   <div class="configuration-tabs" role="tablist" aria-label="Modalidades de categorías" :style="{'--selected-tab':Math.max(0,categoryModes.findIndex(mode=>mode.id===categoryManagerMode?.id)),'--tab-count':categoryModes.length}" @keydown="navigateManagerModes">
+   <div class="configuration-tabs" role="tablist" aria-label="Modalidades de categorías" :style="{'--selected-tab':Math.max(0,categoryModes.findIndex(mode=>mode.id===categoryManagerMode?.id)),'--tab-count':categoryModes.length}" @keydown="navegarModalidadesDelGestor">
     <!-- Botón de esta sección. Prepara los datos de categoría, modo que usa esta operación. -->
-    <button v-for="mode in categoryModes" :id="`category-manager-tab-${mode.id}`" :key="mode.id" type="button" role="tab" aria-controls="category-manager-panel" :aria-selected="categoryManagerMode?.id===mode.id" :tabindex="categoryManagerMode?.id===mode.id?0:-1" @click="switchCategoryManagerMode(mode)">{{ mode.name }}</button>
+    <button v-for="mode in categoryModes" :id="`category-manager-tab-${mode.id}`" :key="mode.id" type="button" role="tab" aria-controls="category-manager-panel" :aria-selected="categoryManagerMode?.id===mode.id" :tabindex="categoryManagerMode?.id===mode.id?0:-1" @click="cambiarModalidadDelGestor(mode)">{{ mode.name }}</button>
    </div>
   </div>
   <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
@@ -787,7 +794,7 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
    <p v-if="categoryNotice" class="supply-wide" role="alert">{{ categoryNotice }}</p>
    <label>Código de la categoría<input :value="categoryEditing?.code || nextCategoryCode" readonly tabindex="-1"></label>
    <label>Nombre de la categoría *
-    <input ref="categoryNameInput" v-model="categoryName" @beforeinput="blockCategorySpecialCharacters" @input="cleanCategoryName" maxlength="80" required :aria-invalid="duplicateCategory" :aria-describedby="duplicateCategory ? 'supply-category-duplicate' : undefined">
+    <input ref="categoryNameInput" v-model="categoryName" @beforeinput="blockCategorySpecialCharacters" @input="limpiarNombreCategoria" maxlength="80" required :aria-invalid="duplicateCategory" :aria-describedby="duplicateCategory ? 'supply-category-duplicate' : undefined">
     <small v-if="duplicateCategory" id="supply-category-duplicate" role="status">Ya existe una categoría con este nombre.</small>
    </label>
    <label>Modalidad de almacenamiento *
@@ -805,7 +812,7 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
    <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
    <footer class="supply-actions">
     <!-- Botón «Cancelar». Muestra los datos que corresponden a categoría, lista. -->
-    <button type="button" class="inventory-secondary-button" @click="showCategoryList">Cancelar</button>
+    <button type="button" class="inventory-secondary-button" @click="mostrarListaCategorias">Cancelar</button>
     <button type="submit" class="inventory-primary-button" :disabled="!categoryReady">{{ categoryEditing ? 'Guardar cambios' : 'Crear categoría' }}</button>
    </footer>
   </form>
@@ -820,13 +827,13 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
     <dt>Estado</dt><dd>{{ categoryDetails.inactive ? 'Inactiva' : 'Activa' }}</dd>
    </dl>
    <!-- Usa el componente BotonRegresarInventario para el funcionamiento de insumos. -->
-   <BotonRegresarInventario ref="categoryBackButton"  @click="showCategoryList">Volver al listado</BotonRegresarInventario>
+   <BotonRegresarInventario ref="categoryBackButton"  @click="mostrarListaCategorias">Volver al listado</BotonRegresarInventario>
   </section>
   <section v-else id="category-manager-panel" ref="categoryManagerPanel" role="tabpanel" :aria-labelledby="`category-manager-tab-${categoryManagerMode?.id}`" class="inventory-list-panel inventory-detail-list supply-catalog-table supply-manager-list">
    <div class="supply-list-heading">
     <h3 id="supply-category-list-title" class="inventory-list-title">Listado de categorías</h3>
     <!-- Botón «Nueva categoría». Muestra los datos que corresponden a categoría, formulario. -->
-    <button ref="categoryCreateButton" type="button" class="inventory-primary-button" @click="showCategoryForm()">Nueva categoría</button>
+    <button ref="categoryCreateButton" type="button" class="inventory-primary-button" @click="mostrarFormularioCategoria()">Nueva categoría</button>
    </div>
    <p v-if="categoryNotice" class="supply-list-notice" role="status">{{ categoryNotice }}</p>
    <div class="supply-list-tools"><input v-model="categorySearch" type="search" aria-label="Buscar categoría" placeholder="Buscar por código o nombre…"></div>
@@ -844,9 +851,9 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
        <td>{{ category.comments || '—' }}</td>
        <td><div class="supply-row-actions">
         <!-- Botón «Ver detalles». Muestra los datos que corresponden a categoría. -->
-        <button type="button" class="inventory-secondary-button" :aria-label="`Ver detalles de ${category.name}`" title="Ver detalles" @click="showCategoryDetails(category,$event)"><IconoAplicacion name="eye"/></button>
+        <button type="button" class="inventory-secondary-button" :aria-label="`Ver detalles de ${category.name}`" title="Ver detalles" @click="mostrarDetalleCategoria(category,$event)"><IconoAplicacion name="eye"/></button>
         <!-- Botón «Editar». Muestra los datos que corresponden a categoría, formulario. -->
-        <button type="button" class="inventory-secondary-button" :aria-label="`Editar ${category.name}`" title="Editar" @click="showCategoryForm(category,$event)"><IconoAplicacion name="edit"/></button>
+        <button type="button" class="inventory-secondary-button" :aria-label="`Editar ${category.name}`" title="Editar" @click="mostrarFormularioCategoria(category,$event)"><IconoAplicacion name="edit"/></button>
         <!-- Botón de esta sección. Alterna los datos que corresponden a vista previa, categoría. -->
         <button type="button" class="inventory-secondary-button" :class="{'supply-inactivate':!category.inactive}" :aria-label="`${category.inactive?'Reactivar':'Inactivar'} ${category.name}`" :title="category.inactive?'Reactivar':'Inactivar'" @click="togglePreviewCategory(category)"><IconoAplicacion :name="category.inactive?'refresh':'ban'"/></button>
        </div></td>
@@ -983,6 +990,7 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
  </EstructuraSistema>
 </template>
 <style scoped>
+/* Diseño del catálogo, las tarjetas y los diálogos de categorías e insumos. */
 /* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · opciones». */
 .supply-conservation-options {
   min-width: 0;
@@ -1007,83 +1015,369 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
 }
 
 /* Ajusta los colores y bordes de «insumo». */
-.supply-catalog,.supply-dialog{--supply-panel:#fff;--supply-soft:#f5f7fb;--supply-line:#e0e6ef;--supply-ink:#24344b;--supply-muted:#7c8ba2;color:var(--supply-ink)}
-:global(html[data-theme=dark] .supply-catalog),:global(html[data-theme=dark] .supply-dialog){--supply-panel:#22232e;--supply-soft:#2b2e3e;--supply-line:#ffffff20;--supply-ink:#e4e8f0;--supply-muted:#b0b8c8}
-.supply-actions{display:flex;flex-wrap:wrap;gap:10px}
+.supply-catalog,.supply-dialog {
+  --supply-panel: #fff;
+  --supply-soft: #f5f7fb;
+  --supply-line: #e0e6ef;
+  --supply-ink: #24344b;
+  --supply-muted: #7c8ba2;
+  color: var(--supply-ink);
+}
+:global(html[data-theme=dark] .supply-catalog),:global(html[data-theme=dark] .supply-dialog) {
+  --supply-panel: #22232e;
+  --supply-soft: #2b2e3e;
+  --supply-line: #ffffff20;
+  --supply-ink: #e4e8f0;
+  --supply-muted: #b0b8c8;
+}
+.supply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
-.supply-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:22px}.supply-heading h1{font-size:clamp(26px,3vw,36px);margin:7px 0}.supply-heading h2{font-size:25px;margin:7px 0}.supply-heading p{font-size:13px;color:var(--supply-muted);line-height:1.6;margin:6px 0}/* Ajusta los colores y bordes, el tamaño y el espacio de «insumo». */ .supply-eyebrow{font-size:10px;letter-spacing:2px;font-weight:700;color:#ed142c}.supply-preview{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--supply-muted);line-height:1.6;margin:0 0 22px}.supply-preview>span{border:1px solid var(--supply-line);padding:4px 9px;border-radius:7px;white-space:nowrap}
+.supply-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 22px;
+}.supply-heading h1 {
+  font-size: clamp(26px,3vw,36px);
+  margin: 7px 0;
+}.supply-heading h2 {
+  font-size: 25px;
+  margin: 7px 0;
+}.supply-heading p {
+  font-size: 13px;
+  color: var(--supply-muted);
+  line-height: 1.6;
+  margin: 6px 0;
+}/* Ajusta los colores y bordes, el tamaño y el espacio de «insumo». */ .supply-eyebrow {
+  font-size: 10px;
+  letter-spacing: 2px;
+  font-weight: 700;
+  color: #ed142c;
+}.supply-preview {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--supply-muted);
+  line-height: 1.6;
+  margin: 0 0 22px;
+}.supply-preview>span {
+  border: 1px solid var(--supply-line);
+  padding: 4px 9px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
 /* Ajusta el tamaño y el espacio de «insumo · categoría». */
-dialog.supply-category-manager{width:min(68rem, calc(100% - 2rem));box-sizing:border-box}
-dialog.supply-category-manager-form{width:min(38rem, calc(100% - 2rem))}
-.supply-category-manager:not(.supply-category-manager-registering){padding-block-start:16px}
-.supply-category-manager .supply-heading{margin-bottom:14px;flex-wrap:nowrap}
-.supply-category-manager .supply-heading h2{margin:0;font-size:clamp(1.65rem,3.4vw,2.2rem);line-height:1.15}
-.supply-category-manager .supply-heading p{font-size:1rem}
-dialog.supply-category-manager-editing:not(.supply-category-manager-registering){width:min(29rem, calc(100% - 2rem));padding:clamp(16px,2.5vw,24px)}
-.supply-category-manager-editing .supply-heading{align-items:flex-start;gap:10px;margin-bottom:14px}
+dialog.supply-category-manager {
+  width: min(68rem, calc(100% - 2rem));
+  box-sizing: border-box;
+}
+dialog.supply-category-manager-form {
+  width: min(38rem, calc(100% - 2rem));
+}
+.supply-category-manager:not(.supply-category-manager-registering) {
+  padding-block-start: 16px;
+}
+.supply-category-manager .supply-heading {
+  margin-bottom: 14px;
+  flex-wrap: nowrap;
+}
+.supply-category-manager .supply-heading h2 {
+  margin: 0;
+  font-size: clamp(1.65rem,3.4vw,2.2rem);
+  line-height: 1.15;
+}
+.supply-category-manager .supply-heading p {
+  font-size: 1rem;
+}
+dialog.supply-category-manager-editing:not(.supply-category-manager-registering) {
+  width: min(29rem, calc(100% - 2rem));
+  padding: clamp(16px,2.5vw,24px);
+}
+.supply-category-manager-editing .supply-heading {
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+}
 /* Ajusta el tamaño y el espacio de «insumo · categoría». */
-.supply-category-manager-editing .supply-heading p{margin:4px 0 0;line-height:1.35}
-.supply-category-manager-editing .supply-form{width:100%;box-sizing:border-box;padding:0;border:0;gap:12px}
+.supply-category-manager-editing .supply-heading p {
+  margin: 4px 0 0;
+  line-height: 1.35;
+}
+.supply-category-manager-editing .supply-form {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  gap: 12px;
+}
 .supply-category-manager-editing .supply-form :is(input,select,textarea):focus-visible {
  outline:2px solid var(--supply-muted);
  outline-offset:-2px;
 }
-.supply-category-manager-editing .supply-form input[readonly]:focus-visible {outline:none}
-.supply-category-manager-editing .supply-manager-options small{color:var(--supply-muted);margin-bottom:2px}
-.supply-category-manager-editing .supply-manager-options label:has(input:disabled){color:var(--supply-muted)}
-.supply-category-manager .supply-form label{font-size:.875rem}
-.supply-category-manager .supply-form :is(input,select,textarea){box-sizing:border-box}
+.supply-category-manager-editing .supply-form input[readonly]:focus-visible {
+  outline: none;
+}
+.supply-category-manager-editing .supply-manager-options small {
+  color: var(--supply-muted);
+  margin-bottom: 2px;
+}
+.supply-category-manager-editing .supply-manager-options label:has(input:disabled) {
+  color: var(--supply-muted);
+}
+.supply-category-manager .supply-form label {
+  font-size: .875rem;
+}
+.supply-category-manager .supply-form :is(input,select,textarea) {
+  box-sizing: border-box;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · categoría». */
-.supply-category-manager .supply-manager-options{display:grid;gap:0}
-.supply-category-manager .supply-manager-options label{min-height:44px}
-.supply-category-details{display:grid;gap:4px;margin:0 0 1rem;overflow-wrap:anywhere}
-.supply-category-details dt{font-weight:700}
-.supply-category-details dd{margin:0 0 8px}
+.supply-category-manager .supply-manager-options {
+  display: grid;
+  gap: 0;
+}
+.supply-category-manager .supply-manager-options label {
+  min-height: 44px;
+}
+.supply-category-details {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+.supply-category-details dt {
+  font-weight: 700;
+}
+.supply-category-details dd {
+  margin: 0 0 8px;
+}
 /* Ajusta el tamaño y el espacio de «insumo · lista». */
-.supply-manager-list th:nth-child(7){width:1%}
-.supply-manager-total{margin:12px 0 0;padding:10px 12px;border-radius:8px;background:var(--supply-soft)}
-.supply-category-manager .supply-heading > button{flex-shrink:0}
+.supply-manager-list th:nth-child(7) {
+  width: 1%;
+}
+.supply-manager-total {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--supply-soft);
+}
+.supply-category-manager .supply-heading > button {
+  flex-shrink: 0;
+}
 /* Ajusta el aspecto de «insumo · lista». */
-.supply-manager-list td{overflow-wrap:anywhere}
-.supply-manager-options{display:flex;flex-wrap:wrap;gap:4px 16px;min-width:0;margin:0;padding:8px 0 0;border:0}
-.supply-manager-options legend{font-weight:700}
+.supply-manager-list td {
+  overflow-wrap: anywhere;
+}
+.supply-manager-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+}
+.supply-manager-options legend {
+  font-weight: 700;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · formulario». */
-.supply-form .supply-manager-options label{flex-direction:row;align-items:center;min-height:44px}
-.supply-form .supply-manager-options input{flex:none;width:18px;height:18px;min-height:0;padding:0;accent-color:#ed142c}
-.supply-dialog{width:min(1080px,95vw);max-height:92dvh;overflow:auto;padding:25px;border:1px solid var(--supply-line);border-radius:16px;background:var(--supply-panel)}.supply-dialog::backdrop{background:#050b18a6;backdrop-filter:blur(4px)}/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · formulario». */ .supply-form{display:grid;grid-template-columns:1fr 1fr;gap:18px}.supply-form label{display:flex;flex-direction:column;gap:8px;font-size:12px}.supply-form :is(input,select,textarea),.supply-list-tools input{width:100%;min-width:0;min-height:40px;padding:10px 12px;background:var(--supply-soft);border:1px solid var(--supply-line);border-radius:8px;font:inherit;color:var(--supply-ink)}.supply-form textarea{resize:vertical}.supply-form .supply-checkbox{flex-direction:row;align-items:center}/* Ajusta el tamaño y el espacio de «insumo». */ .supply-checkbox input{width:18px;height:18px;min-height:18px;accent-color:#ed142c}.supply-wide{grid-column:1/-1}.supply-form footer{display:flex;justify-content:flex-end;gap:10px}/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · lista». */ .supply-list-tools{display:flex;gap:12px;justify-content:space-between;margin-bottom:20px}.supply-list-tools input{max-width:530px;font-size:13px}.supply-list-empty{text-align:center;padding:30px;white-space:normal}.supply-list-empty svg{width:35px;height:35px;color:var(--supply-muted)}.supply-list-empty h3{margin:10px 0}.supply-list-empty p{color:var(--supply-muted);line-height:1.6}
+.supply-form .supply-manager-options label {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+}
+.supply-form .supply-manager-options input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  accent-color: #ed142c;
+}
+.supply-dialog {
+  width: min(1080px,95vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 25px;
+  border: 1px solid var(--supply-line);
+  border-radius: 16px;
+  background: var(--supply-panel);
+}.supply-dialog::backdrop {
+  background: #050b18a6;
+  backdrop-filter: blur(4px);
+}/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · formulario». */ .supply-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}.supply-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}.supply-form :is(input,select,textarea),.supply-list-tools input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 10px 12px;
+  background: var(--supply-soft);
+  border: 1px solid var(--supply-line);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--supply-ink);
+}.supply-form textarea {
+  resize: vertical;
+}.supply-form .supply-checkbox {
+  flex-direction: row;
+  align-items: center;
+}/* Ajusta el tamaño y el espacio de «insumo». */ .supply-checkbox input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  accent-color: #ed142c;
+}.supply-wide {
+  grid-column: 1/-1;
+}.supply-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}/* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · lista». */ .supply-list-tools {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}.supply-list-tools input {
+  max-width: 530px;
+  font-size: 13px;
+}.supply-list-empty {
+  text-align: center;
+  padding: 30px;
+  white-space: normal;
+}.supply-list-empty svg {
+  width: 35px;
+  height: 35px;
+  color: var(--supply-muted);
+}.supply-list-empty h3 {
+  margin: 10px 0;
+}.supply-list-empty p {
+  color: var(--supply-muted);
+  line-height: 1.6;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:1100px){/* Ajusta la posición y la distribución de «insumo · categoría · cuadrícula». */ .supply-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.supply-category{padding:13px}}
+@media(max-width:1100px){/* Ajusta la posición y la distribución de «insumo · categoría · cuadrícula». */ .supply-category-grid {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }.supply-category {
+    padding: 13px;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:700px){/* Ajusta el aspecto de «insumo». */ .supply-heading{flex-wrap:wrap}.supply-dialog{padding:18px}.supply-form{grid-template-columns:1fr}/* Ajusta el aspecto de «insumo · lista». */ .supply-list-tools{flex-wrap:wrap}.supply-preview{align-items:start}}
-.supply-dialog-editing{width:min(500px,94vw)}
+@media(max-width:700px){/* Ajusta el aspecto de «insumo». */ .supply-heading {
+    flex-wrap: wrap;
+  }.supply-dialog {
+    padding: 18px;
+  }.supply-form {
+    grid-template-columns: 1fr;
+  }/* Ajusta el aspecto de «insumo · lista». */ .supply-list-tools {
+    flex-wrap: wrap;
+  }.supply-preview {
+    align-items: start;
+  }}
+.supply-dialog-editing {
+  width: min(500px,94vw);
+}
 dialog.supply-category-manager-registering,
-.supply-dialog-registering{width:min(550px,94vw)}
+.supply-dialog-registering {
+  width: min(550px,94vw);
+}
 /* Ajusta el tamaño y el espacio de «insumo · ventana». */
-.supply-dialog .supply-eyebrow{font-size:16px}
-.supply-form{grid-template-columns:minmax(0,1fr);padding:clamp(12px,2vw,22px);border:1px solid var(--supply-line);border-radius:12px}
-.supply-dialog .supply-form select{height:40px}
+.supply-dialog .supply-eyebrow {
+  font-size: 16px;
+}
+.supply-form {
+  grid-template-columns: minmax(0,1fr);
+  padding: clamp(12px,2vw,22px);
+  border: 1px solid var(--supply-line);
+  border-radius: 12px;
+}
+.supply-dialog .supply-form select {
+  height: 40px;
+}
 /* Ajusta los colores y bordes de «insumo · formulario». */
 .supply-form select:disabled{
  background:color-mix(in srgb,var(--supply-panel) 82%,gray);
  color:var(--supply-ink);
  opacity:1;
 }
-.supply-form-category{display:grid;justify-items:center;gap:8px;text-align:center}
-.supply-form-category strong{font-size:2em;line-height:1.2;overflow-wrap:anywhere}
-.supply-form-category svg{width:144px;height:144px;max-width:100%;padding:20px;border-radius:32px;color:var(--category-color,var(--supply-muted));background:var(--supply-soft)}
+.supply-form-category {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.supply-form-category strong {
+  font-size: 2em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.supply-form-category svg {
+  width: 144px;
+  height: 144px;
+  max-width: 100%;
+  padding: 20px;
+  border-radius: 32px;
+  color: var(--category-color,var(--supply-muted));
+  background: var(--supply-soft);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
-.supply-perishable{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);align-items:start;gap:12px}
-.supply-perishable .supply-checkbox{min-height:40px}
-.supply-form-actions{display:grid;gap:10px}
-.supply-form-actions footer{flex-wrap:wrap}
-.supply-form-actions small{color:var(--supply-muted)}
+.supply-perishable {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.5fr);
+  align-items: start;
+  gap: 12px;
+}
+.supply-perishable .supply-checkbox {
+  min-height: 40px;
+}
+.supply-form-actions {
+  display: grid;
+  gap: 10px;
+}
+.supply-form-actions footer {
+  flex-wrap: wrap;
+}
+.supply-form-actions small {
+  color: var(--supply-muted);
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:480px){/* Ajusta la posición y la distribución de «insumo». */ .supply-perishable{grid-template-columns:minmax(0,1fr)}}
-.supply-confirmation{width:min(440px,94vw);box-sizing:border-box;border-top:3px solid #ed142c}
-.supply-confirmation h2{font-size:21px;margin:0}
-.supply-confirmation h2:focus{outline:none}
-.supply-confirmation p{color:var(--supply-muted);line-height:1.5;margin:12px 0 22px}
-.supply-confirmation footer{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}
+@media(max-width:480px){/* Ajusta la posición y la distribución de «insumo». */ .supply-perishable {
+    grid-template-columns: minmax(0,1fr);
+  }}
+.supply-confirmation {
+  width: min(440px,94vw);
+  box-sizing: border-box;
+  border-top: 3px solid #ed142c;
+}
+.supply-confirmation h2 {
+  font-size: 21px;
+  margin: 0;
+}
+.supply-confirmation h2:focus {
+  outline: none;
+}
+.supply-confirmation p {
+  color: var(--supply-muted);
+  line-height: 1.5;
+  margin: 12px 0 22px;
+}
+.supply-confirmation footer {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · mesa». */
 .supply-catalog-table {
   display: flex;
@@ -1100,8 +1394,14 @@ dialog.supply-category-manager-registering,
   border-radius: 10px;
 }
 
-.supply-catalog-table table { min-width: 810px; table-layout: auto; }
-.supply-catalog-table :is(th, td) { padding: 9px clamp(6px, .7cqi, 12px); white-space: nowrap; }
+.supply-catalog-table table {
+  min-width: 810px;
+  table-layout: auto;
+}
+.supply-catalog-table :is(th, td) {
+  padding: 9px clamp(6px, .7cqi, 12px);
+  white-space: nowrap;
+}
 .supply-catalog-table th {
   background: var(--supply-soft);
   color: var(--supply-ink);
@@ -1117,35 +1417,103 @@ dialog.supply-category-manager-registering,
 .supply-catalog-table tbody tr:nth-child(even) {
   background: color-mix(in srgb, var(--supply-soft) 68%, var(--supply-panel));
 }
-.supply-catalog-table tbody tr:focus-within { background: var(--supply-soft); }
-.supply-catalog-table tbody td { font-size: clamp(13px, 1.3cqi, 17px); }
-.supply-catalog-table .supply-list-empty { white-space: normal; }
-.supply-catalog-table th:first-child { width: 10%; }
+.supply-catalog-table tbody tr:focus-within {
+  background: var(--supply-soft);
+}
+.supply-catalog-table tbody td {
+  font-size: clamp(13px, 1.3cqi, 17px);
+}
+.supply-catalog-table .supply-list-empty {
+  white-space: normal;
+}
+.supply-catalog-table th:first-child {
+  width: 10%;
+}
 /* Ajusta el tamaño y el espacio de «insumo · mesa». */
 .supply-catalog-table th:nth-child(2),
-.supply-catalog-table th:nth-child(7) { width: 16%; }
-.supply-catalog-table th:nth-child(9) { width: 108px; }
-.supply-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.supply-catalog-table th:nth-child(7) {
+  width: 16%;
+}
+.supply-catalog-table th:nth-child(9) {
+  width: 108px;
+}
+.supply-code {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 /* Ajusta el aspecto de «insumo · mesa». */
-.supply-table-scroll td.supply-cell-centered{text-align:center}
-.supply-row-status{display:block;color:var(--supply-muted);margin-top:4px}
-.supply-row-actions{display:flex;gap:6px}
-.supply-row-actions button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;padding:0}
-.supply-row-actions svg{width:17px;height:17px}
+.supply-table-scroll td.supply-cell-centered {
+  text-align: center;
+}
+.supply-row-status {
+  display: block;
+  color: var(--supply-muted);
+  margin-top: 4px;
+}
+.supply-row-actions {
+  display: flex;
+  gap: 6px;
+}
+.supply-row-actions button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.supply-row-actions svg {
+  width: 17px;
+  height: 17px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(pointer:coarse){/* Ajusta el tamaño y el espacio de «insumo · fila». */ .supply-row-actions button{width:44px;height:44px}}
-.supply-row-actions .supply-inactivate{color:#ed142c}
-.supply-list-notice{padding:10px 12px;border-inline-start:3px solid #ed142c;border-radius:6px;background:var(--supply-soft);margin-bottom:14px;font-size:13px}
+@media(pointer:coarse){/* Ajusta el tamaño y el espacio de «insumo · fila». */ .supply-row-actions button {
+    width: 44px;
+    height: 44px;
+  }}
+.supply-row-actions .supply-inactivate {
+  color: #ed142c;
+}
+.supply-list-notice {
+  padding: 10px 12px;
+  border-inline-start: 3px solid #ed142c;
+  border-radius: 6px;
+  background: var(--supply-soft);
+  margin-bottom: 14px;
+  font-size: 13px;
+}
 
 
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · formulario · campos». */
-.supply-form-fields{display:grid;gap:18px;min-width:0;padding:0;border:0;margin:0}
-.supply-dialog{overscroll-behavior:contain}
-.supply-dialog-list{box-sizing:border-box}
-.supply-dialog-list .supply-heading { margin-bottom: 14px; flex-wrap: nowrap; }
-.supply-dialog-list .supply-heading > div { min-width: 0; overflow-wrap: anywhere; }
-.supply-dialog-list .supply-heading h2 { font-size: clamp(24px, 3vw, 32px); line-height: 1.2; }
-#supply-dialog-title:focus { outline: none; }
+.supply-form-fields {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.supply-dialog {
+  overscroll-behavior: contain;
+}
+.supply-dialog-list {
+  box-sizing: border-box;
+}
+.supply-dialog-list .supply-heading {
+  margin-bottom: 14px;
+  flex-wrap: nowrap;
+}
+.supply-dialog-list .supply-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.supply-dialog-list .supply-heading h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  line-height: 1.2;
+}
+#supply-dialog-title:focus {
+  outline: none;
+}
 .supply-list-mode {
   display: inline-block;
   padding: 3px 8px;
@@ -1155,11 +1523,23 @@ dialog.supply-category-manager-registering,
   font-size: .8125rem;
 }
 .supply-dialog-list .supply-heading p,
-.supply-dialog-editing .supply-heading p { font-size: 16px; margin-block: 4px; }
-.supply-dialog-editing > .supply-heading { flex-wrap: nowrap; align-items: flex-start; }
+.supply-dialog-editing .supply-heading p {
+  font-size: 16px;
+  margin-block: 4px;
+}
+.supply-dialog-editing > .supply-heading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
 /* Ajusta el tamaño y el espacio de «insumo · ventana». */
-.supply-dialog-editing > .supply-heading > div { min-width: 0; overflow-wrap: anywhere; }
-.supply-dialog-editing .supply-heading h2 { font-size: clamp(28px, 5vw, 34px); line-height: 1.2; }
+.supply-dialog-editing > .supply-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.supply-dialog-editing .supply-heading h2 {
+  font-size: clamp(28px, 5vw, 34px);
+  line-height: 1.2;
+}
 .supply-dialog > .supply-heading > button {
   display: grid;
   place-items: center;
@@ -1176,8 +1556,14 @@ dialog.supply-category-manager-registering,
   line-height: 1;
   cursor: pointer;
 }
-.supply-dialog > .supply-heading > button:hover:not(:disabled) { color: #ed142c; border-color: #ed142c; }
-.supply-dialog > .supply-heading > button:focus-visible { outline: 2px solid #ed142c; outline-offset: 3px; }
+.supply-dialog > .supply-heading > button:hover:not(:disabled) {
+  color: #ed142c;
+  border-color: #ed142c;
+}
+.supply-dialog > .supply-heading > button:focus-visible {
+  outline: 2px solid #ed142c;
+  outline-offset: 3px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo · lista». */
 .supply-list-heading {
   display: flex;
@@ -1187,75 +1573,221 @@ dialog.supply-category-manager-registering,
   gap: 8px 12px;
   margin-bottom: 10px;
 }
-.supply-list-heading .inventory-list-title { margin: 0; }
-.supply-catalog-table .supply-list-tools { flex-wrap: wrap; margin-bottom: 10px; }
-.supply-catalog-table .supply-category-search { flex: 1 1 260px; max-width: 540px; }
-.supply-catalog-table .supply-category-search input { border: 0; background: transparent; padding: 0; }
-.supply-catalog-table .supply-list-tools > button { margin-inline-start: auto; }
-.supply-list-count { margin: 10px 0 0; color: var(--supply-muted); font-size: .875rem; }
+.supply-list-heading .inventory-list-title {
+  margin: 0;
+}
+.supply-catalog-table .supply-list-tools {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.supply-catalog-table .supply-category-search {
+  flex: 1 1 260px;
+  max-width: 540px;
+}
+.supply-catalog-table .supply-category-search input {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.supply-catalog-table .supply-list-tools > button {
+  margin-inline-start: auto;
+}
+.supply-list-count {
+  margin: 10px 0 0;
+  color: var(--supply-muted);
+  font-size: .875rem;
+}
 /* Ajusta el tamaño y el espacio de «insumo · ventana». */
 .supply-dialog-editing .supply-form-fields {
   width: 100%;
   max-width: 380px;
   justify-self: center;
 }
-.supply-dialog-editing .supply-form label { font-size: 15px; }
-.supply-dialog-editing .supply-form small { font-size: 13px; }
+.supply-dialog-editing .supply-form label {
+  font-size: 15px;
+}
+.supply-dialog-editing .supply-form small {
+  font-size: 13px;
+}
 /* Ajusta el tamaño y el espacio de «insumo · opciones». */
-.supply-conservation-options legend { font-size: 16px; font-weight: 700; }
-.supply-form .supply-perishable { grid-template-columns: minmax(0, 1fr); }
-.supply-conservation textarea { min-height: 108px; }
+.supply-conservation-options legend {
+  font-size: 16px;
+  font-weight: 700;
+}
+.supply-form .supply-perishable {
+  grid-template-columns: minmax(0, 1fr);
+}
+.supply-conservation textarea {
+  min-height: 108px;
+}
 /* Ajusta la posición y la distribución de «insumo · ventana · lista». */
-.supply-dialog-list[open]{display:flex;flex-direction:column}
-.supply-list-content{display:flex;flex-direction:column;flex:1;min-height:0}
-.supply-registration{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0;padding-top:14px;border-top:1px solid var(--supply-line);font-size:13px}
-.supply-registration > div:last-child{text-align:right}
-.supply-registration dt{color:var(--supply-muted)}
-.supply-registration dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
+.supply-dialog-list[open] {
+  display: flex;
+  flex-direction: column;
+}
+.supply-list-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.supply-registration {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px 24px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--supply-line);
+  font-size: 13px;
+}
+.supply-registration > div:last-child {
+  text-align: right;
+}
+.supply-registration dt {
+  color: var(--supply-muted);
+}
+.supply-registration dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 /* Ajusta los colores y bordes de «insumo · formulario». */
-.supply-form label small{color:var(--supply-muted);line-height:1.5}
-.supply-form label .supply-duplicate-name{color:#bb1633;font-weight:600}
-:global(html[data-theme=dark] .supply-form label .supply-duplicate-name){color:#ff9ba8}
+.supply-form label small {
+  color: var(--supply-muted);
+  line-height: 1.5;
+}
+.supply-form label .supply-duplicate-name {
+  color: #bb1633;
+  font-weight: 600;
+}
+:global(html[data-theme=dark] .supply-form label .supply-duplicate-name) {
+  color: #ff9ba8;
+}
 /* Ajusta el aspecto de «insumo». */
-.supply-catalog { container: supply-catalog / inline-size; }
-.supply-page-heading { margin-bottom:20px; }
-.supply-page-title { display:flex; align-items:center; gap:12px; min-width:0; }
-.supply-page-title > svg { width:36px; height:36px; color:#ed142c; flex:none; }
-.supply-page-title h1 { margin:0; }
-.supply-page-title p { margin:6px 0 0; font-size:14px; }
+.supply-catalog {
+  container: supply-catalog / inline-size;
+}
+.supply-page-heading {
+  margin-bottom: 20px;
+}
+.supply-page-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.supply-page-title > svg {
+  width: 36px;
+  height: 36px;
+  color: #ed142c;
+  flex: none;
+}
+.supply-page-title h1 {
+  margin: 0;
+}
+.supply-page-title p {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
 .supply-navigation {
- display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
- gap:10px 16px; margin-bottom:20px; border-bottom:1px solid var(--supply-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--supply-line);
 }
-.supply-navigation .supply-mode-tabs { min-width:0; max-width:100%; margin:0; }
-.supply-navigation .configuration-tabs { border-bottom:0; margin:0; }
-.supply-navigation .configuration-tabs button { font-weight:600; }
+.supply-navigation .supply-mode-tabs {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.supply-navigation .configuration-tabs {
+  border-bottom: 0;
+  margin: 0;
+}
+.supply-navigation .configuration-tabs button {
+  font-weight: 600;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «insumo». */
-.supply-catalog-views { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:6px; }
-.supply-category-list { min-width:0; background:var(--supply-panel); }
-.supply-category-list:focus { outline:none; }
-.supply-category-tools, .supply-category-actions {
- display:flex; align-items:stretch; flex-wrap:wrap; gap:10px;
+.supply-catalog-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 6px;
 }
-.supply-category-tools { margin-bottom:20px; }
-.supply-category-actions { margin-inline-start:auto; }
-.supply-category-tools button, .supply-catalog-views button, .supply-category-empty button { min-height:44px; }
-.supply-category-actions svg { width:19px; height:19px; flex:none; }
+.supply-category-list {
+  min-width: 0;
+  background: var(--supply-panel);
+}
+.supply-category-list:focus {
+  outline: none;
+}
+.supply-category-tools, .supply-category-actions {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.supply-category-tools {
+  margin-bottom: 20px;
+}
+.supply-category-actions {
+  margin-inline-start: auto;
+}
+.supply-category-tools button, .supply-catalog-views button, .supply-category-empty button {
+  min-height: 44px;
+}
+.supply-category-actions svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · categoría · búsqueda». */
 .supply-category-search {
- display:flex; align-items:center; gap:9px; flex:0 1 40%; min-width:0; min-height:44px;
- padding-inline:11px; border:1px solid var(--supply-line); border-radius:9px; background:var(--supply-soft);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 0 1 40%;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 11px;
+  border: 1px solid var(--supply-line);
+  border-radius: 9px;
+  background: var(--supply-soft);
 }
-.supply-category-search svg { width:18px; height:18px; color:var(--supply-muted); flex:none; }
+.supply-category-search svg {
+  width: 18px;
+  height: 18px;
+  color: var(--supply-muted);
+  flex: none;
+}
 .supply-category-search input {
- width:100%; min-width:0; min-height:42px; border:0; background:transparent; color:inherit; font:inherit;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
 }
-.supply-category-search input::placeholder { color:var(--supply-muted); }
-.supply-category-search:focus-within { outline:2px solid #ed142c; outline-offset:2px; }
-.supply-category-search input:focus-visible { outline:none; }
+.supply-category-search input::placeholder {
+  color: var(--supply-muted);
+}
+.supply-category-search:focus-within {
+  outline: 2px solid #ed142c;
+  outline-offset: 2px;
+}
+.supply-category-search input:focus-visible {
+  outline: none;
+}
 /* Ajusta el tamaño y el espacio de «insumo · pestañas». */
-.supply-manager-tabs { max-width:100%; margin:0 0 20px; }
+.supply-manager-tabs {
+  max-width: 100%;
+  margin: 0 0 20px;
+}
 .cuadricula-categorias-insumos {
  display: grid;
  grid-template-columns: repeat(auto-fill,minmax(min(100%, 220px),1fr));
@@ -1355,29 +1887,60 @@ html[data-theme=dark] .tarjeta-categoria-insumo {
   background: var(--category-tint);
  }
 }
-.supply-category-empty { padding:42px 12px; text-align:center; }
+.supply-category-empty {
+  padding: 42px 12px;
+  text-align: center;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · categoría». */
-.supply-category-empty > svg { width:42px; height:42px; color:#ed142c; }
-.supply-category-empty h3 { margin:14px 0 16px; font-size:17px; line-height:1.4; }
-.supply-category-count { margin:16px 0 0; color:var(--supply-muted); font-size:12px; }
+.supply-category-empty > svg {
+  width: 42px;
+  height: 42px;
+  color: #ed142c;
+}
+.supply-category-empty h3 {
+  margin: 14px 0 16px;
+  font-size: 17px;
+  line-height: 1.4;
+}
+.supply-category-count {
+  margin: 16px 0 0;
+  color: var(--supply-muted);
+  font-size: 12px;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · modo · nota». */
-.supply-mode-note { color:var(--supply-muted); font-size:13px; line-height:1.6; }
+.supply-mode-note {
+  color: var(--supply-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container supply-catalog (max-width:650px) {
  /* Ajusta la posición y la distribución de «insumo · categoría · búsqueda». */
- .supply-category-search { flex:1 1 100%; }
- .supply-category-actions { margin-inline-start:0; }
+ .supply-category-search {
+    flex: 1 1 100%;
+  }
+ .supply-category-actions {
+    margin-inline-start: 0;
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (pointer:coarse) {
  /* Ajusta el tamaño y el espacio de «insumo · categoría · búsqueda». */
- .supply-category-search input { font-size:16px; }
+ .supply-category-search input {
+    font-size: 16px;
+  }
 }
 .supply-provider-search {
   --entry-lines: var(--supply-line);
   --entry-control: var(--supply-soft);
   --entry-ink: var(--supply-ink);
 }
-.supply-dialog input.minimum-guided:focus-visible{outline:none;box-shadow:none}
-.supply-dialog input.minimum-guided.minimum-attention{outline:3px solid #ed242e;outline-offset:4px}
+.supply-dialog input.minimum-guided:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.supply-dialog input.minimum-guided.minimum-attention {
+  outline: 3px solid #ed242e;
+  outline-offset: 4px;
+}
 </style>

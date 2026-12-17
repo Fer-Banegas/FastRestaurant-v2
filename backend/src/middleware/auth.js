@@ -11,12 +11,12 @@ export async function requireSession(req,res,next) {
   if(!session)return res.status(401).json({message:'Tu sesión no está disponible o ha expirado. Inicia sesión nuevamente.'});
   req.session=session;next();
 }
-/* Crea una comprobación para impedir el acceso a una acción cuando falta el permiso. */
+/* Comprueba el permiso efectivo de la sucursal ya identificada por requireSession. */
 export const requirePermission=permission=>(req,res,next)=>{
   if(!req.session.branch.permisos.includes(permission))return res.status(403).json({message:'No tienes permiso para esta operación.'});
   next();
 };
-/* Comprueba la cabecera que la aplicación envía en solicitudes que cambian datos. */
+/* Complementa la sesión y los permisos para las escrituras iniciadas desde el navegador. */
 export function requireBrowserIntent(req,res,next){
   if(req.get('X-FastRestaurant-Request')!=='1' || !req.is('application/json') || req.get('Sec-Fetch-Site')==='cross-site') {
     return res.status(403).json({message:'Solicitud no permitida.'});

@@ -1,6 +1,6 @@
 // Referencias de los ingredientes principales de la carta actual.
 // Se consideran solo si la receta vigente todavía contiene el código indicado.
-const mainIngredients = new Map(Object.entries({
+const ingredientesPrincipales = new Map(Object.entries({
   Continental: ['INS-055'],
   Ranchero: ['INS-055'],
   Burrita: ['RC-TEST-116'],
@@ -40,16 +40,25 @@ const mainIngredients = new Map(Object.entries({
   'Filete de pescado a la plancha': ['RC-TEST-011'],
 }))
 
-export function menuStockStatus(product, availablePortions) {
-  const { ingredients } = product
-  if (!ingredients.length) return product.category === 'bebidas' ? null : 'out_of_stock'
+export function menuStockStatus(producto, porcionesDisponibles) {
+  const ingredientes = producto.ingredients
+  if (!ingredientes.length) {
+    return producto.category === 'bebidas' ? null : 'out_of_stock'
+  }
 
-  const missing = ingredients.filter(ingredient =>
-    (availablePortions.get(ingredient.supplyId) ?? 0) < ingredient.portions,
-  )
-  if (!missing.length) return null
-  const principal = mainIngredients.get(product.name)
-  if (product.category === 'bebidas' || missing.length === ingredients.length ||
-    missing.some(ingredient => principal?.includes(ingredient.code))) return 'out_of_stock'
+  const faltantes = ingredientes.filter(ingrediente => {
+    const disponibles = porcionesDisponibles.get(ingrediente.supplyId) ?? 0
+    return disponibles < ingrediente.portions
+  })
+  if (!faltantes.length) return null
+
+  const codigosPrincipales = ingredientesPrincipales.get(producto.name)
+  // Una bebida con faltantes o un plato sin sus ingredientes principales queda sin stock.
+  if (producto.category === 'bebidas') return 'out_of_stock'
+  if (faltantes.length === ingredientes.length) return 'out_of_stock'
+  if (faltantes.some(ingrediente => codigosPrincipales?.includes(ingrediente.code))) {
+    return 'out_of_stock'
+  }
+
   return 'incomplete'
 }

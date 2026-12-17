@@ -65,14 +65,49 @@ export function useOrderPreview() {
   const step=computed({get:()=>state.value.step,set:value=>{if([1,2,3].includes(value))state.value.step=value}})
   const accountId=computed({get:()=>state.value.accountId??null,set:value=>{state.value.accountId=value}})
   const details=computed(()=>state.value.details)
-  function draftData(){
-    if(!lines.value.length)return null
-    const ids=new Set(lines.value.map(line=>line.productId))
-    return JSON.parse(JSON.stringify({lines:lines.value,channel:channel.value,step:step.value,details:details.value,accountId:accountId.value,products:[...ids].map(productFor).filter(Boolean).map(product=>({...product,photo:undefined,options:product.options||[],ingredients:product.ingredients||[]}))}))
+  function crearDatosDelBorrador() {
+    if (!lines.value.length) {
+      return null
+    }
+
+    const identificadores = new Set(lines.value.map(linea => linea.productId))
+    // Guarda la ficha necesaria para recuperar el carrito, sin incluir las imágenes.
+    const productos = [...identificadores].map(productFor).filter(Boolean).map(producto => ({
+      ...producto,
+      photo: undefined,
+      options: producto.options || [],
+      ingredients: producto.ingredients || [],
+    }))
+    const borrador = {
+      lines: lines.value,
+      channel: channel.value,
+      step: step.value,
+      details: details.value,
+      accountId: accountId.value,
+      products: productos,
+    }
+    return JSON.parse(JSON.stringify(borrador))
   }
-  function restoreDraft(data){
-    if(!data){clear();return}
-    state.value={...fresh(owner.value),lines:data.lines,products:data.products,nextId:Math.max(0,...data.lines.map(line=>line.id))+1,channel:data.channel,step:data.step,details:data.details,accountId:data.accountId??null}
+
+  function recuperarDatosDelBorrador(datos) {
+    if (!datos) {
+      clear()
+      return
+    }
+
+    // Conserva los identificadores de las líneas y asigna uno libre a la siguiente.
+    const identificadores = datos.lines.map(linea => linea.id)
+    const siguienteIdentificador = Math.max(0, ...identificadores) + 1
+    state.value = {
+      ...fresh(owner.value),
+      lines: datos.lines,
+      products: datos.products,
+      nextId: siguienteIdentificador,
+      channel: datos.channel,
+      step: datos.step,
+      details: datos.details,
+      accountId: datos.accountId ?? null,
+    }
   }
-  return {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,accountId,configure,configureBatch,remove,clear,draftData,restoreDraft,draftOwner:owner}
+  return {menu,menuError,menuPending,loadMenu,productFor,lines,total,count,channel,step,details,accountId,configure,configureBatch,remove,clear,draftData:crearDatosDelBorrador,restoreDraft:recuperarDatosDelBorrador,draftOwner:owner}
 }

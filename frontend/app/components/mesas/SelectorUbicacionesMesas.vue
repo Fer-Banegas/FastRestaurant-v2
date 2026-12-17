@@ -19,7 +19,12 @@ defineEmits(['select'])
 </template>
 
 <style scoped>
-.table-location-options { display:flex; flex-wrap:wrap; gap:7px; min-width:0; }
+.table-location-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
 .table-location-options button {
   display:inline-flex;
   align-items:center;
@@ -36,10 +41,23 @@ defineEmits(['select'])
   text-align:start;
   overflow-wrap:anywhere;
 }
-.table-location-options button:enabled { cursor:pointer; }
-.table-location-count { flex:none; padding:2px 7px; border-radius:20px; background:#ffffff30; }
-.table-location-options button[aria-pressed="true"] { background:#d9162a; color:#fff; }
-html[data-theme="dark"] .table-location-options button[aria-pressed="false"] { background:#1e2a3c; color:#e6edf8; }
+.table-location-options button:enabled {
+  cursor: pointer;
+}
+.table-location-count {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: #ffffff30;
+}
+.table-location-options button[aria-pressed="true"] {
+  background: #d9162a;
+  color: #fff;
+}
+html[data-theme="dark"] .table-location-options button[aria-pressed="false"] {
+  background: #1e2a3c;
+  color: #e6edf8;
+}
 .compact-android-app .table-location-options {
   flex-wrap: nowrap;
   gap: 5px;
@@ -52,5 +70,7 @@ html[data-theme="dark"] .table-location-options button[aria-pressed="false"] { b
   gap: 5px;
   padding-inline: 8px;
 }
-.compact-android-app .table-location-options button:focus-visible { outline-offset: -3px; }
+.compact-android-app .table-location-options button:focus-visible {
+  outline-offset: -3px;
+}
 </style>

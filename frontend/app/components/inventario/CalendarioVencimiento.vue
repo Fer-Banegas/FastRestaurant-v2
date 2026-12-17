@@ -207,15 +207,34 @@ function aplicarFechaYHora() {
 
 <style scoped>
 /* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con calendario-campo. */
-.calendario-campo{display:grid;gap:8px;min-width:0;font-weight:600}
-.calendario-campo .calendario-entrada{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:10px 12px;border:1px solid #667085;border-radius:12px;
-  background:var(--entry-control,transparent);color:inherit;font:inherit;text-align:start
+.calendario-campo {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
 }
-.calendario-entrada svg{width:18px;height:18px;flex:none}
+.calendario-campo .calendario-entrada {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #667085;
+  border-radius: 12px;
+  background: var(--entry-control,transparent);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.calendario-entrada svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 /* Ajusta el tamaño y el espacio de los elementos que coinciden con calendario-icono. */
-.calendario-icono{margin-inline-start:auto}
+.calendario-icono {
+  margin-inline-start: auto;
+}
 .calendario-dialogo {
   --calendario-fondo: #fff;
   --calendario-texto: #172643;
@@ -242,14 +261,46 @@ html[data-theme="dark"] .calendario-dialogo {
   --calendario-muted: #b1bed4;
   --calendario-acento: #a5caff;
 }
-.calendario-dialogo::backdrop { background: #101c36a6; backdrop-filter: blur(2px); }
-.calendario-dialogo header, .calendario-dialogo footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.calendario-dialogo header { margin-bottom: 12px; }
-.calendario-dialogo h4 { flex: 1; margin: 0; font-size: 18px; min-width: max-content; }
-.calendario-dialogo h4::first-letter { text-transform: uppercase; }
-.calendario-navegacion { display: flex; gap: 4px; margin-inline-start: auto; }
-.calendario-cuadricula { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
-.calendario-cuadricula span { padding: 6px 0; color: var(--calendario-muted); background: var(--calendario-suave); border-radius: 5px; font-size: 12px; }
+.calendario-dialogo::backdrop {
+  background: #101c36a6;
+  backdrop-filter: blur(2px);
+}
+.calendario-dialogo header, .calendario-dialogo footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.calendario-dialogo header {
+  margin-bottom: 12px;
+}
+.calendario-dialogo h4 {
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+  min-width: max-content;
+}
+.calendario-dialogo h4::first-letter {
+  text-transform: uppercase;
+}
+.calendario-navegacion {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.calendario-cuadricula {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+}
+.calendario-cuadricula span {
+  padding: 6px 0;
+  color: var(--calendario-muted);
+  background: var(--calendario-suave);
+  border-radius: 5px;
+  font-size: 12px;
+}
 .calendario-dialogo button {
   min-width: 0;
   min-height: 44px;
@@ -261,14 +312,37 @@ html[data-theme="dark"] .calendario-dialogo {
   font: inherit;
   cursor: pointer;
 }
-.calendario-dialogo .calendario-navegacion button { min-width: 44px; border-color: var(--calendario-borde); font-size: 20px; }
-.calendario-dialogo .calendario-navegacion .calendario-hoy { color: var(--calendario-acento); font-size: 13px; }
-.calendario-dialogo button:not(:disabled):hover { background: var(--calendario-suave); }
-.calendario-dialogo button:disabled { color: var(--calendario-muted); opacity: .65; cursor: default; }
-.calendario-dialogo button:focus-visible { outline: 2px solid var(--calendario-acento); outline-offset: -2px; }
-.calendario-dialogo button.dia-actual { border-color: var(--calendario-acento); }
-.calendario-dialogo button[aria-pressed=true] { background: #b8122a; color: #fff; }
-.calendario-dialogo button[aria-pressed=true]:not(:disabled):hover { background: #a41126; }
+.calendario-dialogo .calendario-navegacion button {
+  min-width: 44px;
+  border-color: var(--calendario-borde);
+  font-size: 20px;
+}
+.calendario-dialogo .calendario-navegacion .calendario-hoy {
+  color: var(--calendario-acento);
+  font-size: 13px;
+}
+.calendario-dialogo button:not(:disabled):hover {
+  background: var(--calendario-suave);
+}
+.calendario-dialogo button:disabled {
+  color: var(--calendario-muted);
+  opacity: .65;
+  cursor: default;
+}
+.calendario-dialogo button:focus-visible {
+  outline: 2px solid var(--calendario-acento);
+  outline-offset: -2px;
+}
+.calendario-dialogo button.dia-actual {
+  border-color: var(--calendario-acento);
+}
+.calendario-dialogo button[aria-pressed=true] {
+  background: #b8122a;
+  color: #fff;
+}
+.calendario-dialogo button[aria-pressed=true]:not(:disabled):hover {
+  background: #a41126;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de los elementos que coinciden con calendario-hora. */
 .calendario-hora{
   min-width:0;
@@ -318,7 +392,9 @@ html[data-theme="dark"] .calendario-hora{
   background:var(--hora-foco);
   color:var(--hora-texto-foco);
 }
-.calendario-control-hora > span{font-size:20px}
+.calendario-control-hora > span {
+  font-size: 20px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de los elementos que coinciden con calendario-periodos. */
 .calendario-periodos{
   display:grid;
@@ -335,7 +411,9 @@ html[data-theme="dark"] .calendario-hora{
   padding-inline:6px;
   font-size:13px;
 }
-.calendario-periodos button + button{border-top:1px solid var(--entry-lines,#667085)}
+.calendario-periodos button + button {
+  border-top: 1px solid var(--entry-lines,#667085);
+}
 /* Ajusta los colores y bordes de los elementos que coinciden con calendario-dialogo. */
 .calendario-dialogo .calendario-periodos button[aria-pressed=true]{
   background:var(--hora-periodo);
@@ -345,6 +423,14 @@ html[data-theme="dark"] .calendario-hora{
   display:block;
   margin-top:6px;
 }
-.calendario-dialogo footer{justify-content:flex-end;margin-top:12px;padding-top:8px;border-top:1px solid var(--calendario-borde)}
-.calendario-dialogo footer button{padding-inline:12px;border-color:var(--calendario-borde)}
+.calendario-dialogo footer {
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--calendario-borde);
+}
+.calendario-dialogo footer button {
+  padding-inline: 12px;
+  border-color: var(--calendario-borde);
+}
 </style>

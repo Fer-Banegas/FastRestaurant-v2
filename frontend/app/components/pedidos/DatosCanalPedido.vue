@@ -140,15 +140,25 @@ function updatePeople(event) {
 </template>
 
 <style scoped>
-.local-order-data { padding-block: 16px; }
-.local-order-data .flow-card-heading { margin-bottom: 12px; }
+.local-order-data {
+  padding-block: 16px;
+}
+.local-order-data .flow-card-heading {
+  margin-bottom: 12px;
+}
 .local-order-data .flow-card-heading h2,
-.local-table-selection .table-selection-heading h2 { font-size: clamp(20px, 1.9vw, 23px); }
+.local-table-selection .table-selection-heading h2 {
+  font-size: clamp(20px, 1.9vw, 23px);
+}
 .local-order-data .flow-field,
-.local-order-data .people-field label { font-size: 16px; }
+.local-order-data .people-field label {
+  font-size: 16px;
+}
 .local-order-data .flow-field > small,
 .local-order-data .people-field p,
-.local-table-selection .table-selection-heading p { font-size: 13px; }
+.local-table-selection .table-selection-heading p {
+  font-size: 13px;
+}
 .local-order-data {
   --order-control-border: #899bb4;
   --order-control-surface: #f8faff;
@@ -184,9 +194,15 @@ html[data-theme="dark"] .local-order-data {
   outline: 2px solid var(--order-control-focus);
   outline-offset: 2px;
 }
-.local-order-data #local-customer[aria-invalid="true"] { border-color: var(--order-control-error); }
-.local-order-data .people-field input { font-size: 18px; }
-.order-table-location-picker { margin-bottom: 12px; }
+.local-order-data #local-customer[aria-invalid="true"] {
+  border-color: var(--order-control-error);
+}
+.local-order-data .people-field input {
+  font-size: 18px;
+}
+.order-table-location-picker {
+  margin-bottom: 12px;
+}
 .local-table-selection .preview-tables > button {
   height: auto;
   min-height: clamp(190px, 18vw, 220px);
@@ -215,18 +231,38 @@ html[data-theme="dark"] .local-order-data {
   font-size: clamp(12px, 1.2vw, 15px);
   font-weight: 650;
 }
-.local-table-selection .preview-tables > button.occupied > .order-table-status { background: #ffebee; color: #a7192d; }
-.local-table-selection .preview-tables > button.occupied > .order-table-status i { background: currentColor; }
-.local-table-selection .preview-tables > button.chosen > .order-table-status { background: #ffe4e8; color: #a7192d; }
-.local-table-selection .preview-tables > button > .order-table-capacity { color: inherit; font-size: clamp(12px, 1.2vw, 15px); }
+.local-table-selection .preview-tables > button.occupied > .order-table-status {
+  background: #ffebee;
+  color: #a7192d;
+}
+.local-table-selection .preview-tables > button.occupied > .order-table-status i {
+  background: currentColor;
+}
+.local-table-selection .preview-tables > button.chosen > .order-table-status {
+  background: #ffe4e8;
+  color: #a7192d;
+}
+.local-table-selection .preview-tables > button > .order-table-capacity {
+  color: inherit;
+  font-size: clamp(12px, 1.2vw, 15px);
+}
 html[data-theme="dark"] .local-table-selection .preview-tables > button {
   background: #22222d;
   border-color: #35445a;
   color: #e6edf8;
 }
-html[data-theme="dark"] .local-table-selection .preview-tables > button.chosen { background: #382530; border-color: #fc8292; }
-html[data-theme="dark"] .local-table-selection .preview-tables > button > .order-table-status { background: #294639; color: #baf8d8; }
-html[data-theme="dark"] .local-table-selection .preview-tables > button:is(.occupied,.chosen) > .order-table-status { background: #482d37; color: #ffadb5; }
+html[data-theme="dark"] .local-table-selection .preview-tables > button.chosen {
+  background: #382530;
+  border-color: #fc8292;
+}
+html[data-theme="dark"] .local-table-selection .preview-tables > button > .order-table-status {
+  background: #294639;
+  color: #baf8d8;
+}
+html[data-theme="dark"] .local-table-selection .preview-tables > button:is(.occupied,.chosen) > .order-table-status {
+  background: #482d37;
+  color: #ffadb5;
+}
 
 @media (hover: hover) {
   .local-table-selection .preview-tables > button:hover:not(:disabled) {
@@ -240,6 +276,8 @@ html[data-theme="dark"] .local-table-selection .preview-tables > button:is(.occu
   .local-table-selection .preview-tables > button {
     transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
   }
-  .local-table-selection .preview-tables > button:hover:not(:disabled) { transform: translateY(-3px); }
+  .local-table-selection .preview-tables > button:hover:not(:disabled) {
+    transform: translateY(-3px);
+  }
 }
 </style>

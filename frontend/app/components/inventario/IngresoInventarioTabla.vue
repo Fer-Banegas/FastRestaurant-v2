@@ -29,10 +29,30 @@ const pendingSupply=ref(null)
 const {data,pending,error,refresh:refreshLocations,initialRead:initialLocations}=useInventoryRead('/api/inventario')
 const {data:catalog,pending:catalogPending,error:catalogError,refresh:refreshCatalog,initialRead:initialCatalog}=useInventoryRead('/api/inventario/catalogo-recepcion')
 const fieldBefore=new WeakMap()
-/* Prepara los datos de campo que usa esta operación. */
-function rememberField(event){const el=event.target;if(['INPUT','TEXTAREA'].includes(el.tagName))fieldBefore.set(el,el.value)}
-function confirmClear(event){const el=event.target,previous=fieldBefore.get(el);if(!el.hasAttribute('data-clear-without-confirmation')&&previous&&!el.value&&!['checkbox','radio'].includes(el.type)&&!window.confirm('¿Estás seguro de borrar el contenido de este campo?')){el.value=previous;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}fieldBefore.set(el,el.value)}
-// Keep these proportions independent of typed values; menus do not participate in table sizing.
+function recordarValorDelCampo(evento) {
+  const campo = evento.target
+  if (['INPUT', 'TEXTAREA'].includes(campo.tagName)) {
+    fieldBefore.set(campo, campo.value)
+  }
+}
+
+// Si se cancela el borrado, restablece también el valor que usan Vue y las validaciones.
+function confirmarBorradoDelCampo(evento) {
+  const campo = evento.target
+  const valorAnterior = fieldBefore.get(campo)
+
+  if (!campo.hasAttribute('data-clear-without-confirmation') && valorAnterior && !campo.value) {
+    const esControlDeSeleccion = ['checkbox', 'radio'].includes(campo.type)
+    if (!esControlDeSeleccion && !window.confirm('¿Estás seguro de borrar el contenido de este campo?')) {
+      campo.value = valorAnterior
+      campo.dispatchEvent(new Event('input', { bubbles: true }))
+      campo.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+  }
+  fieldBefore.set(campo, campo.value)
+}
+
+// Las columnas conservan su proporción al escribir o abrir selectores.
 /* Define las opciones de escritorio, entrada que se usan en esta sección. */
 const desktopEntryColumnWidths = [2, 15, 10, 7, 10, 9, 12, 18, 9, 8]
 const entryColumnWidths=computed(()=>[2,5,14,9,8,9,10,10,16,10,7])
@@ -54,9 +74,11 @@ watch(()=>sharedSupplier.name,value=>{sharedSupplierQuery.value=value},{flush:'s
 const observationsLabel=ref(null),observationsField=ref(null),previewTop=ref(0)
 let previewAlignmentObserver
 /* Prepara los datos de vista previa que usa esta operación. */
-function alignPreviewTop(){if(observationsLabel.value&&observationsField.value)previewTop.value=observationsField.value.getBoundingClientRect().top-observationsLabel.value.getBoundingClientRect().top}
+function alinearVistaPrevia() {
+  if (observationsLabel.value && observationsField.value) previewTop.value = observationsField.value.getBoundingClientRect().top - observationsLabel.value.getBoundingClientRect().top;
+}
 /* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
-onMounted(()=>{previewAlignmentObserver=new ResizeObserver(alignPreviewTop);if(observationsLabel.value)previewAlignmentObserver.observe(observationsLabel.value);alignPreviewTop()})
+onMounted(()=>{previewAlignmentObserver=new ResizeObserver(alinearVistaPrevia);if(observationsLabel.value)previewAlignmentObserver.observe(observationsLabel.value);alinearVistaPrevia()})
 /* Limpia los recursos de la pantalla antes de salir de ella. */
 onBeforeUnmount(()=>previewAlignmentObserver?.disconnect())
 const supplierOptions=computed(()=>catalog.value?.suppliers||[])
@@ -122,7 +144,11 @@ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa'}
 const horaLocal=()=>new Intl.DateTimeFormat('es-HN',{timeZone:'America/Tegucigalpa',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const maxReceiptDate=ref(today())
-function alphanumericInvoice(event){const value=event.target.value.replace(/[^a-zA-Z0-9]/g,'').slice(0,30);header.documento=value;event.target.value=value}
+function limpiarNumeroDeDocumento(event) {
+  const value = event.target.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
+  header.documento = value;
+  event.target.value = value;
+}
 function validateExpiryInput(row,event){
  maxReceiptDate.value=today()
  if(event.target.value&&event.target.value<maxReceiptDate.value){row.vencimiento='';event.target.value='';errors.value={...errors.value,[row.id]:'El vencimiento no puede ser anterior a la fecha actual.'}}
@@ -493,16 +519,35 @@ const captureUnit=(row,label)=>row.presentacion==='porcion'?'porcs.':label
 const wholeReceiptQuantity=r=>packaging.includes(r.presentacion)
 /* Prepara los datos de unidad que usa esta operación. */
 const incomingUnit=r=>beveragePackage(r)?'cajas/cartones':quantityUnit(r)
-/* Prepara los datos de cantidad que usa esta operación. */
-function incomingQuantity(r){const q=decimal(r.cantidad),content=decimal(r.contenido);return q===null?null:beveragePackage(r)?content===null?null:q*content/1000000n:q}
-function projected(r){
- if(!r.productId)return '—'
- const incoming=rows.value.filter(row=>!duplicateProductRows.value.has(row.id)&&row.ubicacion===r.ubicacion&&row.productId===r.productId).map(incomingQuantity)
- return receiptProjection(current(r),incoming)
+// Solo las presentaciones de bebidas configuradas por empaque se proyectan en unidades individuales.
+function calcularCantidadDeIngreso(fila) {
+  const cantidad = decimal(fila.cantidad)
+  const contenido = decimal(fila.contenido)
+  if (cantidad === null) return null
+  if (!beveragePackage(fila)) return cantidad
+  if (contenido === null) return null
+
+  return cantidad * contenido / 1000000n
+}
+
+function projected(fila) {
+  if (!fila.productId) return '—'
+
+  const filasDelMismoSaldo = rows.value.filter(otraFila =>
+    !duplicateProductRows.value.has(otraFila.id) &&
+    otraFila.ubicacion === fila.ubicacion &&
+    otraFila.productId === fila.productId,
+  )
+  const cantidadesDeIngreso = filasDelMismoSaldo.map(calcularCantidadDeIngreso)
+  return receiptProjection(current(fila), cantidadesDeIngreso)
 }
 function remove(id){if(rows.value.length<=1)return;rows.value=rows.value.filter(r=>r.id!==id);errors.value={};snapshot.value=null}
 /* Prepara los datos de total, contenido que usa esta operación. */
-function totalContent(r){const a=decimal(r.cantidad),b=decimal(r.contenido);return a===null||b===null?'—':display(a*b/1000000n)}
+function calcularContenidoTotal(r) {
+  const a = decimal(r.cantidad),
+    b = decimal(r.contenido);
+  return a === null || b === null ? '—' : display(a * b / 1000000n);
+}
 /* Prepara los datos de unidad, etiqueta que usa esta operación. */
 const unitLabel=r=>({KG:'kg',G:'g',LB:'lb',OZ:'oz',L:'L',ML:'ml',MG:'mg',CARTON:'cartones',PORCION:'porciones',UNIDAD:'unid.',CAJA:'cajas',SACO:'sacos',BOTE:'botes',ARROBA:'arrobas'}[String(stockUnit(r)).toUpperCase()]||stockUnit(r))
 /* Prepara los datos de precio que usa esta operación. */
@@ -566,7 +611,7 @@ function validateRows(candidates){
  if(!r.sinVencimiento&&r.vencimiento&&r.vencimiento<header.fecha)e.push('El lote está vencido en la fecha de recepción; no se acepta en esta carga.')
  if(r.fabricacion&&r.fabricacion>(r.sinVencimiento?header.fecha:r.vencimiento||header.fecha))e.push('Revisa las fechas de fabricación y vencimiento.')
  if(r.temperatura!==''&&!/^-?\d{1,3}(?:\.\d{1,2})?$/.test(r.temperatura))e.push('Temperatura inválida.')
- if(combinedObservations(r).length>100)e.push('Las observaciones de cada producto admiten hasta 100 caracteres.');
+ if(combinarObservaciones(r).length>100)e.push('Las observaciones de cada producto admiten hasta 100 caracteres.');
  if(r.condicion!=='integro')e.push('Solo se pueden ingresar productos íntegros. Los dañados o inservibles requieren revisión y no aumentan las existencias.')
  if(e.length)result[r.id]=e.join(' ')
  }
@@ -574,7 +619,9 @@ function validateRows(candidates){
 }
 /* Prepara los datos de fila que usa esta operación. */
 const blankRow=r=>!r.productId&&!r.nombre.trim()&&!r.categoria&&!r.cantidad&&!r.costo&&(!r.proveedor||(Boolean(sharedSupplier.name)&&r.proveedor===sharedSupplier.name))&&!r.lote&&!r.observaciones
-function combinedObservations(row){return [row.observaciones,row.perecedero&&row.conservacion?'Conservación: '+row.conservacion:''].filter(Boolean).join('\n')}
+function combinarObservaciones(row) {
+  return [row.observaciones, row.perecedero && row.conservacion ? 'Conservación: ' + row.conservacion : ''].filter(Boolean).join('\n');
+}
 /* Prepara los datos de fila que usa esta operación. */
 function rowSignature(row){const {expanded,preparedSignature,newRegistered,...data}=row;return JSON.stringify(data)}
 function prepared(row){return row.preparedSignature===rowSignature(row)}
@@ -592,7 +639,9 @@ function editFieldMessage(row,field){
  return ''
 }
 /* Edita los datos que corresponden a fila, campo, error. */
-function editRowHasFieldError(row){return ['cantidad','costo','lookup','proveedor',...(row.sinVencimiento?[]:['vencimiento'])].some(field=>editFieldMessage(row,field))}
+function filaEditadaTieneErrores(row) {
+  return ['cantidad', 'costo', 'lookup', 'proveedor', ...(row.sinVencimiento ? [] : ['vencimiento'])].some(field => editFieldMessage(row, field));
+}
 /* Inicia los datos que corresponden a fila. */
 function beginRowEdit(row){
  if(row.preparedSignature)previouslyEnteredRows.add(row.id)
@@ -604,7 +653,7 @@ async function finishRowEdit(row,event){
  await nextTick()
  if(element.contains(document.activeElement)||saving.value||saved.value||!rows.value.includes(row))return
  if(!previouslyEnteredRows.has(row.id)||prepared(row))return
- if(editRowHasFieldError(row)){const updated={...errors.value};delete updated[row.id];errors.value=updated;snapshot.value=null;return}
+ if(filaEditadaTieneErrores(row)){const updated={...errors.value};delete updated[row.id];errors.value=updated;snapshot.value=null;return}
  const result=validateRows([row])
  if(duplicateProductRows.value.has(row.id))result[row.id]=duplicateProductMessage
  if(row.mode==='new'&&(!row.newRegistered||row.expanded))result[row.id]='Completa el registro del insumo antes de agregarlo.'
@@ -703,7 +752,7 @@ async function review(){
  const candidates=filasRevision.value
  const result=erroresRevision(candidates,maxReceiptDate.value)
  errors.value=result;if(Object.keys(result).length){for(const r of rows.value)if(result[r.id]&&r.mode==='new')r.expanded=true;return}
- snapshot.value={reviewedAt:new Date().toISOString(),header:{...header},rows:candidates.map(r=>({...r,currentLabel:currentVisible(r),projectedLabel:projected(r),unitLabel:quantityUnit(r),incomingUnit:incomingUnit(r),priceUnit:priceUnit(r),lineTotal:inventoryMoney(lineCents(r)),total:totalContent(r),ubicacionNombre:locations.value.find(l=>l.id===r.ubicacion).nombre})),total:total.value};const payload={header:{...header},rows:candidates.map(r=>({...r,observaciones:combinedObservations(r),temperatura:'',productId:r.mode==='existing'?r.productId:null,minimo:'',costoUnidad:priceByPound(r)?'lb':'base'}))};if(!requestBody||JSON.stringify({...requestBody,operation:undefined})!==JSON.stringify(payload))requestBody={...payload,operation:operationUuid()};saveError.value='';persistDraft();dialog.value.showModal()
+ snapshot.value={reviewedAt:new Date().toISOString(),header:{...header},rows:candidates.map(r=>({...r,currentLabel:currentVisible(r),projectedLabel:projected(r),unitLabel:quantityUnit(r),incomingUnit:incomingUnit(r),priceUnit:priceUnit(r),lineTotal:inventoryMoney(lineCents(r)),total:calcularContenidoTotal(r),ubicacionNombre:locations.value.find(l=>l.id===r.ubicacion).nombre})),total:total.value};const payload={header:{...header},rows:candidates.map(r=>({...r,observaciones:combinarObservaciones(r),temperatura:'',productId:r.mode==='existing'?r.productId:null,minimo:'',costoUnidad:priceByPound(r)?'lb':'base'}))};if(!requestBody||JSON.stringify({...requestBody,operation:undefined})!==JSON.stringify(payload))requestBody={...payload,operation:operationUuid()};saveError.value='';persistDraft();dialog.value.showModal()
  }catch(e){if(!remoteDraft.ended.value)saveError.value=e.data?.message||e.message||'No se pudo comprobar la carga. Reintenta antes de continuar.'}
  finally{reviewing.value=false}
 }
@@ -893,14 +942,14 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
  <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
  <dialog ref="attachmentAlert" class="entry-attachment-alert" aria-labelledby="attachment-alert-title"><h2 id="attachment-alert-title">No se pudo adjuntar el archivo</h2><p>{{ attachmentError }}</p><p v-if="header.adjunto">El documento anterior permanece adjunto.</p><footer><button type="button" class="inventory-primary-button" @click="attachmentAlert.close()">Entendido</button></footer></dialog>
  <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
- <form @click="e=>{if(e.target.type==='date')showDate(e)}" @focusin="rememberField" @change="confirmClear" :inert="Boolean(saved)||saving||remoteDraft.blocked.value" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2></div></header>
+ <form @click="e=>{if(e.target.type==='date')showDate(e)}" @focusin="recordarValorDelCampo" @change="confirmarBorradoDelCampo" :inert="Boolean(saved)||saving||remoteDraft.blocked.value" class="inventory-storage-panel" novalidate @submit.prevent="review"><header class="inventory-storage-heading"><div><h2>Datos de la recepción</h2></div></header>
  <div class="entry-reception-description"><span><strong>Usuario responsable:</strong> {{ session.usuario.nombre }}</span><span><strong>Sucursal:</strong> {{ session.sucursal.nombre }}</span><span><strong>Moneda:</strong> Lempiras (HNL)</span><span><strong>Modalidad de carga:</strong> {{ storageMode }}</span></div>
  <div class="entry-reception-layout"><div class="entry-reception-fields">
  <div class="inventory-pack-grid"><CalendarioVencimiento v-model="header.fecha" v-model:hora="header.hora" class="entry-header-date" label="Fecha y hora de recepción"
    :min="minReceiptDate" :max="maxReceiptDate" required @opening="maxReceiptDate=today()">
    <small>Desde {{ minReceiptDate }} hasta {{ maxReceiptDate }}.</small>
  </CalendarioVencimiento>
- <label class="entry-header-document"><span class="entry-field-title">Número de factura / documento</span><input v-model="header.documento" type="text" pattern="[a-zA-Z0-9]{0,30}" maxlength="30" @input="alphanumericInvoice" /></label>
+ <label class="entry-header-document"><span class="entry-field-title">Número de factura / documento</span><input v-model="header.documento" type="text" pattern="[a-zA-Z0-9]{0,30}" maxlength="30" @input="limpiarNumeroDeDocumento" /></label>
  <label ref="observationsLabel" class="entry-header-observations"><span class="entry-field-title">Observaciones de la recepción</span><textarea ref="observationsField" v-model="header.observaciones" maxlength="500" rows="5" /></label>
  <section class="entry-invoice"><label class="entry-invoice-upload"><span><span class="entry-field-title">Adjuntar factura</span> <small class="entry-attachment-formats">PDF, JPG, PNG, HEIC/HEIF · Máx. 7 MB</small></span><SelectorArchivoAdjunto :file-name="header.adjunto?.nombre || ''"><input ref="attachmentInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" :title="header.adjunto?.nombre || 'Seleccionar factura adjunta'" aria-label="Seleccionar factura adjunta" @change="attachInvoice" /></SelectorArchivoAdjunto></label></section></div></div><aside v-show="header.adjunto" :style="{'--preview-start':previewTop+'px'}" class="entry-document-preview" aria-label="Vista previa de la factura"><div ref="previewFrame" class="entry-invoice-preview" :class="{'is-empty': !header.adjunto,'is-portrait':previewImageRatio>0&&previewImageRatio<1}" :style="{'--portrait-preview-width':portraitPreviewWidth+'px'}"><template v-if="header.adjunto"><div ref="previewMedia" class="entry-preview-media"><object v-if="header.adjunto.tipo==='application/pdf'" :data="attachmentUrl" type="application/pdf" aria-label="Vista previa de factura PDF"><a :href="attachmentUrl" target="_blank">Abrir PDF</a></object><p v-else-if="attachmentPreviewLoading" class="entry-preview-error" role="status">Preparando vista previa HEIC…</p><img v-else-if="!attachmentPreviewError" :src="attachmentUrl" alt="Vista previa de la factura" @load="previewImageLoaded" @error="attachmentPreviewError=true" /><p v-else class="entry-preview-error">Este navegador no pudo mostrar la imagen. El archivo original sigue adjunto.</p></div><button type="button" class="inventory-secondary-button" @click="removeAttachment">Quitar adjunto</button></template></div></aside>
  <!-- Agrupa la parte de la pantalla llamada «Proveedor de la carga». -->
@@ -948,7 +997,7 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
 
  <td role="cell" data-label="Acciones" class="entry-row-actions"><div class="entry-row-action-buttons"><button v-if="!previouslyEntered(r)" :disabled="!canEnter(r)" type="button" class="entry-detail-button entry-insert-row" :aria-label="`Ingresar fila ${index+1}`" @click="enterRow(r)">Ingresar</button><button v-if="rows.length>1 && !blankRow(r)" type="button" class="entry-detail-button entry-delete-row" :aria-label="`Borrar fila ${index+1}`" title="Borrar fila" @click="remove(r.id)"><IconoAplicacion name="trash" /></button></div></td>
  </tr>
- <tr role="row" v-if="duplicateProductRows.has(r.id) || (errors[r.id] && !editRowHasFieldError(r))"><td role="cell" :colspan="captureColumns.length" class="inventory-entry-error"><span role="alert" :class="{ 'entry-duplicate-warning': duplicateProductRows.has(r.id) }">Fila {{ index+1 }}: {{ duplicateProductRows.has(r.id) ? duplicateProductMessage : errors[r.id] }}</span></td></tr></template></TransitionGroup></table></div>
+ <tr role="row" v-if="duplicateProductRows.has(r.id) || (errors[r.id] && !filaEditadaTieneErrores(r))"><td role="cell" :colspan="captureColumns.length" class="inventory-entry-error"><span role="alert" :class="{ 'entry-duplicate-warning': duplicateProductRows.has(r.id) }">Fila {{ index+1 }}: {{ duplicateProductRows.has(r.id) ? duplicateProductMessage : errors[r.id] }}</span></td></tr></template></TransitionGroup></table></div>
  </section>
 
  <datalist id="entry-supplier-options"><option v-for="p in catalog?.suppliers||[]" :key="p.id" :value="p.nombre" :label="p.codigo" /></datalist>
@@ -981,7 +1030,7 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   </div>
  </section>
  <div class="entry-review-summary">
- <div class="entry-review-table-scroll entry-desktop-only"><table class="entry-review-table"><thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Inventario actual</th><th>A ingresar</th><th>Inventario nuevo</th><th>Costo unitario</th><th>Total de ingreso</th><th>Proveedor</th><th>Vencimiento</th><th>Observaciones</th></tr></thead><tbody v-preserve-table-scroll="reviewPage"><tr v-for="(r,index) in reviewRows" :key="r.id" class="inventory-entry-review"><td>{{ (reviewPage - 1) * reviewPageSize + index + 1 }}</td><td>{{ r.codigo }}</td><td><strong>{{ r.nombre }}</strong></td><td><strong>{{ r.currentLabel }} {{ r.unitLabel }}</strong></td><td>{{ r.cantidad }} {{ r.incomingUnit }}</td><td>{{ r.projectedLabel }} {{ r.unitLabel }}</td><td>L {{ r.costo }} / {{ r.priceUnit }}</td><td><strong>{{ r.lineTotal }}</strong></td><td>{{ r.proveedor }}</td><td>{{ r.vencimiento || 'No declarado' }}</td><td>{{ combinedObservations(r) || 'Sin observaciones' }}<small v-if="r.lote">Lote: {{ r.lote }}</small></td></tr></tbody></table></div>
+ <div class="entry-review-table-scroll entry-desktop-only"><table class="entry-review-table"><thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Inventario actual</th><th>A ingresar</th><th>Inventario nuevo</th><th>Costo unitario</th><th>Total de ingreso</th><th>Proveedor</th><th>Vencimiento</th><th>Observaciones</th></tr></thead><tbody v-preserve-table-scroll="reviewPage"><tr v-for="(r,index) in reviewRows" :key="r.id" class="inventory-entry-review"><td>{{ (reviewPage - 1) * reviewPageSize + index + 1 }}</td><td>{{ r.codigo }}</td><td><strong>{{ r.nombre }}</strong></td><td><strong>{{ r.currentLabel }} {{ r.unitLabel }}</strong></td><td>{{ r.cantidad }} {{ r.incomingUnit }}</td><td>{{ r.projectedLabel }} {{ r.unitLabel }}</td><td>L {{ r.costo }} / {{ r.priceUnit }}</td><td><strong>{{ r.lineTotal }}</strong></td><td>{{ r.proveedor }}</td><td>{{ r.vencimiento || 'No declarado' }}</td><td>{{ combinarObservaciones(r) || 'Sin observaciones' }}<small v-if="r.lote">Lote: {{ r.lote }}</small></td></tr></tbody></table></div>
  <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
  <table class="receipt-mobile-review" aria-label="Listado de productos de la carga">
   <thead>
@@ -1032,7 +1081,10 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   gap:4px 12px;
   container-type:inline-size;
 }
-.entry-page-heading .entry-load-title{margin:0;align-self:center}
+.entry-page-heading .entry-load-title {
+  margin: 0;
+  align-self: center;
+}
 .entry-page-heading .entry-back-link{
   grid-column:2;
   grid-row:1;
@@ -1042,126 +1094,458 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   border-radius:9px;
   white-space:nowrap;
 }
-.entry-page-heading p{grid-column:1}
+.entry-page-heading p {
+  grid-column: 1;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
-.entry-load-title{min-width:0;overflow-wrap:anywhere}
-.inventory-entry-main .inventory-entry-grid th:first-child{width:3%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(2){width:7%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(3){width:16%}
-.inventory-entry-main .inventory-entry-grid td.entry-row-number{text-align:center;font-weight:600}
-.inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{max-width:130px;padding:5px}
+.entry-load-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inventory-entry-main .inventory-entry-grid th:first-child {
+  width: 3%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(2) {
+  width: 7%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(3) {
+  width: 16%;
+}
+.inventory-entry-main .inventory-entry-grid td.entry-row-number {
+  text-align: center;
+  font-weight: 600;
+}
+.inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input {
+  max-width: 130px;
+  padding: 5px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada». */
-.entry-integrity-check{display:flex;align-items:center;gap:5px;font-size:10px;margin-top:4px;color:#526174}
-.entry-integrity-check input{width:14px!important;height:14px!important;min-height:14px!important}
-.inventory-entry-main .entry-row-actions .entry-delete-row{color:#e71932;display:flex;justify-content:center;background:transparent;border:0}
+.entry-integrity-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  margin-top: 4px;
+  color: #526174;
+}
+.entry-integrity-check input {
+  width: 14px!important;
+  height: 14px!important;
+  min-height: 14px!important;
+}
+.inventory-entry-main .entry-row-actions .entry-delete-row {
+  color: #e71932;
+  display: flex;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+}
 /* Ajusta el tamaño y el espacio de «entrada · fila». */
-.entry-delete-row svg{width:20px;height:20px}
-.entry-load-summary{display:grid;grid-template-columns:1.6fr .65fr 1fr;gap:18px;align-items:center;border:1px solid #d9e3f0;background:#f0f5fb;border-radius:12px;padding:8px 20px;color:#334861}
-.entry-summary-heading{display:flex;align-items:center;gap:14px}.entry-summary-heading>svg{width:34px;height:34px}
+.entry-delete-row svg {
+  width: 20px;
+  height: 20px;
+}
+.entry-load-summary {
+  display: grid;
+  grid-template-columns: 1.6fr .65fr 1fr;
+  gap: 18px;
+  align-items: center;
+  border: 1px solid #d9e3f0;
+  background: #f0f5fb;
+  border-radius: 12px;
+  padding: 8px 20px;
+  color: #334861;
+}
+.entry-summary-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}.entry-summary-heading>svg {
+  width: 34px;
+  height: 34px;
+}
 /* Ajusta el tamaño y el espacio de «entrada». */
-.entry-load-summary h3,.entry-load-summary p{margin:0}.entry-load-summary p,.entry-load-summary span{font-size:12px;color:#6d8098}
-.entry-load-summary>div+div{border-left:1px solid #d2dce9;padding-left:20px}
-.entry-load-summary strong{display:block;font-size:24px}.entry-load-summary small{font-size:13px;font-weight:400}
-.entry-load-summary .inventory-entry-total{color:#155de2;text-align:right}
+.entry-load-summary h3,.entry-load-summary p {
+  margin: 0;
+}.entry-load-summary p,.entry-load-summary span {
+  font-size: 12px;
+  color: #6d8098;
+}
+.entry-load-summary>div+div {
+  border-left: 1px solid #d2dce9;
+  padding-left: 20px;
+}
+.entry-load-summary strong {
+  display: block;
+  font-size: 24px;
+}.entry-load-summary small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.entry-load-summary .inventory-entry-total {
+  color: #155de2;
+  text-align: right;
+}
 
 
 /* Ajusta el aspecto de «inventario · entrada». */
-.inventory-entry-main .inventory-entry-grid td:not([colspan]){
- --entry-control:#fbfcfd;--entry-ink:#26364a;--entry-muted:#586779;--entry-lines:#d0d5dc;--entry-surface:#eef0f3;color-scheme:light;
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) {
+  --entry-control: #fbfcfd;
+  --entry-ink: #26364a;
+  --entry-muted: #586779;
+  --entry-lines: #d0d5dc;
+  --entry-surface: #eef0f3;
+  color-scheme: light;
 }
-.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select){background:#fbfcfd!important;color:#26364a!important;border-color:#cbd2db!important;color-scheme:light}
-.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select)::placeholder{color:#758293}
-.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input:disabled,.entry-code-matte){background:#e9edf1!important;color:#687382!important}
-.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(.entry-inline-value,.entry-inline-input){justify-content:center}
-.inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7){text-align:center}
-.inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7) input{text-align:center}
-.inventory-entry-main .entry-stock-warning{display:block;text-align:center;color:#b94e0c!important;font-weight:600;font-size:11px;margin-top:4px}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select) {
+  background: #fbfcfd!important;
+  color: #26364a!important;
+  border-color: #cbd2db!important;
+  color-scheme: light;
+}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select)::placeholder {
+  color: #758293;
+}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input:disabled,.entry-code-matte) {
+  background: #e9edf1!important;
+  color: #687382!important;
+}
+.inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(.entry-inline-value,.entry-inline-input) {
+  justify-content: center;
+}
+.inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7) {
+  text-align: center;
+}
+.inventory-entry-main .inventory-entry-grid td:nth-child(n+3):nth-child(-n+7) input {
+  text-align: center;
+}
+.inventory-entry-main .entry-stock-warning {
+  display: block;
+  text-align: center;
+  color: #b94e0c!important;
+  font-weight: 600;
+  font-size: 11px;
+  margin-top: 4px;
+}
 /* Ajusta los colores y bordes de «inventario · entrada». */
-.inventory-entry-main .inventory-entry-grid .entry-delete-row{background:#e9edf2;color:#536174;border-color:#cbd2db}
+.inventory-entry-main .inventory-entry-grid .entry-delete-row {
+  background: #e9edf2;
+  color: #536174;
+  border-color: #cbd2db;
+}
 
-.inventory-entry-main .entry-row-actions .entry-detail-button{display:block;width:100%;margin:0 0 5px}
-.inventory-entry-main .entry-row-actions .entry-insert-row{background:#ef1028;color:white;border:1px solid #ef1028}
-.inventory-entry-main .entry-row-actions .entry-insert-row:disabled{opacity:.45;cursor:not-allowed}
-.inventory-entry-main .inventory-entry-grid td[data-label="A ingresar"] input,.inventory-entry-main .inventory-entry-grid td[data-label="Costo unitario (L)"] input{max-width:74px}
+.inventory-entry-main .entry-row-actions .entry-detail-button {
+  display: block;
+  width: 100%;
+  margin: 0 0 5px;
+}
+.inventory-entry-main .entry-row-actions .entry-insert-row {
+  background: #ef1028;
+  color: white;
+  border: 1px solid #ef1028;
+}
+.inventory-entry-main .entry-row-actions .entry-insert-row:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.inventory-entry-main .inventory-entry-grid td[data-label="A ingresar"] input,.inventory-entry-main .inventory-entry-grid td[data-label="Costo unitario (L)"] input {
+  max-width: 74px;
+}
 
 /* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · fila». */
-.entry-delete-row{margin-top:5px;color:var(--color-primary,#f20b26)}
-.inventory-entry-main .inventory-entry-grid{min-width:1120px;width:100%;table-layout:fixed}
- .inventory-entry-main .inventory-entry-grid :is(th,td){min-width:0}
-.inventory-entry-main .inventory-entry-grid th:nth-child(n){width:7%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(1){width:7%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(2){width:13%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(9){width:11%}
+.entry-delete-row {
+  margin-top: 5px;
+  color: var(--color-primary,#f20b26);
+}
+.inventory-entry-main .inventory-entry-grid {
+  min-width: 1120px;
+  width: 100%;
+  table-layout: fixed;
+}
+ .inventory-entry-main .inventory-entry-grid :is(th,td) {
+  min-width: 0;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(n) {
+  width: 7%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(1) {
+  width: 7%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(2) {
+  width: 13%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(9) {
+  width: 11%;
+}
 
-.inventory-entry-main .inventory-entry-grid input:disabled{opacity:1;background:var(--entry-surface);color:var(--entry-muted);cursor:default}
+.inventory-entry-main .inventory-entry-grid input:disabled {
+  opacity: 1;
+  background: var(--entry-surface);
+  color: var(--entry-muted);
+  cursor: default;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .inventory-entry-grid .entry-code-matte{max-width:76px;background:color-mix(in srgb,var(--entry-control),#808080 20%);border-style:dashed}
-.inventory-entry-main .inventory-entry-grid td:last-child:not([colspan]) .entry-detail-button{max-width:none;padding:5px;font-size:11px}
-.entry-insumo-actions{grid-column:span 2;display:flex;flex-wrap:wrap;align-self:end;align-items:center;gap:10px;padding-bottom:4px}
-.entry-insumo-actions button{width:auto;min-height:38px;padding:9px 13px;font-size:12px}
-.entry-insumo-actions small{flex-basis:100%}
+.inventory-entry-main .inventory-entry-grid .entry-code-matte {
+  max-width: 76px;
+  background: color-mix(in srgb,var(--entry-control),#808080 20%);
+  border-style: dashed;
+}
+.inventory-entry-main .inventory-entry-grid td:last-child:not([colspan]) .entry-detail-button {
+  max-width: none;
+  padding: 5px;
+  font-size: 11px;
+}
+.entry-insumo-actions {
+  grid-column: span 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-self: end;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+.entry-insumo-actions button {
+  width: auto;
+  min-height: 38px;
+  padding: 9px 13px;
+  font-size: 12px;
+}
+.entry-insumo-actions small {
+  flex-basis: 100%;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:650px){/* Ajusta el aspecto de «entrada». */ .entry-insumo-actions{grid-column:1/-1}}
-.inventory-entry-main .inventory-pack-grid textarea{background:var(--entry-control);color:var(--entry-ink);border-color:var(--entry-lines)}
-.inventory-entry-main .inventory-entry-bottom{display:flex;justify-content:space-between;gap:16px;align-items:center}
-.inventory-entry-main .inventory-entry-total{margin-left:auto;text-align:right;flex-shrink:0}
-.inventory-entry-main .inventory-pack-grid input{height:36px;min-height:36px}
-.inventory-entry-main .inventory-pack-grid>.entry-header-observations{display:flex;flex-direction:column}
-.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{flex:1;height:106px;min-height:106px;max-height:106px;margin:0;box-sizing:border-box}
-.inventory-entry-main .entry-perishable-note textarea{min-height:58px}
+@media(max-width:650px){/* Ajusta el aspecto de «entrada». */ .entry-insumo-actions {
+    grid-column: 1/-1;
+  }}
+.inventory-entry-main .inventory-pack-grid textarea {
+  background: var(--entry-control);
+  color: var(--entry-ink);
+  border-color: var(--entry-lines);
+}
+.inventory-entry-main .inventory-entry-bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+}
+.inventory-entry-main .inventory-entry-total {
+  margin-left: auto;
+  text-align: right;
+  flex-shrink: 0;
+}
+.inventory-entry-main .inventory-pack-grid input {
+  height: 36px;
+  min-height: 36px;
+}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+  display: flex;
+  flex-direction: column;
+}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea {
+  flex: 1;
+  height: 106px;
+  min-height: 106px;
+  max-height: 106px;
+  margin: 0;
+  box-sizing: border-box;
+}
+.inventory-entry-main .entry-perishable-note textarea {
+  min-height: 58px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .inventory-pack-grid{gap:12px;grid-template-rows:58px 58px;grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr)}
-.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:3;grid-row:1/3}
-.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;grid-row:2}
-.inventory-entry-main .entry-expanded-panel{position:static;max-width:100%;overflow:visible}
-.inventory-entry-main .inventory-entry-scroll{overflow-x:auto}
+.inventory-entry-main .inventory-pack-grid {
+  gap: 12px;
+  grid-template-rows: 58px 58px;
+  grid-template-columns: minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr);
+}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+  grid-column: 3;
+  grid-row: 1/3;
+}
+.inventory-entry-main .inventory-pack-grid>.entry-header-location {
+  grid-column: 1/3;
+  grid-row: 2;
+}
+.inventory-entry-main .entry-expanded-panel {
+  position: static;
+  max-width: 100%;
+  overflow: visible;
+}
+.inventory-entry-main .inventory-entry-scroll {
+  overflow-x: auto;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:1000px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-rows:auto}.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:100px;min-height:100px;flex:auto}.inventory-entry-main .inventory-entry-scroll{overflow-x:auto}.inventory-entry-main .inventory-entry-grid{min-width:1120px}.inventory-entry-main .entry-expanded-panel{position:static;max-width:var(--entry-visible-width,100%)}.inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/-1;grid-row:2}}
+@media(max-width:1000px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid {
+    grid-template-rows: auto;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea {
+    height: 100px;
+    min-height: 100px;
+    flex: auto;
+  }.inventory-entry-main .inventory-entry-scroll {
+    overflow-x: auto;
+  }.inventory-entry-main .inventory-entry-grid {
+    min-width: 1120px;
+  }.inventory-entry-main .entry-expanded-panel {
+    position: static;
+    max-width: var(--entry-visible-width,100%);
+  }.inventory-entry-main .inventory-pack-grid {
+    grid-template-columns: 1fr 1fr;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+    grid-column: 1/-1;
+    grid-row: 3;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-location {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:560px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr}.inventory-entry-main .inventory-pack-grid>.entry-header-location,.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-row:auto;grid-column:1}.inventory-entry-main .inventory-entry-bottom{flex-wrap:wrap}.inventory-entry-main .inventory-entry-total{margin-left:auto}}
+@media(max-width:560px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid {
+    grid-template-columns: 1fr;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-location,.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+    grid-row: auto;
+    grid-column: 1;
+  }.inventory-entry-main .inventory-entry-bottom {
+    flex-wrap: wrap;
+  }.inventory-entry-main .inventory-entry-total {
+    margin-left: auto;
+  }}
 
-.inventory-entry-main .inventory-entry-grid th:nth-child(1){width:3%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(2){width:7%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(3){width:16%}
+.inventory-entry-main .inventory-entry-grid th:nth-child(1) {
+  width: 3%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(2) {
+  width: 7%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(3) {
+  width: 16%;
+}
 
 /* Numbering is part of the normal grid, without legacy frozen-column offsets. */
-.inventory-entry-main .inventory-entry-grid :is(th,td):not([colspan]){position:static!important;left:auto!important;box-shadow:none!important}
+.inventory-entry-main .inventory-entry-grid :is(th,td):not([colspan]) {
+  position: static!important;
+  left: auto!important;
+  box-shadow: none!important;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · productos». */
-.entry-summary-products,.entry-summary-amount{display:flex;align-items:center;gap:14px}
-.entry-summary-products>svg,.entry-summary-amount>svg{width:36px;height:36px;flex-shrink:0}
-.entry-summary-amount{justify-content:flex-end}
+.entry-summary-products,.entry-summary-amount {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.entry-summary-products>svg,.entry-summary-amount>svg {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+.entry-summary-amount {
+  justify-content: flex-end;
+}
 /* Ajusta el aspecto de «inventario · entrada». */
-:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan])){
- --entry-control:#252b39;--entry-ink:#edf1f9;--entry-muted:#bac5d8;--entry-lines:#ffffff2e;--entry-surface:#293040;color-scheme:dark;
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan])) {
+  --entry-control: #252b39;
+  --entry-ink: #edf1f9;
+  --entry-muted: #bac5d8;
+  --entry-lines: #ffffff2e;
+  --entry-surface: #293040;
+  color-scheme: dark;
 }
-:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select)){
- background:#252b39!important;color:#edf1f9!important;border-color:#66738a!important;color-scheme:dark;
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input,select)) {
+  background: #252b39!important;
+  color: #edf1f9!important;
+  border-color: #66738a!important;
+  color-scheme: dark;
 }
-:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input:disabled,.entry-code-matte)){background:#3b4353!important;color:#bdc7d7!important}
-:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) input::placeholder){color:#aab7cc!important}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) :is(input:disabled,.entry-code-matte)) {
+  background: #3b4353!important;
+  color: #bdc7d7!important;
+}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td:not([colspan]) input::placeholder) {
+  color: #aab7cc!important;
+}
 :global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td .entry-inline-value>span),
 :global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid td .entry-inline-input>span),
-:global(html[data-theme=dark] .inventory-entry-main .entry-integrity-check){color:#c0cbdf}
-:global(html[data-theme=dark] .inventory-entry-main .entry-stock-warning){color:#ffd075!important}
-:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid .entry-delete-row){background:#252b39;color:#ff8b9a;border-color:#66738a}
-:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary){background:#2b3242;border-color:#52617a;color:#edf1f9}
+:global(html[data-theme=dark] .inventory-entry-main .entry-integrity-check) {
+  color: #c0cbdf;
+}
+:global(html[data-theme=dark] .inventory-entry-main .entry-stock-warning) {
+  color: #ffd075!important;
+}
+:global(html[data-theme=dark] .inventory-entry-main .inventory-entry-grid .entry-delete-row) {
+  background: #252b39;
+  color: #ff8b9a;
+  border-color: #66738a;
+}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary) {
+  background: #2b3242;
+  border-color: #52617a;
+  color: #edf1f9;
+}
 /* Ajusta los colores y bordes de «inventario · entrada». */
 :global(html[data-theme=dark] .inventory-entry-main .entry-load-summary span),
-:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary p){color:#bdc9de}
-:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary .inventory-entry-total){color:#91b6ff}
-:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary>div+div){border-color:#59677d}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary p) {
+  color: #bdc9de;
+}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary .inventory-entry-total) {
+  color: #91b6ff;
+}
+:global(html[data-theme=dark] .inventory-entry-main .entry-load-summary>div+div) {
+  border-color: #59677d;
+}
 
-.inventory-entry-main .inventory-entry-grid td[data-label="Nombre del producto"] input{text-align:left!important}
-.inventory-entry-main .inventory-entry-grid th:nth-child(3){width:13%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(9){width:10%}
-.inventory-entry-main .inventory-entry-grid th:nth-child(11){width:15%}
-.inventory-entry-main .entry-row-actions .entry-delete-row{background:transparent!important;border:0!important;width:32px;height:32px;margin:0 auto;display:flex;align-items:center;justify-content:center}
+.inventory-entry-main .inventory-entry-grid td[data-label="Nombre del producto"] input {
+  text-align: left!important;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(3) {
+  width: 13%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(9) {
+  width: 10%;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(11) {
+  width: 15%;
+}
+.inventory-entry-main .entry-row-actions .entry-delete-row {
+  background: transparent!important;
+  border: 0!important;
+  width: 32px;
+  height: 32px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · campos». */
-.entry-identity-fields{display:grid;grid-template-columns:1.2fr 1fr .6fr;gap:12px;margin-bottom:14px}
-.entry-identity-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px}
-.entry-identity-fields input{height:36px;border:1px solid var(--entry-lines);border-radius:7px;background:var(--entry-control);color:var(--entry-muted);padding:7px}
+.entry-identity-fields {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr .6fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.entry-identity-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.entry-identity-fields input {
+  height: 36px;
+  border: 1px solid var(--entry-lines);
+  border-radius: 7px;
+  background: var(--entry-control);
+  color: var(--entry-muted);
+  padding: 7px;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · ventana». */
-.entry-review-dialog{width:min(1500px,96vw);max-width:96vw;max-height:90dvh;padding:0;overflow:auto;background:var(--entry-surface,#22232e);color:var(--entry-ink,#e7ebf4);border:1px solid #657189;border-radius:18px}
+.entry-review-dialog {
+  width: min(1500px,96vw);
+  max-width: 96vw;
+  max-height: 90dvh;
+  padding: 0;
+  overflow: auto;
+  background: var(--entry-surface,#22232e);
+  color: var(--entry-ink,#e7ebf4);
+  border: 1px solid #657189;
+  border-radius: 18px;
+}
 .entry-review-dialog:modal {
   inset: 0;
   margin: auto;
@@ -1174,11 +1558,36 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
     width: min(1500px, calc((100% - var(--entry-review-sidebar)) * .96));
   }
 }
-.entry-review-heading{display:flex;justify-content:space-between;gap:16px;padding:22px 24px 14px}
-.entry-review-heading .entry-review-close{position:static;display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0}
-.entry-review-close :deep(svg){width:20px;height:20px}
-.entry-review-heading h2{margin:0;font-size:24px;font-weight:800}.entry-review-heading p{margin:8px 0 0;color:var(--entry-muted,#52647b)}
-.entry-review-content{padding:0 24px 20px}
+.entry-review-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 24px 14px;
+}
+.entry-review-heading .entry-review-close {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+}
+.entry-review-close :deep(svg) {
+  width: 20px;
+  height: 20px;
+}
+.entry-review-heading h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+}.entry-review-heading p {
+  margin: 8px 0 0;
+  color: var(--entry-muted,#52647b);
+}
+.entry-review-content {
+  padding: 0 24px 20px;
+}
 .entry-review-metadata{
   display:grid;
   gap:6px;
@@ -1187,32 +1596,80 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   overflow-wrap:anywhere;
 }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
-.entry-review-metadata :is(dt,dd){display:inline;margin:0}
-.entry-review-metadata dt{font-weight:700}
+.entry-review-metadata :is(dt,dd) {
+  display: inline;
+  margin: 0;
+}
+.entry-review-metadata dt {
+  font-weight: 700;
+}
 .entry-review-summary{
   --entry-review-border:var(--entry-lines,#cbd5e1);
   border:1px solid var(--entry-review-border);
   border-radius:12px;
   overflow:hidden;
 }
-.entry-review-table-scroll{overflow:auto;max-height:48dvh;container-type:inline-size}
-.entry-review-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:clamp(.8125rem,1.16cqi,1rem);line-height:1.25}
-.entry-review-table :is(th,td){padding:10px clamp(4px,.65cqi,10px);border:0;border-bottom:1px solid var(--entry-review-border);text-align:left;overflow-wrap:anywhere}
-.entry-review-table th:nth-child(1){width:2.5%}
-.entry-review-table th:nth-child(2){width:5.5%}
+.entry-review-table-scroll {
+  overflow: auto;
+  max-height: 48dvh;
+  container-type: inline-size;
+}
+.entry-review-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: clamp(.8125rem,1.16cqi,1rem);
+  line-height: 1.25;
+}
+.entry-review-table :is(th,td) {
+  padding: 10px clamp(4px,.65cqi,10px);
+  border: 0;
+  border-bottom: 1px solid var(--entry-review-border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.entry-review-table th:nth-child(1) {
+  width: 2.5%;
+}
+.entry-review-table th:nth-child(2) {
+  width: 5.5%;
+}
 /* Ajusta el tamaño y el espacio de «entrada · mesa». */
-.entry-review-table th:nth-child(3){width:10%}
-.entry-review-table th:is(:nth-child(4),:nth-child(6),:nth-child(8)){width:11%}
-.entry-review-table th:nth-child(5){width:7.5%}
-.entry-review-table th:nth-child(7){width:9.5%}
-.entry-review-table th:nth-child(9){width:11%}
-.entry-review-table th:nth-child(10){width:8.5%}
-.entry-review-table th:nth-child(11){width:12%}
-.entry-review-table :is(th,td):is(:nth-child(1),:nth-child(2),:nth-child(10)){text-align:center}
+.entry-review-table th:nth-child(3) {
+  width: 10%;
+}
+.entry-review-table th:is(:nth-child(4),:nth-child(6),:nth-child(8)) {
+  width: 11%;
+}
+.entry-review-table th:nth-child(5) {
+  width: 7.5%;
+}
+.entry-review-table th:nth-child(7) {
+  width: 9.5%;
+}
+.entry-review-table th:nth-child(9) {
+  width: 11%;
+}
+.entry-review-table th:nth-child(10) {
+  width: 8.5%;
+}
+.entry-review-table th:nth-child(11) {
+  width: 12%;
+}
+.entry-review-table :is(th,td):is(:nth-child(1),:nth-child(2),:nth-child(10)) {
+  text-align: center;
+}
 /* Ajusta el tamaño y el espacio de «entrada · mesa». */
-.entry-review-table :is(th,td):nth-child(n+4):nth-child(-n+8){text-align:center;font-variant-numeric:tabular-nums}
-.inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata{font-size:16px}
-.inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata dd{font-weight:500}
+.entry-review-table :is(th,td):nth-child(n+4):nth-child(-n+8) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata {
+  font-size: 16px;
+}
+.inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata dd {
+  font-weight: 500;
+}
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata>div{
   display:grid;
   grid-template-columns:15em minmax(0,1fr);
@@ -1232,15 +1689,23 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   color: inherit;
   font-weight: 400;
 }
-.entry-review-table tbody tr:last-child td { border-bottom: 0; }
-html:not([data-theme=dark]) .entry-review-summary{--entry-review-border:#cbd5e1}
+.entry-review-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+html:not([data-theme=dark]) .entry-review-summary {
+  --entry-review-border: #cbd5e1;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-note{
   color:inherit;
   opacity:.85;
   font-size:13px;
 }
-.entry-review-table small{display:block;margin-top:5px;opacity:.7}
+.entry-review-table small {
+  display: block;
+  margin-top: 5px;
+  opacity: .7;
+}
 .entry-review-total,
 .receipt-mobile-review tfoot td {
   background: #d91028;
@@ -1255,46 +1720,167 @@ html:not([data-theme=dark]) .entry-review-summary{--entry-review-border:#cbd5e1}
   padding:10px;
   border-top:1px solid var(--entry-review-border);
 }
-.entry-review-total :is(strong,.entry-review-count){font-size:22px}
-.entry-review-total strong{margin-inline-start:auto;overflow-wrap:anywhere}
-.entry-review-total .entry-review-count :deep(svg){width:1em;height:1em}
-.entry-review-footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:14px;padding:18px 24px;background:#222631;border-top:1px solid #ffffff26}
+.entry-review-total :is(strong,.entry-review-count) {
+  font-size: 22px;
+}
+.entry-review-total strong {
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+}
+.entry-review-total .entry-review-count :deep(svg) {
+  width: 1em;
+  height: 1em;
+}
+.entry-review-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 24px;
+  background: #222631;
+  border-top: 1px solid #ffffff26;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada · conteo». */
-.entry-review-count{display:inline-flex;align-items:center;gap:7px;font-size:16px;font-weight:700}
-.entry-review-count :deep(svg){width:20px;height:20px;flex:none}
-.entry-review-footer button{min-height:42px;padding:5px 16px;font-size:14px;font-weight:700;line-height:1.15;text-align:center}
-.entry-review-dialog>.inventory-validation-banner{margin:12px 24px}
+.entry-review-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.entry-review-count :deep(svg) {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.entry-review-footer button {
+  min-height: 42px;
+  padding: 5px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+}
+.entry-review-dialog>.inventory-validation-banner {
+  margin: 12px 24px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:650px){
   /* Ajusta la posición y la distribución de «entrada · campos». */
-  .entry-identity-fields{grid-template-columns:1fr}
-  .entry-review-heading,.entry-review-content{padding-inline:14px}
-  .entry-review-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:10px;padding:12px 14px}
-  .entry-review-footer button{padding-inline:6px}
+  .entry-identity-fields {
+    grid-template-columns: 1fr;
+  }
+  .entry-review-heading,.entry-review-content {
+    padding-inline: 14px;
+  }
+  .entry-review-footer {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.65fr);
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .entry-review-footer button {
+    padding-inline: 6px;
+  }
 }
 
-:global(html:not([data-theme=dark]) .entry-review-metadata){background:#f3f6fa;border-color:#dce3ec}
-.inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata{background:transparent}
+:global(html:not([data-theme=dark]) .entry-review-metadata) {
+  background: #f3f6fa;
+  border-color: #dce3ec;
+}
+.inventory-entry-main:not(.entry-compact-capture) .entry-review-metadata {
+  background: transparent;
+}
 /* Ajusta los colores y bordes de «entrada». */
-:global(html:not([data-theme=dark]) .entry-review-footer){background:#f3f6fa;border-color:#dce3ec}
-.entry-success-dialog{position:fixed;width:min(520px,calc(100vw - 32px));max-height:90dvh;overflow:auto;border:1px solid #63718a;border-radius:20px;padding:36px;text-align:center;background:var(--entry-surface,#fff);color:var(--entry-ink,#25344b)}
-.entry-success-dialog::backdrop{background:#080e1bb3;backdrop-filter:blur(5px)}
+:global(html:not([data-theme=dark]) .entry-review-footer) {
+  background: #f3f6fa;
+  border-color: #dce3ec;
+}
+.entry-success-dialog {
+  position: fixed;
+  width: min(520px,calc(100vw - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+  border: 1px solid #63718a;
+  border-radius: 20px;
+  padding: 36px;
+  text-align: center;
+  background: var(--entry-surface,#fff);
+  color: var(--entry-ink,#25344b);
+}
+.entry-success-dialog::backdrop {
+  background: #080e1bb3;
+  backdrop-filter: blur(5px);
+}
 /* Ajusta el tamaño y el espacio de «entrada · ventana». */
-.entry-leave-dialog{box-sizing:border-box;padding:clamp(18px,4vw,30px);text-align:left}
-.entry-leave-dialog h2{margin:0;font-size:1.25rem}
-.entry-leave-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+.entry-leave-dialog {
+  box-sizing: border-box;
+  padding: clamp(18px,4vw,30px);
+  text-align: left;
+}
+.entry-leave-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.entry-leave-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
 /* Ajusta la posición y la distribución de «entrada · ventana». */
-.entry-success-dialog>.dialog-close{position:absolute;right:14px;top:14px}
-.entry-success-mark{display:inline-flex;padding:18px;border-radius:50%;background:#0f966d;color:#fff;margin:8px 0}.entry-success-mark svg{width:36px;height:36px}
-.entry-success-dialog p{line-height:1.6;opacity:.8}
-.entry-success-dialog>.inventory-primary-button{margin-top:12px}
-:global(html[data-theme=dark] .entry-success-dialog){background:#252a38;color:#edf1f9}
+.entry-success-dialog>.dialog-close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+}
+.entry-success-mark {
+  display: inline-flex;
+  padding: 18px;
+  border-radius: 50%;
+  background: #0f966d;
+  color: #fff;
+  margin: 8px 0;
+}.entry-success-mark svg {
+  width: 36px;
+  height: 36px;
+}
+.entry-success-dialog p {
+  line-height: 1.6;
+  opacity: .8;
+}
+.entry-success-dialog>.inventory-primary-button {
+  margin-top: 12px;
+}
+:global(html[data-theme=dark] .entry-success-dialog) {
+  background: #252a38;
+  color: #edf1f9;
+}
 /* Ajusta el tamaño y el espacio de «entrada · ventana». */
-.entry-registered-dialog{width:min(460px,calc(100% - 24px));padding:clamp(14px,4vw,26px);container-type:inline-size}
-.entry-registered-dialog h2{font-weight:800;margin:4px 0 8px}
-.entry-registered-dialog p{margin:8px 0;line-height:1.4}
-.entry-registered-dialog .entry-success-mark{padding:14px;margin:0 0 14px}
-.entry-registered-dialog .entry-success-mark svg{width:60px;height:60px}
+.entry-registered-dialog {
+  width: min(460px,calc(100% - 24px));
+  padding: clamp(14px,4vw,26px);
+  container-type: inline-size;
+}
+.entry-registered-dialog h2 {
+  font-weight: 800;
+  margin: 4px 0 8px;
+}
+.entry-registered-dialog p {
+  margin: 8px 0;
+  line-height: 1.4;
+}
+.entry-registered-dialog .entry-success-mark {
+  padding: 14px;
+  margin: 0 0 14px;
+}
+.entry-registered-dialog .entry-success-mark svg {
+  width: 60px;
+  height: 60px;
+}
 .entry-registered-dialog .entry-success-code {
   display: block;
   width: fit-content;
@@ -1306,114 +1892,438 @@ html:not([data-theme=dark]) .entry-review-summary{--entry-review-border:#cbd5e1}
   font-size: clamp(.75rem, 3.6cqi, .95rem);
 }
 /* Ajusta la posición y la distribución de «entrada». */
-.entry-success-updated span:last-child{display:none}
-.entry-success-metadata{display:grid;gap:5px;text-align:left;padding:12px 0 4px;margin:12px 0 0;border-top:1px solid #8794ad33;font-size:clamp(.75rem,3.65cqi,.94rem)}
-.entry-success-metadata dt,.entry-success-metadata dd{display:inline;margin:0}
-.entry-success-metadata dd{font-weight:700;overflow-wrap:anywhere}
+.entry-success-updated span:last-child {
+  display: none;
+}
+.entry-success-metadata {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  padding: 12px 0 4px;
+  margin: 12px 0 0;
+  border-top: 1px solid #8794ad33;
+  font-size: clamp(.75rem,3.65cqi,.94rem);
+}
+.entry-success-metadata dt,.entry-success-metadata dd {
+  display: inline;
+  margin: 0;
+}
+.entry-success-metadata dd {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container (max-width:440px){
  /* Ajusta la posición y la distribución de «entrada». */
- .entry-success-updated span:first-child{display:none}
- .entry-success-updated span:last-child{display:inline;font-size:clamp(.625rem,4cqi,.875rem)}
+ .entry-success-updated span:first-child {
+    display: none;
+  }
+ .entry-success-updated span:last-child {
+    display: inline;
+    font-size: clamp(.625rem,4cqi,.875rem);
+  }
 }
-.entry-reception-description{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:10px 0 20px;font-size:13px;line-height:1.6;color:var(--entry-muted)}.entry-reception-description strong{color:var(--entry-ink);font-weight:600}
+.entry-reception-description {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin: 10px 0 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--entry-muted);
+}.entry-reception-description strong {
+  color: var(--entry-ink);
+  font-weight: 600;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(min-width:1001px){/* Ajusta el tamaño y el espacio de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1/3;width:37.5%}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{width:56.25%}}
-.entry-product-search{position:relative}.entry-product-menu{position:absolute;z-index:25;top:100%;left:0;box-sizing:border-box;max-height:260px;overflow:auto;overscroll-behavior:contain;background:var(--entry-control);color:var(--entry-ink);border:1px solid var(--entry-lines);border-radius:10px;box-shadow:0 10px 26px #0004}.entry-product-menu button{display:block;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:inherit}.entry-product-menu button:first-child{color:#ee344b;font-weight:600}.entry-product-menu button:hover{background:#8292ae22}.entry-product-menu small{display:block}
+@media(min-width:1001px){/* Ajusta el tamaño y el espacio de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid>.entry-header-location {
+    grid-column: 1/3;
+    width: 37.5%;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+    width: 56.25%;
+  }}
+.entry-product-search {
+  position: relative;
+}.entry-product-menu {
+  position: absolute;
+  z-index: 25;
+  top: 100%;
+  left: 0;
+  box-sizing: border-box;
+  max-height: 260px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--entry-control);
+  color: var(--entry-ink);
+  border: 1px solid var(--entry-lines);
+  border-radius: 10px;
+  box-shadow: 0 10px 26px #0004;
+}.entry-product-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}.entry-product-menu button:first-child {
+  color: #ee344b;
+  font-weight: 600;
+}.entry-product-menu button:hover {
+  background: #8292ae22;
+}.entry-product-menu small {
+  display: block;
+}
 /* Ajusta la posición y la distribución de «inventario · entrada». */
-.inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr);grid-template-rows:auto auto;align-items:start}
-.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3;width:100%}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2;width:100%}/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */ .entry-invoice{grid-column:3;grid-row:1/3;display:grid;gap:10px}.entry-invoice label{display:grid;gap:6px}.entry-invoice-preview{display:grid;gap:8px}.entry-invoice-preview img,.entry-invoice-preview object{width:100%;max-height:200px;object-fit:contain;border-radius:8px}.entry-invoice-preview object{height:180px}
+.inventory-entry-main .inventory-pack-grid {
+  grid-template-columns: minmax(160px,220px) minmax(180px,300px) minmax(240px,1fr);
+  grid-template-rows: auto auto;
+  align-items: start;
+}
+.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+  grid-column: 2;
+  grid-row: 1/3;
+  width: 100%;
+}.inventory-entry-main .inventory-pack-grid>.entry-header-location {
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
+}/* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */ .entry-invoice {
+  grid-column: 3;
+  grid-row: 1/3;
+  display: grid;
+  gap: 10px;
+}.entry-invoice label {
+  display: grid;
+  gap: 6px;
+}.entry-invoice-preview {
+  display: grid;
+  gap: 8px;
+}.entry-invoice-preview img,.entry-invoice-preview object {
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  border-radius: 8px;
+}.entry-invoice-preview object {
+  height: 180px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:750px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-columns:1fr 1fr}.entry-invoice{grid-column:1/-1;grid-row:3}.inventory-entry-main .inventory-pack-grid>.entry-header-observations{grid-column:2;grid-row:1/3}.inventory-entry-main .inventory-pack-grid>.entry-header-location{grid-column:1;grid-row:2}}
+@media(max-width:750px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid {
+    grid-template-columns: 1fr 1fr;
+  }.entry-invoice {
+    grid-column: 1/-1;
+    grid-row: 3;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+    grid-column: 2;
+    grid-row: 1/3;
+  }.inventory-entry-main .inventory-pack-grid>.entry-header-location {
+    grid-column: 1;
+    grid-row: 2;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{display:flex;flex-direction:column}.inventory-entry-main .inventory-pack-grid>*{width:100%}}
+@media(max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid {
+    display: flex;
+    flex-direction: column;
+  }.inventory-entry-main .inventory-pack-grid>* {
+    width: 100%;
+  }}
 
 /* Keep invoice controls compact and reserve the right side for its document. */
-.entry-invoice{position:relative;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);column-gap:24px}
-.entry-invoice>label,.entry-invoice>small,.entry-invoice>p{grid-column:1;min-width:0}
-.entry-invoice input{max-width:100%;min-width:0;box-sizing:border-box}
-.entry-invoice input[type=file]{font-size:11px;overflow:hidden}
-.entry-invoice-preview{grid-column:2;grid-row:1/5;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;min-width:0;min-height:0;padding:12px;border:1px solid var(--entry-lines);border-radius:12px;background:var(--entry-control);overflow:auto}
-.entry-invoice-preview.is-empty{visibility:hidden}
-.entry-invoice-preview strong{overflow-wrap:anywhere;font-size:12px}
+.entry-invoice {
+  position: relative;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);
+  column-gap: 24px;
+}
+.entry-invoice>label,.entry-invoice>small,.entry-invoice>p {
+  grid-column: 1;
+  min-width: 0;
+}
+.entry-invoice input {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.entry-invoice input[type=file] {
+  font-size: 11px;
+  overflow: hidden;
+}
+.entry-invoice-preview {
+  grid-column: 2;
+  grid-row: 1/5;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--entry-lines);
+  border-radius: 12px;
+  background: var(--entry-control);
+  overflow: auto;
+}
+.entry-invoice-preview.is-empty {
+  visibility: hidden;
+}
+.entry-invoice-preview strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
 /* Ajusta el tamaño y el espacio de «entrada · vista previa». */
-.entry-invoice-preview img,.entry-invoice-preview object{width:100%;height:100%;min-height:0;object-fit:contain}
+.entry-invoice-preview img,.entry-invoice-preview object {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(min-width:481px){
   /* Ajusta el aspecto de «inventario · entrada». */
-  .inventory-entry-main .inventory-pack-grid>.entry-header-observations{align-self:stretch}
-  .inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea{height:auto;max-height:none;min-height:0;flex:1;resize:none}
-  .inventory-entry-main .inventory-pack-grid>.entry-header-location{align-self:end}
+  .inventory-entry-main .inventory-pack-grid>.entry-header-observations {
+    align-self: stretch;
+  }
+  .inventory-entry-main .inventory-pack-grid>.entry-header-observations textarea {
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    flex: 1;
+    resize: none;
+  }
+  .inventory-entry-main .inventory-pack-grid>.entry-header-location {
+    align-self: end;
+  }
   /* Ajusta el aspecto de «entrada». */
-  .entry-invoice{align-self:stretch;align-content:start}
-  .entry-invoice-preview{position:absolute;inset:0;align-self:stretch}
+  .entry-invoice {
+    align-self: stretch;
+    align-content: start;
+  }
+  .entry-invoice-preview {
+    position: absolute;
+    inset: 0;
+    align-self: stretch;
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(min-width:1001px){/* Ajusta el aspecto de «entrada · vista previa». */ .entry-invoice-preview{top:-135px}}
+@media(min-width:1001px){/* Ajusta el aspecto de «entrada · vista previa». */ .entry-invoice-preview {
+    top: -135px;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:480px){
   /* Ajusta la posición y la distribución de «entrada». */
-  .entry-invoice{display:flex;flex-direction:column}
-  .entry-invoice-preview{width:100%;height:180px;box-sizing:border-box}
+  .entry-invoice {
+    display: flex;
+    flex-direction: column;
+  }
+  .entry-invoice-preview {
+    width: 100%;
+    height: 180px;
+    box-sizing: border-box;
+  }
 }
 
-.inventory-entry-main .entry-invoice input[type=file]{height:36px;min-height:36px;padding:6px 10px;line-height:22px;vertical-align:middle}
-.entry-invoice input[type=file]::file-selector-button{height:22px;line-height:20px;padding:0 8px;margin:0 8px 0 0;vertical-align:middle}
+.inventory-entry-main .entry-invoice input[type=file] {
+  height: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  line-height: 22px;
+  vertical-align: middle;
+}
+.entry-invoice input[type=file]::file-selector-button {
+  height: 22px;
+  line-height: 20px;
+  padding: 0 8px;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(min-width:481px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid{grid-template-rows:84px auto}}
+@media(min-width:481px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .inventory-pack-grid {
+    grid-template-rows: 84px auto;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:480px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .entry-invoice{order:1}.inventory-entry-main .entry-invoice-preview{order:2}}
-.inventory-entry-main{container:entry-form / inline-size;min-width:0;width:100%;box-sizing:border-box}
-.inventory-entry-main .inventory-storage-panel{min-width:0}
-.inventory-entry-main .inventory-entry-scroll{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto}
-.inventory-entry-main .inventory-entry-grid{width:100%;min-width:0;table-layout:fixed}
-.inventory-entry-main .inventory-entry-grid th:nth-child(n){width:auto}
-.inventory-entry-main .inventory-entry-grid :is(th,td){padding-inline:clamp(3px,.35cqi,6px);overflow-wrap:normal;word-break:normal}
-.inventory-entry-main .inventory-entry-grid .entry-inline-input{min-width:0;flex-wrap:wrap}
+@media(max-width:480px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .entry-invoice {
+    order: 1;
+  }.inventory-entry-main .entry-invoice-preview {
+    order: 2;
+  }}
+.inventory-entry-main {
+  container: entry-form / inline-size;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.inventory-entry-main .inventory-storage-panel {
+  min-width: 0;
+}
+.inventory-entry-main .inventory-entry-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+.inventory-entry-main .inventory-entry-grid {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+.inventory-entry-main .inventory-entry-grid th:nth-child(n) {
+  width: auto;
+}
+.inventory-entry-main .inventory-entry-grid :is(th,td) {
+  padding-inline: clamp(3px,.35cqi,6px);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.inventory-entry-main .inventory-entry-grid .entry-inline-input {
+  min-width: 0;
+  flex-wrap: wrap;
+}
 /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{min-width:0}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row {
+  min-width: 0;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (max-width:900px){
  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
- .inventory-entry-main .inventory-entry-grid{min-width:1120px}
+ .inventory-entry-main .inventory-entry-grid {
+    min-width: 1120px;
+  }
 }
 
-.inventory-entry-main .inventory-entry-grid .entry-row-actions{white-space:normal}
-.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{width:100%;max-width:100%;min-height:36px;padding:6px 8px;font-size:11px;white-space:normal}
-.inventory-entry-main .inventory-entry-grid :is(input,select){box-sizing:border-box;max-width:100%}
-.inventory-entry-main .inventory-page-heading{margin:8px 0 16px;gap:12px;flex-wrap:wrap}
-.inventory-entry-main .inventory-page-heading h1{font-size:clamp(23px,2.2vw,30px)}
-.inventory-entry-main .inventory-storage-panel{padding:clamp(12px,1.4vw,20px)}
-.inventory-entry-main .inventory-pack-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.1fr);grid-template-rows:auto auto;gap:12px 16px;margin:16px 0}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions {
+  white-space: normal;
+}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row {
+  width: 100%;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 11px;
+  white-space: normal;
+}
+.inventory-entry-main .inventory-entry-grid :is(input,select) {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.inventory-entry-main .inventory-page-heading {
+  margin: 8px 0 16px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.inventory-entry-main .inventory-page-heading h1 {
+  font-size: clamp(23px,2.2vw,30px);
+}
+.inventory-entry-main .inventory-storage-panel {
+  padding: clamp(12px,1.4vw,20px);
+}
+.inventory-entry-main .inventory-pack-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.1fr);
+  grid-template-rows: auto auto;
+  gap: 12px 16px;
+  margin: 16px 0;
+}
 /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .inventory-pack-grid > .entry-header-date{grid-column:1;grid-row:1;font-weight:inherit}
-.entry-header-date :deep(.calendario-entrada){min-height:44px;border-color:var(--entry-lines);color:var(--entry-ink)}
-.inventory-entry-main .inventory-pack-grid > .entry-header-location{grid-column:1;grid-row:2}
-.inventory-entry-main .inventory-pack-grid > .entry-header-observations{display:flex;flex-direction:column;grid-column:2;grid-row:1/3}
-.inventory-entry-main .inventory-pack-grid > .entry-header-observations textarea{height:auto;max-height:none;min-height:120px;flex:1}
-.inventory-entry-main .inventory-pack-grid > .entry-invoice{grid-column:3;grid-row:1/3}
-.inventory-entry-main .inventory-pack-grid input{height:44px;min-height:44px}
+.inventory-entry-main .inventory-pack-grid > .entry-header-date {
+  grid-column: 1;
+  grid-row: 1;
+  font-weight: inherit;
+}
+.entry-header-date :deep(.calendario-entrada) {
+  min-height: 44px;
+  border-color: var(--entry-lines);
+  color: var(--entry-ink);
+}
+.inventory-entry-main .inventory-pack-grid > .entry-header-location {
+  grid-column: 1;
+  grid-row: 2;
+}
+.inventory-entry-main .inventory-pack-grid > .entry-header-observations {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  grid-row: 1/3;
+}
+.inventory-entry-main .inventory-pack-grid > .entry-header-observations textarea {
+  height: auto;
+  max-height: none;
+  min-height: 120px;
+  flex: 1;
+}
+.inventory-entry-main .inventory-pack-grid > .entry-invoice {
+  grid-column: 3;
+  grid-row: 1/3;
+}
+.inventory-entry-main .inventory-pack-grid input {
+  height: 44px;
+  min-height: 44px;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (max-width:720px){
  /* Ajusta la posición y la distribución de «inventario · entrada». */
- .inventory-entry-main .inventory-pack-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
- .inventory-entry-main .inventory-pack-grid > .entry-invoice{grid-column:2;grid-row:1/3}
- .inventory-entry-main .inventory-pack-grid > .entry-header-observations{grid-column:1/-1;grid-row:3}
+ .inventory-entry-main .inventory-pack-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+ .inventory-entry-main .inventory-pack-grid > .entry-invoice {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+ .inventory-entry-main .inventory-pack-grid > .entry-header-observations {
+    grid-column: 1/-1;
+    grid-row: 3;
+  }
 }
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (max-width:480px){
  /* Ajusta la posición y la distribución de «inventario · entrada». */
- .inventory-entry-main .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}
- .inventory-entry-main .inventory-pack-grid > :is(.entry-header-date,.entry-header-location,.entry-header-observations,.entry-invoice){grid-column:1;grid-row:auto}
+ .inventory-entry-main .inventory-pack-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
+ .inventory-entry-main .inventory-pack-grid > :is(.entry-header-date,.entry-header-location,.entry-header-observations,.entry-invoice) {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
-.inventory-entry-main .inventory-entry-grid tr > :is(th,td):last-child:not([colspan]){position:static!important;right:auto;left:auto!important;box-shadow:none!important}
-.inventory-entry-main .inventory-pack-grid > .entry-invoice{display:flex;flex-direction:column;gap:10px}
-.inventory-entry-main .entry-invoice-preview{position:static;min-height:180px;height:180px}
-.inventory-entry-main .entry-invoice-preview.is-empty{display:none}
+.inventory-entry-main .inventory-entry-grid tr > :is(th,td):last-child:not([colspan]) {
+  position: static!important;
+  right: auto;
+  left: auto!important;
+  box-shadow: none!important;
+}
+.inventory-entry-main .inventory-pack-grid > .entry-invoice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.inventory-entry-main .entry-invoice-preview {
+  position: static;
+  min-height: 180px;
+  height: 180px;
+}
+.inventory-entry-main .entry-invoice-preview.is-empty {
+  display: none;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
-.entry-success-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:clamp(8px,2.5cqi,14px);margin:14px auto 0;max-width:360px}
-.entry-success-actions-desktop{grid-template-columns:repeat(3,minmax(0,1fr));max-width:460px}
-.entry-registered-dialog .entry-success-actions button{min-height:44px;min-width:0;padding:6px clamp(4px,1.6cqi,12px);font-size:clamp(.6875rem,3.3cqi,.9rem);line-height:1.2;white-space:normal}
+.entry-success-actions {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: stretch;
+  gap: clamp(8px,2.5cqi,14px);
+  margin: 14px auto 0;
+  max-width: 360px;
+}
+.entry-success-actions-desktop {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  max-width: 460px;
+}
+.entry-registered-dialog .entry-success-actions button {
+  min-height: 44px;
+  min-width: 0;
+  padding: 6px clamp(4px,1.6cqi,12px);
+  font-size: clamp(.6875rem,3.3cqi,.9rem);
+  line-height: 1.2;
+  white-space: normal;
+}
 .entry-registered-dialog .entry-success-actions :is(.entry-receipt-print,.entry-receipt-pdf) {
   gap:6px;
   font-weight:650;
@@ -1457,10 +2367,20 @@ html[data-theme="dark"] .entry-receipt-pdf {
   min-width:0;
   align-self:start;
 }
-.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-header-date { grid-area:date; }
-.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-invoice { grid-area:attachment; align-self:end; order:0; }
-.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-header-document { grid-area:document; }
-.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-header-observations { grid-area:notes; }
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-header-date {
+  grid-area: date;
+}
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-invoice {
+  grid-area: attachment;
+  align-self: end;
+  order: 0;
+}
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-header-document {
+  grid-area: document;
+}
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid > .entry-header-observations {
+  grid-area: notes;
+}
 @container entry-form (max-width:480px) {
   .inventory-entry-main .entry-reception-fields > .inventory-pack-grid {
     grid-template-columns:minmax(0,1fr);
@@ -1469,83 +2389,381 @@ html[data-theme="dark"] .entry-receipt-pdf {
   }
 }
 /* Dedicated document column keeps attachment previews out of the input grid. */
-.entry-reception-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,1fr);gap:12px 20px;align-items:stretch}
-.entry-reception-fields{min-width:0}
+.entry-reception-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(230px,1fr);
+  gap: 12px 20px;
+  align-items: stretch;
+}
+.entry-reception-fields {
+  min-width: 0;
+}
 /* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */
-.entry-document-preview{min-width:0;min-height:360px;padding:10px;box-sizing:border-box}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview{height:auto;min-height:0;display:grid;gap:10px}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-empty{display:none}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){width:100%;max-height:none;height:440px;object-fit:contain;background:#fff}
-.inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,.7475fr) minmax(0,.9025fr)}
+.entry-document-preview {
+  min-width: 0;
+  min-height: 360px;
+  padding: 10px;
+  box-sizing: border-box;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview {
+  height: auto;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-empty {
+  display: none;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object) {
+  width: 100%;
+  max-height: none;
+  height: 440px;
+  object-fit: contain;
+  background: #fff;
+}
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid {
+  grid-template-columns: minmax(0,.7475fr) minmax(0,.9025fr);
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (max-width:900px){/* Ajusta la posición y la distribución de «entrada». */ .entry-reception-layout{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:220px;padding:0}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:400px}}
+@container entry-form (max-width:900px){/* Ajusta la posición y la distribución de «entrada». */ .entry-reception-layout {
+    grid-template-columns: minmax(0,1fr);
+  }.entry-document-preview {
+    min-height: 220px;
+    padding: 0;
+  }.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object) {
+    height: 400px;
+  }}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .entry-reception-fields .inventory-pack-grid{grid-template-columns:minmax(0,1fr)}.entry-document-preview{min-height:160px}.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:320px}}
-.entry-document-preview{position:relative;overflow:hidden}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview{position:absolute;inset:10px;height:auto;min-height:0;grid-template-rows:auto minmax(0,1fr) auto;overflow:auto;align-content:stretch}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview>strong{overflow-wrap:anywhere;min-width:0}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object){height:100%;min-height:0;max-height:100%;object-fit:contain}
+@container entry-form (max-width:480px){/* Ajusta la posición y la distribución de «inventario · entrada». */ .inventory-entry-main .entry-reception-fields .inventory-pack-grid {
+    grid-template-columns: minmax(0,1fr);
+  }.entry-document-preview {
+    min-height: 160px;
+  }.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object) {
+    height: 320px;
+  }}
+.entry-document-preview {
+  position: relative;
+  overflow: hidden;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview {
+  position: absolute;
+  inset: 10px;
+  height: auto;
+  min-height: 0;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  overflow: auto;
+  align-content: stretch;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview>strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview :is(img,object) {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  object-fit: contain;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (max-width:900px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:360px;min-height:360px}}
+@container entry-form (max-width:900px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview {
+    height: 360px;
+    min-height: 360px;
+  }}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (max-width:480px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:320px;min-height:320px}}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview{bottom:var(--preview-bottom,0px);background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;overflow:hidden}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview img{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none}
+@container entry-form (max-width:480px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview {
+    height: 320px;
+    min-height: 320px;
+  }}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview {
+  bottom: var(--preview-bottom,0px);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview img {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · adjunto». */
-.entry-attachment-alert{box-sizing:border-box;width:min(460px,calc(100% - 28px));border:1px solid #cbd5e1;border-top:3px solid #ed142c;border-radius:15px;padding:24px;background:#fff;color:#24344b}
-.entry-attachment-alert h2{font-size:21px;margin:0 0 14px}.entry-attachment-alert p{font-size:14px;line-height:1.6}.entry-attachment-alert footer{display:flex;justify-content:center;margin-top:20px}.entry-attachment-alert::backdrop{background:#080f20a6;backdrop-filter:blur(5px)}
-:global(html[data-theme="dark"] .entry-attachment-alert){background:#22232e;color:#e4e8f0;border-color:#ffffff25;border-top-color:#ed142c}
+.entry-attachment-alert {
+  box-sizing: border-box;
+  width: min(460px,calc(100% - 28px));
+  border: 1px solid #cbd5e1;
+  border-top: 3px solid #ed142c;
+  border-radius: 15px;
+  padding: 24px;
+  background: #fff;
+  color: #24344b;
+}
+.entry-attachment-alert h2 {
+  font-size: 21px;
+  margin: 0 0 14px;
+}.entry-attachment-alert p {
+  font-size: 14px;
+  line-height: 1.6;
+}.entry-attachment-alert footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}.entry-attachment-alert::backdrop {
+  background: #080f20a6;
+  backdrop-filter: blur(5px);
+}
+:global(html[data-theme="dark"] .entry-attachment-alert) {
+  background: #22232e;
+  color: #e4e8f0;
+  border-color: #ffffff25;
+  border-top-color: #ed142c;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada · archivo». */
-.entry-file-picker{position:relative;display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;box-sizing:border-box;padding:7px 10px;border:1px solid var(--entry-lines,#d8e0eb);border-radius:8px;background:var(--entry-control,#fff);color:var(--entry-ink,#26364e);overflow:hidden}.entry-file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;box-sizing:border-box;opacity:0;cursor:pointer}.entry-file-picker:focus-within{outline:2px solid #ed142c;outline-offset:2px}.entry-file-button{flex:none;border-radius:5px;padding:5px 8px;background:var(--entry-cell-alt,#f6f8fb);color:var(--entry-ink,#26364e);font-size:12px}.entry-file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;pointer-events:none}
+.entry-file-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--entry-lines,#d8e0eb);
+  border-radius: 8px;
+  background: var(--entry-control,#fff);
+  color: var(--entry-ink,#26364e);
+  overflow: hidden;
+}.entry-file-picker input[type=file] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-sizing: border-box;
+  opacity: 0;
+  cursor: pointer;
+}.entry-file-picker:focus-within {
+  outline: 2px solid #ed142c;
+  outline-offset: 2px;
+}.entry-file-button {
+  flex: none;
+  border-radius: 5px;
+  padding: 5px 8px;
+  background: var(--entry-cell-alt,#f6f8fb);
+  color: var(--entry-ink,#26364e);
+  font-size: 12px;
+}.entry-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  pointer-events: none;
+}
 /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .entry-document-preview .entry-invoice-preview{top:10px;grid-template-rows:minmax(0,1fr) auto;gap:8px}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview img{object-position:center top}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview {
+  top: 10px;
+  grid-template-rows: minmax(0,1fr) auto;
+  gap: 8px;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview img {
+  object-position: center top;
+}
 /* Keep media and removal action inside one responsive frame. */
-.inventory-entry-main .entry-document-preview .entry-invoice-preview{box-sizing:border-box;grid-template-columns:minmax(0,1fr);align-items:stretch}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview {
+  box-sizing: border-box;
+  grid-template-columns: minmax(0,1fr);
+  align-items: stretch;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «entrada · vista previa». */
-.entry-preview-media{min-width:0;min-height:0;overflow:hidden;border:1px solid var(--entry-lines);border-radius:8px;box-sizing:border-box;background:var(--entry-control);display:flex;align-items:center;justify-content:center}
-.inventory-entry-main .entry-document-preview .entry-preview-media :is(img,object){display:block;box-sizing:border-box;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;object-fit:contain;object-position:center}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview>button{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;justify-self:stretch}
-.inventory-entry-main .inventory-entry-grid :is(th,td){text-align:center;vertical-align:middle}
-.inventory-entry-main .inventory-entry-grid td input{text-align:center;box-sizing:border-box;min-width:0;max-width:100%}
-.inventory-entry-main .inventory-entry-grid .entry-inline-input{justify-content:center;align-items:center}
-.inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:100%;font-size:12px;padding-inline:5px}
-.inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input{width:90%;margin-inline:auto}
+.entry-preview-media {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--entry-lines);
+  border-radius: 8px;
+  box-sizing: border-box;
+  background: var(--entry-control);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.inventory-entry-main .entry-document-preview .entry-preview-media :is(img,object) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  object-fit: contain;
+  object-position: center;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview>button {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  justify-self: stretch;
+}
+.inventory-entry-main .inventory-entry-grid :is(th,td) {
+  text-align: center;
+  vertical-align: middle;
+}
+.inventory-entry-main .inventory-entry-grid td input {
+  text-align: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.inventory-entry-main .inventory-entry-grid .entry-inline-input {
+  justify-content: center;
+  align-items: center;
+}
+.inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input {
+  width: 100%;
+  font-size: 12px;
+  padding-inline: 5px;
+}
+.inventory-entry-main .inventory-entry-grid td[data-label="Proveedor"] input {
+  width: 90%;
+  margin-inline: auto;
+}
 /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row{width:auto;min-height:30px;padding:3px 8px;margin:0 auto;white-space:nowrap}
-.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:16px}
+.inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row {
+  width: auto;
+  min-height: 30px;
+  padding: 3px 8px;
+  margin: 0 auto;
+  white-space: nowrap;
+}
+.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]) {
+  padding-block: 16px;
+}
 /* Desktop fields keep the same size for empty, selected and edited rows. */
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (min-width:901px){
  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
- .inventory-entry-main .inventory-entry-grid{min-width:1040px;table-layout:fixed}
- .inventory-entry-main .inventory-entry-grid td:not([colspan]) input{width:100%;max-width:100%;margin:0;box-sizing:border-box}
- .inventory-entry-main .inventory-entry-grid .entry-code-matte{max-width:100%}
- .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:8px}
+ .inventory-entry-main .inventory-entry-grid {
+    min-width: 1040px;
+    table-layout: fixed;
+  }
+ .inventory-entry-main .inventory-entry-grid td:not([colspan]) input {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+  }
+ .inventory-entry-main .inventory-entry-grid .entry-code-matte {
+    max-width: 100%;
+  }
+ .inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]) {
+    padding-block: 8px;
+  }
 }
-.entry-shared-supplier{position:relative;margin:0;padding-block-start:8px;min-width:0;color:var(--entry-ink)}
-.entry-shared-supplier:focus-within{z-index:150}
-.entry-shared-toggle{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;cursor:pointer;font-size:13px}.entry-shared-toggle input[type=checkbox]{flex:none;width:18px;height:18px;min-height:18px;margin:0;accent-color:#ed142c;cursor:pointer}.entry-shared-select{display:grid;gap:8px;max-width:480px;margin-top:14px;font-size:13px}.entry-shared-select small{font-size:11px;color:var(--entry-muted);line-height:1.5}
-.entry-preview-error{padding:20px;font-size:13px;line-height:1.6;color:var(--entry-muted)}
+.entry-shared-supplier {
+  position: relative;
+  margin: 0;
+  padding-block-start: 8px;
+  min-width: 0;
+  color: var(--entry-ink);
+}
+.entry-shared-supplier:focus-within {
+  z-index: 150;
+}
+.entry-shared-toggle {
+  display: flex!important;
+  flex-direction: row!important;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13px;
+}.entry-shared-toggle input[type=checkbox] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: #ed142c;
+  cursor: pointer;
+}.entry-shared-select {
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+  margin-top: 14px;
+  font-size: 13px;
+}.entry-shared-select small {
+  font-size: 11px;
+  color: var(--entry-muted);
+  line-height: 1.5;
+}
+.entry-preview-error {
+  padding: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--entry-muted);
+}
 /* Both columns end together; preview follows the fields and supplier block. */
-.entry-reception-fields{display:flex;flex-direction:column}
+.entry-reception-fields {
+  display: flex;
+  flex-direction: column;
+}
 /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-.inventory-entry-main .entry-reception-fields .inventory-pack-grid{margin-top:0;margin-bottom:0}
-.entry-invoice .entry-invoice-upload{gap:8px}
-.entry-attachment-formats{display:inline-block;font-size:11px;font-weight:400;color:var(--entry-muted);line-height:1.4;white-space:nowrap}
+.inventory-entry-main .entry-reception-fields .inventory-pack-grid {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.entry-invoice .entry-invoice-upload {
+  gap: 8px;
+}
+.entry-attachment-formats {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--entry-muted);
+  line-height: 1.4;
+  white-space: nowrap;
+}
 /* Ajusta el tamaño y el espacio de «entrada · campos». */
 .entry-shared-select > :deep(.supplier-combobox) {
   width:min(100%, 15.5rem);
   min-width:0;
 }
-.entry-document-preview{padding:0;min-height:0}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview{inset:0}
+.entry-document-preview {
+  padding: 0;
+  min-height: 0;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview {
+  inset: 0;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (max-width:900px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:360px;min-height:0}}
+@container entry-form (max-width:900px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview {
+    height: 360px;
+    min-height: 0;
+  }}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (max-width:480px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview{height:300px;min-height:0}}
-.entry-shared-help{margin:8px 0 0;font-size:12px;line-height:18px;color:var(--entry-ink);border-inline-start:3px solid #e89a18;padding-inline-start:7px;font-weight:600}
-.entry-shared-toggle input[type=checkbox]:disabled{cursor:not-allowed}
+@container entry-form (max-width:480px){/* Ajusta el tamaño y el espacio de «entrada · documento · vista previa». */ .entry-document-preview {
+    height: 300px;
+    min-height: 0;
+  }}
+.entry-shared-help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--entry-ink);
+  border-inline-start: 3px solid #e89a18;
+  padding-inline-start: 7px;
+  font-weight: 600;
+}
+.entry-shared-toggle input[type=checkbox]:disabled {
+  cursor: not-allowed;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «entrada · proveedor». */
 .entry-shared-slot {
   display:grid;
@@ -1564,46 +2782,124 @@ html[data-theme="dark"] .entry-receipt-pdf {
   transform:translateY(-8px);
   transition-delay:0s,0s,280ms;
 }
-.entry-shared-slot .entry-shared-help { grid-row:2; }
-@media (prefers-reduced-motion:reduce) {
-  .entry-shared-select, .entry-shared-select.is-hidden { transition:none; transform:none; }
+.entry-shared-slot .entry-shared-help {
+  grid-row: 2;
 }
-.entry-shared-select.is-disabled{color:var(--entry-muted)}
-.entry-shared-select.is-disabled :deep(input:disabled){background:var(--entry-cell-alt,#f1f3f6);color:var(--entry-muted,#66758b);cursor:not-allowed;opacity:1}
-.entry-shared-select.is-disabled :deep(.supplier-combobox){opacity:.65}
+@media (prefers-reduced-motion:reduce) {
+  .entry-shared-select, .entry-shared-select.is-hidden {
+    transition: none;
+    transform: none;
+  }
+}
+.entry-shared-select.is-disabled {
+  color: var(--entry-muted);
+}
+.entry-shared-select.is-disabled :deep(input:disabled) {
+  background: var(--entry-cell-alt,#f1f3f6);
+  color: var(--entry-muted,#66758b);
+  cursor: not-allowed;
+  opacity: 1;
+}
+.entry-shared-select.is-disabled :deep(.supplier-combobox) {
+  opacity: .65;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (min-width:901px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .entry-document-preview .entry-invoice-preview{top:var(--preview-start,0px)}}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{right:auto;width:var(--portrait-preview-width);max-width:100%;justify-self:start}
-.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait .entry-preview-media{padding:2px}
+@container entry-form (min-width:901px){/* Ajusta el aspecto de «inventario · entrada». */ .inventory-entry-main .entry-document-preview .entry-invoice-preview {
+    top: var(--preview-start,0px);
+  }}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait {
+  right: auto;
+  width: var(--portrait-preview-width);
+  max-width: 100%;
+  justify-self: start;
+}
+.inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait .entry-preview-media {
+  padding: 2px;
+}
 /* Compact receipt table keeps its headers on one line. */
-.inventory-entry-main .inventory-entry-grid{min-width:1320px}
-.inventory-entry-main .inventory-entry-grid thead th{white-space:nowrap;padding-block:10px}
-.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]){padding-block:6px}
-.inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{width:100%;max-width:108px;margin-inline:auto}
+.inventory-entry-main .inventory-entry-grid {
+  min-width: 1320px;
+}
+.inventory-entry-main .inventory-entry-grid thead th {
+  white-space: nowrap;
+  padding-block: 10px;
+}
+.inventory-entry-main .inventory-entry-grid td:is([data-label="A ingresar"],[data-label="Costo unitario (L)"]) {
+  padding-block: 6px;
+}
+.inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input {
+  width: 100%;
+  max-width: 108px;
+  margin-inline: auto;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
-@container entry-form (min-width:901px){/* Ajusta el tamaño y el espacio de «inventario · entrada». */ .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait{left:38px;max-width:calc(100% - 38px)}}
+@container entry-form (min-width:901px){/* Ajusta el tamaño y el espacio de «inventario · entrada». */ .inventory-entry-main .entry-document-preview .entry-invoice-preview.is-portrait {
+    left: 38px;
+    max-width: calc(100% - 38px);
+  }}
 /* Align editable data to the left; keep row numbers and computed totals centered. */
-.inventory-entry-main .inventory-entry-grid thead th{text-align:left}
+.inventory-entry-main .inventory-entry-grid thead th {
+  text-align: left;
+}
 .inventory-entry-main .inventory-entry-grid thead th:first-child,
-.inventory-entry-main .inventory-entry-grid tbody>tr>td:first-child:not([colspan]){text-align:center}
-.inventory-entry-main .inventory-entry-grid td input{text-align:left!important}
+.inventory-entry-main .inventory-entry-grid tbody>tr>td:first-child:not([colspan]) {
+  text-align: center;
+}
+.inventory-entry-main .inventory-entry-grid td input {
+  text-align: left!important;
+}
 .inventory-entry-main .inventory-entry-grid .entry-incoming input:placeholder-shown {
   text-align: center !important;
 }
-.inventory-entry-main .inventory-entry-grid tbody>tr>td:is(:nth-child(4),:nth-child(6),:nth-child(8)){text-align:center}
+.inventory-entry-main .inventory-entry-grid tbody>tr>td:is(:nth-child(4),:nth-child(6),:nth-child(8)) {
+  text-align: center;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (min-width:901px){
  /* Ajusta el tamaño y el espacio de «inventario · entrada». */
- .inventory-entry-main .inventory-entry-grid{width:100%;min-width:0;max-width:100%;table-layout:fixed}
- .inventory-entry-main .inventory-entry-grid thead th{font-size:clamp(10px,.8cqi,11px);padding-inline:4px}
- .inventory-entry-main .inventory-entry-grid td[data-label="Nombre del producto"] input{max-width:150px}
- .inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input{max-width:100px}
+ .inventory-entry-main .inventory-entry-grid {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    table-layout: fixed;
+  }
+ .inventory-entry-main .inventory-entry-grid thead th {
+    font-size: clamp(10px,.8cqi,11px);
+    padding-inline: 4px;
+  }
+ .inventory-entry-main .inventory-entry-grid td[data-label="Nombre del producto"] input {
+    max-width: 150px;
+  }
+ .inventory-entry-main .inventory-entry-grid td[data-label="Vencimiento"] input {
+    max-width: 100px;
+  }
 }
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-portion-content{display:block;font-size:9px;line-height:1.2;margin-top:2px;white-space:nowrap}
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-stock-warning{font-size:9px;line-height:1.1;margin-top:2px}
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row td{padding-block:5px}
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row td[data-label="Observaciones"] input{width:100%;max-width:100%;padding-inline:5px}
-.inventory-entry-main .inventory-entry-grid .entry-portioned-row :deep(.supplier-combobox input){width:100%;max-width:100%;padding-left:5px!important;padding-right:22px!important}
+.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-portion-content {
+  display: block;
+  font-size: 9px;
+  line-height: 1.2;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.inventory-entry-main .inventory-entry-grid .entry-portioned-row .entry-stock-warning {
+  font-size: 9px;
+  line-height: 1.1;
+  margin-top: 2px;
+}
+.inventory-entry-main .inventory-entry-grid .entry-portioned-row td {
+  padding-block: 5px;
+}
+.inventory-entry-main .inventory-entry-grid .entry-portioned-row td[data-label="Observaciones"] input {
+  width: 100%;
+  max-width: 100%;
+  padding-inline: 5px;
+}
+.inventory-entry-main .inventory-entry-grid .entry-portioned-row :deep(.supplier-combobox input) {
+  width: 100%;
+  max-width: 100%;
+  padding-left: 5px!important;
+  padding-right: 22px!important;
+}
 </style>
 
 <style scoped>
@@ -1615,8 +2911,12 @@ html[data-theme="dark"] .entry-receipt-pdf {
   border-collapse:collapse;
   font-size:13px;
 }
-.entry-compact-capture .entry-desktop-only{display:none!important}
-.entry-compact-capture .receipt-mobile-review{display:table}
+.entry-compact-capture .entry-desktop-only {
+  display: none!important;
+}
+.entry-compact-capture .receipt-mobile-review {
+  display: table;
+}
 /* Ajusta el tamaño y el espacio de «recepción · móvil». */
 .receipt-mobile-review :is(th,td){
   padding:9px 4px;
@@ -1624,15 +2924,35 @@ html[data-theme="dark"] .entry-receipt-pdf {
   border-bottom:1px solid var(--entry-lines);
   overflow-wrap:anywhere;
 }
-.receipt-mobile-review tbody tr:last-child > *{border-bottom:0}
-.receipt-mobile-review thead th{font-size:12px}
-.receipt-mobile-review thead th:first-child{width:1.25rem}
-.receipt-mobile-review thead th:nth-child(3){width:18%}
-.receipt-mobile-review thead th:nth-child(4){width:24%}
-.receipt-mobile-review thead th:last-child{width:25%}
-.receipt-mobile-review tfoot :is(th,td){border-top:1px solid var(--entry-lines);border-bottom:0}
+.receipt-mobile-review tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.receipt-mobile-review thead th {
+  font-size: 12px;
+}
+.receipt-mobile-review thead th:first-child {
+  width: 1.25rem;
+}
+.receipt-mobile-review thead th:nth-child(3) {
+  width: 18%;
+}
+.receipt-mobile-review thead th:nth-child(4) {
+  width: 24%;
+}
+.receipt-mobile-review thead th:last-child {
+  width: 25%;
+}
+.receipt-mobile-review tfoot :is(th,td) {
+  border-top: 1px solid var(--entry-lines);
+  border-bottom: 0;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «entrada». */
-.entry-review-money{display:inline-block;width:min(100%,6rem);text-align:start;font-variant-numeric:tabular-nums}
+.entry-review-money {
+  display: inline-block;
+  width: min(100%,6rem);
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
 .receipt-mobile-review .entry-review-unit-cost {
   padding-inline: 6px 1px;
   font-size: clamp(11px, 3.2vw, 12px);
@@ -1645,7 +2965,9 @@ html[data-theme="dark"] .entry-receipt-pdf {
   text-overflow: ellipsis;
 }
 /* Ajusta el tamaño y el espacio de «recepción · móvil». */
-.receipt-mobile-review tfoot td{padding-inline:8px}
+.receipt-mobile-review tfoot td {
+  padding-inline: 8px;
+}
 .entry-review-compact-total{
   display:flex;
   justify-content:space-between;
@@ -1653,7 +2975,10 @@ html[data-theme="dark"] .entry-receipt-pdf {
   gap:8px;
   font-size:clamp(12px,3.7vw,16px);
 }
-.entry-review-compact-total .entry-review-count{font-size:inherit;text-align:start}
+.entry-review-compact-total .entry-review-count {
+  font-size: inherit;
+  text-align: start;
+}
 .entry-review-compact-total strong{
   display:flex;
   align-items:baseline;
@@ -1665,12 +2990,24 @@ html[data-theme="dark"] .entry-receipt-pdf {
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:600px),(max-width:900px) and (max-height:500px){
    /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-   .inventory-entry-main .entry-page-heading{margin-bottom:14px;column-gap:8px}
-  .entry-page-heading .entry-back-link{padding-inline:9px;font-size:12px}
-  .entry-page-heading p{grid-column:1 / -1}
+   .inventory-entry-main .entry-page-heading {
+    margin-bottom: 14px;
+    column-gap: 8px;
+  }
+  .entry-page-heading .entry-back-link {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .entry-page-heading p {
+    grid-column: 1 / -1;
+  }
   /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-  .inventory-entry-main .inventory-storage-heading{margin-bottom:8px}
-  .inventory-entry-main .inventory-storage-heading h2{font-size:18px}
+  .inventory-entry-main .inventory-storage-heading {
+    margin-bottom: 8px;
+  }
+  .inventory-entry-main .inventory-storage-heading h2 {
+    font-size: 18px;
+  }
   .inventory-entry-main .entry-reception-description{
     margin:6px 0 12px;
     font-size:15px;
@@ -1692,8 +3029,13 @@ html[data-theme="dark"] .entry-receipt-pdf {
     min-width:0;
     text-align:start;
   }
-  .entry-load-summary>div+div{padding-inline-start:8px}
-  .entry-load-summary>div>svg{width:20px;height:20px}
+  .entry-load-summary>div+div {
+    padding-inline-start: 8px;
+  }
+  .entry-load-summary>div>svg {
+    width: 20px;
+    height: 20px;
+  }
   .entry-load-summary>.entry-summary-heading{
     grid-template-rows:minmax(0,1fr) auto;
   }
@@ -1702,7 +3044,9 @@ html[data-theme="dark"] .entry-receipt-pdf {
     height:100%;
     max-height:44px;
   }
-  .entry-load-summary>div>div{min-width:0}
+  .entry-load-summary>div>div {
+    min-width: 0;
+  }
   .entry-load-summary h3,.entry-load-summary span{
     display:block;
     min-height:2.4em;
@@ -1711,13 +3055,17 @@ html[data-theme="dark"] .entry-receipt-pdf {
     overflow-wrap:anywhere;
   }
   /* Ajusta la posición y la distribución de «entrada». */
-  .entry-summary-heading p{display:none}
+  .entry-summary-heading p {
+    display: none;
+  }
   .entry-load-summary strong{
     font-size:clamp(14px,4vw,18px);
     line-height:1.2;
     overflow-wrap:anywhere;
   }
-  .entry-load-summary small{font-size:11px}
+  .entry-load-summary small {
+    font-size: 11px;
+  }
   .entry-load-summary .entry-summary-amount{
     margin:0;
     justify-content:stretch;
@@ -1734,11 +3082,18 @@ html[data-theme="dark"] .entry-receipt-pdf {
     gap:6px;
   }
 }
- .entry-reception-layout > .entry-shared-supplier{grid-column:1;margin:0;min-width:0}
+ .entry-reception-layout > .entry-shared-supplier {
+  grid-column: 1;
+  margin: 0;
+  min-width: 0;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container entry-form (min-width:901px){
   /* Ajusta el aspecto de «entrada». */
-  .entry-reception-layout > .entry-document-preview{grid-column:2;grid-row:1 / span 2}
+  .entry-reception-layout > .entry-document-preview {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 </style>
 
@@ -1807,7 +3162,9 @@ html[data-theme="dark"] .entry-receipt-pdf {
   }
 
   /* The table already scrolls on narrow layouts. Its colgroup stays fixed. */
-  .inventory-entry-main .inventory-entry-scroll { container: receipt-grid / inline-size; }
+  .inventory-entry-main .inventory-entry-scroll {
+    container: receipt-grid / inline-size;
+  }
   .inventory-entry-main .inventory-entry-grid thead th {
     font-size: clamp(10px, 1.04cqi, 14px);
     line-height: 1.35;
@@ -1824,14 +3181,20 @@ html[data-theme="dark"] .entry-receipt-pdf {
   .inventory-entry-main .inventory-entry-grid :deep(.supplier-combobox input) {
     font-size: 13px;
   }
-  .inventory-entry-main .inventory-entry-grid input[type=date] { font-size: 11px; }
+  .inventory-entry-main .inventory-entry-grid input[type=date] {
+    font-size: 11px;
+  }
   /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-  .inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row { font-size: 12px; }
+  .inventory-entry-main .inventory-entry-grid .entry-row-actions .entry-insert-row {
+    font-size: 12px;
+  }
 
   /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
   @container entry-form (max-width: 900px) {
     /* Ajusta el tamaño y el espacio de «inventario · entrada». */
-    .inventory-entry-main .inventory-entry-grid thead th:nth-child(n) { font-size: 13px; }
+    .inventory-entry-main .inventory-entry-grid thead th:nth-child(n) {
+      font-size: 13px;
+    }
   }
 }
 </style>
@@ -2253,8 +3616,13 @@ html[data-theme="dark"] .entry-receipt-pdf {
 }
 
 /* Ajusta la posición y la distribución de «entrada · mesa». */
-.entry-capture-table .inventory-entry-grid .entry-inline-input { position: relative; }
-.entry-capture-table .inventory-entry-grid .entry-date-field { position: relative; display: block; }
+.entry-capture-table .inventory-entry-grid .entry-inline-input {
+  position: relative;
+}
+.entry-capture-table .inventory-entry-grid .entry-date-field {
+  position: relative;
+  display: block;
+}
 .entry-capture-table .inventory-entry-grid .entry-edit-tip {
   position: absolute;
   bottom: calc(100% + 7px);
@@ -2388,8 +3756,12 @@ html[data-theme="dark"] .entry-receipt-pdf {
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:480px) {
  /* Ajusta el tamaño y el espacio de «entrada · ventana». */
- .entry-success-dialog.entry-ended-dialog { padding:20px; }
- .entry-ended-dialog h2 { font-size:20px; }
+ .entry-success-dialog.entry-ended-dialog {
+    padding: 20px;
+  }
+ .entry-ended-dialog h2 {
+    font-size: 20px;
+  }
 }
 
 .entry-product-menu {
@@ -2406,8 +3778,14 @@ html[data-theme="dark"] .entry-receipt-pdf {
   margin-bottom:4px;
   border-bottom:1px solid var(--entry-lines);
 }
-.entry-product-menu button:focus-visible { outline-offset:-2px; }
-.entry-product-empty { margin:0; padding:10px; color:var(--entry-muted); }
+.entry-product-menu button:focus-visible {
+  outline-offset: -2px;
+}
+.entry-product-empty {
+  margin: 0;
+  padding: 10px;
+  color: var(--entry-muted);
+}
 
 .entry-review-dialog {
   --review-tint:color-mix(in srgb, var(--entry-ink) 5%, var(--entry-control));
@@ -2422,7 +3800,9 @@ html[data-theme="dark"] .entry-receipt-pdf {
   --review-total-background:#293549;
 }
 .entry-review-note :deep(svg) {
-  width:19px; height:19px; flex:none;
+  width: 19px;
+  height: 19px;
+  flex: none;
 }
 .entry-review-info {
   margin-block-end:16px;
@@ -2431,32 +3811,51 @@ html[data-theme="dark"] .entry-receipt-pdf {
   background:var(--entry-control);
 }
 .entry-review-info h3 {
-  margin:0;
-  padding:9px 14px; font-size:1rem;
-  background:var(--review-tint); border-radius:11px 11px 0 0;
+  margin: 0;
+  padding: 9px 14px;
+  font-size: 1rem;
+  background: var(--review-tint);
+  border-radius: 11px 11px 0 0;
 }
 .entry-review-info-grid {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
-  padding:12px 14px;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+  padding: 12px 14px;
 }
 .entry-review-info .entry-review-metadata {
-  margin:0; background:transparent; color:inherit; font-size:.875rem;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font-size: .875rem;
 }
 .entry-review-info .entry-review-metadata > div,
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-info .entry-review-metadata > div {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:8px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);
+  gap: 8px;
 }
 .entry-review-info .entry-review-metadata + .entry-review-metadata {
-  border-inline-start:1px solid var(--entry-lines); padding-inline-start:12px;
+  border-inline-start: 1px solid var(--entry-lines);
+  padding-inline-start: 12px;
 }
-.entry-review-table { min-width:62rem; table-layout:auto; }
+.entry-review-table {
+  min-width: 62rem;
+  table-layout: auto;
+}
 .entry-review-table th {
-  color:#fff; background:#cb0c26; white-space:nowrap; text-wrap:nowrap;
+  color: #fff;
+  background: #cb0c26;
+  white-space: nowrap;
+  text-wrap: nowrap;
 }
 .entry-review-table td:is(:nth-child(2), :nth-child(n+4):nth-child(-n+8), :nth-child(10)) {
-  white-space:nowrap; overflow-wrap:normal;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
-.entry-review-table tbody tr:nth-child(even) td { background:var(--review-tint); }
+.entry-review-table tbody tr:nth-child(even) td {
+  background: var(--review-tint);
+}
 .entry-review-total,
 .receipt-mobile-review tfoot td {
   background:var(--review-total-background);
@@ -2464,19 +3863,30 @@ html[data-theme="dark"] .entry-receipt-pdf {
 }
 .entry-review-summary .entry-review-count :deep(svg),
 .entry-review-total strong,
-.entry-review-compact-total strong { color:var(--review-total-ink); }
+.entry-review-compact-total strong {
+  color: var(--review-total-ink);
+}
 .entry-review-note {
-  display:flex; gap:8px; align-items:flex-start;
-  padding:10px 12px; border-radius:8px; background:var(--review-tint);
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--review-tint);
 }
 @media (max-width:760px) {
-  .entry-review-info-grid { grid-template-columns:minmax(0,1fr); }
+  .entry-review-info-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
   .entry-review-info .entry-review-metadata + .entry-review-metadata {
-    border-inline-start:0; border-block-start:1px solid var(--entry-lines);
-    padding:10px 0 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--entry-lines);
+    padding: 10px 0 0;
   }
 }
 @media (max-width:420px) {
-  .entry-review-heading h2 { font-size:1.125rem; }
+  .entry-review-heading h2 {
+    font-size: 1.125rem;
+  }
 }
 </style>

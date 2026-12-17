@@ -57,17 +57,17 @@ const detailPages=computed(()=>Math.max(1,Math.ceil((detail.value?.rows.length||
 const detailRows=computed(()=>(detail.value?.rows||[]).slice((detailPage.value-1)*15,detailPage.value*15))
 const itemsScroll=ref(null)
 let swipeStart=null
-function startSwipe(event){
+function iniciarGesto(event){
  swipeStart=null
  if(detailPages.value<=1 || event.touches.length!==1)return
  const touch=event.touches[0]
  const {scrollLeft,scrollWidth,clientWidth}=event.currentTarget
  swipeStart={id:touch.identifier,x:touch.clientX,y:touch.clientY,atStart:scrollLeft<=1,atEnd:scrollWidth-clientWidth-scrollLeft<=1}
 }
-function cancelSwipe(){swipeStart=null}
-function finishSwipe(event){
+function cancelarGesto(){swipeStart=null}
+function terminarGesto(event){
  const start=swipeStart
- cancelSwipe()
+ cancelarGesto()
  const touch=event.changedTouches[0]
  if(!start || event.touches.length || touch?.identifier!==start.id)return
  const dx=touch.clientX-start.x
@@ -101,8 +101,12 @@ async function open(record) {
  await nextTick()
  if (current === sequence && detailDialog.value && !detailDialog.value.open) detailDialog.value.showModal()
 }
-/* Cierra los datos que corresponden a detalle. */
-function closeDetail(){sequence++;detailLoading.value=false;detailDialog.value.close()}
+// Invalida cualquier respuesta de detalle pendiente antes de cerrar el diálogo.
+function cerrarDetalle() {
+ sequence++
+ detailLoading.value = false
+ detailDialog.value.close()
+}
 /* Define las opciones de columnas que se usan en esta sección. */
 const columns=['Referencia','Fecha y hora','Responsable','Origen','Destino','Productos','Valor (L)','Estado']
 /* Exporta los datos que corresponden a lista. */
@@ -223,7 +227,7 @@ await initialRead
    <PaginacionSistema v-if="pages>1" v-model="page" :pages="pages" :busy="pending" label="Paginación de movimientos" />
   </section>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-  <dialog ref="detailDialog" class="inventory-confirm-dialog receipt-history-dialog" aria-labelledby="activity-detail-title" @cancel.prevent="closeDetail">
+  <dialog ref="detailDialog" class="inventory-confirm-dialog receipt-history-dialog" aria-labelledby="activity-detail-title" @cancel.prevent="cerrarDetalle">
    <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
    <header class="inventory-modal-heading receipt-detail-heading">
     <div>
@@ -231,7 +235,7 @@ await initialRead
      <p v-if="isTransfer">Consulta los datos registrados y los insumos de esta transferencia.</p>
     </div>
     <!-- Botón «Cerrar detalle del movimiento». Cierra los datos que corresponden a detalle. -->
-    <button type="button" class="inventory-status-close receipt-detail-close" aria-label="Cerrar detalle del movimiento" @click="closeDetail"><IconoAplicacion name="close" /></button>
+    <button type="button" class="inventory-status-close receipt-detail-close" aria-label="Cerrar detalle del movimiento" @click="cerrarDetalle"><IconoAplicacion name="close" /></button>
    </header>
    <p v-if="detailLoading" role="status">Consultando detalle…</p>
    <p v-else-if="detailError" role="alert">{{ detailError }}</p>
@@ -261,7 +265,7 @@ await initialRead
      <h3 id="activity-items-title" class="inventory-list-title">{{ isTransfer ? 'Insumos transferidos' : 'Insumos dados de baja' }}</h3>
      <p v-if="detailPages>1" class="receipt-swipe-help">Desliza la tabla desde un extremo para cambiar de página.</p>
      <div ref="itemsScroll" class="receipt-items-scroll" role="region" aria-labelledby="activity-items-title" tabindex="0"
-      @touchstart.passive="startSwipe" @touchend.passive="finishSwipe" @touchcancel.passive="cancelSwipe">
+      @touchstart.passive="iniciarGesto" @touchend.passive="terminarGesto" @touchcancel.passive="cancelarGesto">
       <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
       <table class="inventory-list-table inventory-list-red-header receipt-items-table activity-items-table">
        <thead><tr><th scope="col">Producto</th><th scope="col">Lote</th><th scope="col">{{ detail.record.kind==='traslado'?'Cantidad solicitada':'Cantidad' }}</th><th scope="col">Costo unitario</th><th scope="col">Subtotal</th><th scope="col">Motivo</th></tr></thead>
@@ -297,11 +301,25 @@ await initialRead
  </section>
 </template>
 <style scoped>
-.activity-pdf-dialog { width:min(100% - 24px, 960px); }
-.activity-pdf-dialog object { display:block; width:100%; height:70dvh; margin-top:12px; border:0; }
-.activity-table .inventory-list-table .activity-loss-products { text-align:center; }
+.activity-pdf-dialog {
+  width: min(100% - 24px, 960px);
+}
+.activity-pdf-dialog object {
+  display: block;
+  width: 100%;
+  height: 70dvh;
+  margin-top: 12px;
+  border: 0;
+}
+.activity-table .inventory-list-table .activity-loss-products {
+  text-align: center;
+}
 /* Ajusta el tamaño y el espacio de «nota». */
-.activity-note { font-size:12px; line-height:1.5; opacity:.8; }
+.activity-note {
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: .8;
+}
 .activity-date-link {
  min-height:44px;
  padding:0;
@@ -313,10 +331,16 @@ await initialRead
  text-decoration:underline;
  cursor:pointer;
 }
-.activity-record-row { cursor:pointer; }
+.activity-record-row {
+  cursor: pointer;
+}
 /* Ajusta el aspecto de «mesa». */
-.activity-table td.activity-transfer-route { text-align:center; }
-.activity-transfers-table th.activity-transfer-route { text-align:center; }
+.activity-table td.activity-transfer-route {
+  text-align: center;
+}
+.activity-transfers-table th.activity-transfer-route {
+  text-align: center;
+}
 .inventory-history-table .activity-transfers-table .activity-value {
  text-align:end;
  padding-inline-end:4px;
@@ -332,11 +356,21 @@ await initialRead
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width:1180px), (pointer:coarse) {
  /* Ajusta el tamaño y el espacio de «inventario · historial · mesa». */
- .inventory-history-table .activity-transfers-table th:first-child { width:16%; }
- .inventory-history-table .activity-transfers-table th:nth-child(3) { width:19%; }
- .inventory-history-table .activity-transfers-table th.activity-transfer-route { width:28%; }
- .inventory-history-table .activity-transfers-table th.activity-value { width:22%; }
- .inventory-history-table .activity-transfers-table th.activity-state { width:15%; }
+ .inventory-history-table .activity-transfers-table th:first-child {
+    width: 16%;
+  }
+ .inventory-history-table .activity-transfers-table th:nth-child(3) {
+    width: 19%;
+  }
+ .inventory-history-table .activity-transfers-table th.activity-transfer-route {
+    width: 28%;
+  }
+ .inventory-history-table .activity-transfers-table th.activity-value {
+    width: 22%;
+  }
+ .inventory-history-table .activity-transfers-table th.activity-state {
+    width: 15%;
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (min-width:360px) {
@@ -373,13 +407,30 @@ await initialRead
  border-width:1.8px 1.8px 0 0;
  transform:translateY(-50%) rotate(45deg);
 }
- .receipt-items-scroll .activity-items-table { table-layout:fixed; }
- .receipt-items-scroll .activity-items-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
- .activity-items-table thead th:nth-child(1) { width:21%; }
- .activity-items-table thead th:nth-child(2) { width:19%; }
- .activity-items-table thead th:nth-child(3) { width:12%; }
- .activity-items-table thead th:nth-child(4) { width:14%; }
- .activity-items-table thead th:nth-child(5) { width:12%; }
- .receipt-items-panel .activity-items-table tbody td:last-child { white-space:pre-line; }
+ .receipt-items-scroll .activity-items-table {
+  table-layout: fixed;
+}
+ .receipt-items-scroll .activity-items-table :is(th,td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+ .activity-items-table thead th:nth-child(1) {
+  width: 21%;
+}
+ .activity-items-table thead th:nth-child(2) {
+  width: 19%;
+}
+ .activity-items-table thead th:nth-child(3) {
+  width: 12%;
+}
+ .activity-items-table thead th:nth-child(4) {
+  width: 14%;
+}
+ .activity-items-table thead th:nth-child(5) {
+  width: 12%;
+}
+ .receipt-items-panel .activity-items-table tbody td:last-child {
+  white-space: pre-line;
+}
 </style>
 <style scoped src="~/assets/css/inventory-movement-detail.css"></style>

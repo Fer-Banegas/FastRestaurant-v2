@@ -25,7 +25,7 @@ const routeConfigured = (s, target) => configuredAgents().some(agent =>
   agent.company === s.empresa_id && agent.branch === s.sucursal_id && agent.destination === target);
 const scope = s => [s.empresa_id, s.sucursal_id, s.usuario_id];
 
-/* Prepara los datos de impresión que usa esta operación. */
+/* El origen del agente determina empresa, sucursal y destino de la cola. */
 export function authenticatePrintAgent(header) {
   const match = /^Bearer ([a-f0-9]{64})$/.exec(header ?? '');
   if (!match) return null;
@@ -123,7 +123,7 @@ export async function queueHistoricalKitchenCopy(s, orderId, commandId, key, lin
   return { queued: true };
 }
 
-/* Solicita los datos que corresponden a cocina, impresión. */
+/* Una copia manual reutiliza la comanda confirmada y la clave del intento. */
 export async function requestKitchenPrint(s, { operation, destination, key } = {}) {
   if (!draftUuid(operation) || !draftUuid(key) || !['kitchen','reception'].includes(destination)) {
     throw new ReceiptError(400, 'Solicitud de impresión inválida.');
@@ -138,16 +138,17 @@ export async function requestKitchenPrint(s, { operation, destination, key } = {
   return { queued: true };
 }
 
-/* Pone en cola los datos que corresponden a precuenta. */
+/* Prefiere las líneas que ya fueron guardadas en el cierre o en el respaldo. */
 export async function queuePrebill(client,s,id,key,account,{ includeEstimates = false } = {}) {
   const lines=account.precuenta_caja ?? account.respaldo?.precuenta ?? prebillLines(account, {taxExample: Boolean(account.test), includeEstimates});
   return queuePrebillStationTicket(client,s,id,key,lines,{test:Boolean(account.test), label:'La precuenta'});
 }
 
-/* Envía un ticket a la misma estación LAN que atiende las precuentas. */
+/* Precuentas y comprobantes comparten destino. La guía de rasgado evita el corte por ESC/POS. */
 export async function queuePrebillStationTicket(client,s,id,key,lines,{test=false,label='El comprobante',once=false,retryJob}={}) {
   const bytes=Buffer.from(encodeTicketLines(lines, false, 10));
   if(bytes.length>65536)throw new ReceiptError(400,`${label} excede el tamaño de impresión admitido.`);
+  // El comprobante automático se identifica por cuenta y contenido. Un reenvío señala el trabajo anterior.
   if (once) {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('comprobante:'||$1::uuid::text,0))",[id]);
     const {rows:[existing]} = await client.query(`SELECT id,estado FROM cola_comandas_lan
@@ -163,7 +164,7 @@ export async function queuePrebillStationTicket(client,s,id,key,lines,{test=fals
   return job;
 }
 
-/* Prepara los datos de cocina, impresión que usa esta operación. */
+/* Un trabajo sin confirmación puede haber llegado al papel. Se marca incierto y no se reclama de nuevo. */
 export async function claimKitchenPrint(agent, db = pool) {
   await db.query(`UPDATE cola_comandas_lan SET estado='incierto',finalizado_en=clock_timestamp()
     WHERE empresa_id=$1 AND sucursal_id=$2 AND destino=$3 AND estado='enviando'
@@ -178,7 +179,7 @@ export async function claimKitchenPrint(agent, db = pool) {
   return job ? { id: job.id, payload: job.contenido.toString('base64') } : null;
 }
 
-/* Completa los datos que corresponden a cocina, impresión. */
+/* Acepta repetir la confirmación del mismo estado y número de trabajo de Windows. */
 export async function finishKitchenPrint(agent, id, body, db = pool) {
   if (!draftUuid(id) || !['enviado', 'incierto'].includes(body?.status) ||
       (body.status === 'enviado' && (!Number.isInteger(body.spoolJob) || body.spoolJob < 1 || body.spoolJob > 2147483647))) return false;

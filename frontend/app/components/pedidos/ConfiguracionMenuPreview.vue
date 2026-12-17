@@ -44,13 +44,13 @@ const rows = computed(() => menu.value.map((item, index) => {
   }
 }))
 
-function toggleSort(section, key) {
+function cambiarOrden(section, key) {
   const sort = sortBySection[section]
   sortBySection[section] = { key, direction: sort?.key === key && sort.direction === 1 ? -1 : 1 }
 }
 
 /* Compara los datos que corresponden a filas. */
-function compareRows(a, b, sort) {
+function compararFilas(a, b, sort) {
   const statusOrder = Number(a.item.active === false) - Number(b.item.active === false)
   if (statusOrder || !sort) return statusOrder
   const getValue = columns.find(column => column.key === sort.key).value
@@ -76,7 +76,7 @@ const section = computed(() => {
     sort,
     rows: rows.value
       .filter(row => row.item.category === category.id)
-      .sort((a, b) => compareRows(a, b, sort)),
+      .sort((a, b) => compararFilas(a, b, sort)),
   }
 })
 
@@ -120,7 +120,7 @@ function editSelectedRecipe() {
 }
 
 /* Prepara los datos de pestañas que usa esta operación. */
-function navigateTabs(event) {
+function navegarPestanas(event) {
   const last = sections.length - 1
   const nextIndex = {
     ArrowLeft: selectedIndex.value === 0 ? last : selectedIndex.value - 1,
@@ -189,7 +189,7 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
     <div class="configuration-navigation">
       <div class="configuration-tabs-scroll">
         <div class="configuration-tabs" role="tablist" aria-label="Categorías del menú"
-          :style="{ '--selected-tab': selectedIndex }" @keydown="navigateTabs">
+          :style="{ '--selected-tab': selectedIndex }" @keydown="navegarPestanas">
           <!-- Botón de esta sección. Prepara los datos de selección que usa esta operación. -->
           <button v-for="(category, index) in sections" :id="'menu-tab-' + category.id" :key="category.id"
             type="button" role="tab" aria-controls="menu-category-panel" :aria-selected="selectedIndex === index"
@@ -225,7 +225,7 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
                 :class="['column-' + column.key, { 'menu-centered': ['number', 'cost', 'price', 'margin', 'capacity', 'status', 'actions'].includes(column.key) }]"
                 :aria-sort="section.sort?.key === column.key ? (section.sort.direction === 1 ? 'ascending' : 'descending') : undefined">
                 <button v-if="column.value" type="button" class="inventory-sort-button"
-                  :aria-label="`Ordenar por ${column.label}`" @click="toggleSort(section.id, column.key)">
+                  :aria-label="`Ordenar por ${column.label}`" @click="cambiarOrden(section.id, column.key)">
                   <span>{{ column.label }}</span>
                   <span aria-hidden="true">{{ section.sort?.key === column.key ? (section.sort.direction === 1 ? '↑' : '↓') : '↕' }}</span>
                 </button>
@@ -328,10 +328,25 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
 <style scoped src="../../assets/css/order-account-table.css"></style>
 
 <style scoped>
+/* Composición del catálogo y de los detalles de recetas. */
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «menú». */
-.menu-configuration { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; container-type: inline-size; }
-.configuration-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.configuration-heading > div:first-child { flex: 1 1 24rem; min-width: 0; }
+.menu-configuration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  width: 100%;
+  container-type: inline-size;
+}
+.configuration-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.configuration-heading > div:first-child {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
 .menu-configuration .configuration-create {
   display: inline-flex;
   align-items: center;
@@ -347,44 +362,105 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
   white-space: nowrap;
 }
 @container (max-width: 600px) {
-  .menu-configuration .configuration-create { margin-inline-end: 0; }
+  .menu-configuration .configuration-create {
+    margin-inline-end: 0;
+  }
 }
-.configuration-heading h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); }
-.configuration-heading p { margin: 8px 0 0; line-height: 1.5; }
+.configuration-heading h1 {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 32px);
+}
+.configuration-heading p {
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · lista · panel». */
-.inventory-list-panel { min-width: 0; background: var(--inventory-detail-surface, #fff); border-color: var(--inventory-detail-outline, #d9e3f1); color: var(--text-primary, inherit); }
-.menu-configuration .inventory-list-title { margin: 0 0 21px; font-size: clamp(22px, 4.8cqi, 28px); line-height: 1.2; }
+.inventory-list-panel {
+  min-width: 0;
+  background: var(--inventory-detail-surface, #fff);
+  border-color: var(--inventory-detail-outline, #d9e3f1);
+  color: var(--text-primary, inherit);
+}
+.menu-configuration .inventory-list-title {
+  margin: 0 0 21px;
+  font-size: clamp(22px, 4.8cqi, 28px);
+  line-height: 1.2;
+}
 
-.configuration-table:focus-visible { outline: 1px dashed currentColor; outline-offset: 2px; }
+.configuration-table:focus-visible {
+  outline: 1px dashed currentColor;
+  outline-offset: 2px;
+}
 /* Ajusta el tamaño y el espacio de «inventario · lista · mesa». */
-.configuration-table .account-table { min-width: 960px; }
-.configuration-table .account-table :is(th, td) { padding: 9px clamp(6px, .7cqi, 12px); }
-.configuration-table .account-table thead th { font-size: clamp(12.65px, 1.265cqi, 16.1px); white-space: nowrap; }
-.configuration-table .account-table tbody :is(th, td) { font-size: clamp(12px, 1.2cqi, 16px); }
-.configuration-table .account-table .menu-centered { text-align: center; }
+.configuration-table .account-table {
+  min-width: 960px;
+}
+.configuration-table .account-table :is(th, td) {
+  padding: 9px clamp(6px, .7cqi, 12px);
+}
+.configuration-table .account-table thead th {
+  font-size: clamp(12.65px, 1.265cqi, 16.1px);
+  white-space: nowrap;
+}
+.configuration-table .account-table tbody :is(th, td) {
+  font-size: clamp(12px, 1.2cqi, 16px);
+}
+.configuration-table .account-table .menu-centered {
+  text-align: center;
+}
 /* Ajusta el tamaño y el espacio de «mesa». */
-.configuration-table .inventory-sort-button { min-width: 0; font: inherit; white-space: nowrap; }
-.configuration-table .inventory-sort-button > span { color: inherit; }
+.configuration-table .inventory-sort-button {
+  min-width: 0;
+  font: inherit;
+  white-space: nowrap;
+}
+.configuration-table .inventory-sort-button > span {
+  color: inherit;
+}
 .configuration-table .menu-centered .inventory-sort-button {
   justify-content: center;
   text-align: center;
 }
-.configuration-table .account-table td.menu-centered { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.configuration-table .account-table td.menu-centered {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .menu-configuration .account-table-scroll,
-.recipe-detail .account-table-scroll { --account-surface: var(--inventory-detail-surface, transparent); }
+.recipe-detail .account-table-scroll {
+  --account-surface: var(--inventory-detail-surface, transparent);
+}
 /* Ajusta el tamaño y el espacio de «inventario · lista · mesa». */
-.configuration-table .account-table td.column-code { white-space: nowrap; }
-.row-number { width: 4%; }
+.configuration-table .account-table td.column-code {
+  white-space: nowrap;
+}
+.row-number {
+  width: 4%;
+}
 /* Ajusta el tamaño y el espacio de «menú · código». */
-.menu-code { width: 10%; }
-.menu-amount { width: 10%; }
+.menu-code {
+  width: 10%;
+}
+.menu-amount {
+  width: 10%;
+}
 /* Ajusta el tamaño y el espacio de «menú». */
-.menu-capacity { width: max(116px, 12%); }
-.menu-status { width: 8%; }
-.menu-actions { width: 160px; }
+.menu-capacity {
+  width: max(116px, 12%);
+}
+.menu-status {
+  width: 8%;
+}
+.menu-actions {
+  width: 160px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «receta · lista». */
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «menú · fila». */
-.menu-row-actions { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.menu-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
 /* Reduce el fondo visible del botón un 20 % y conserva el área táctil. */
 .menu-configuration .menu-row-actions .icon-button {
   position: relative;
@@ -404,7 +480,9 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
   border-radius: 8px;
   background: var(--menu-action-surface, #fff);
 }
-:global(html[data-theme="dark"] .menu-configuration) { --menu-action-surface: #192333; }
+:global(html[data-theme="dark"] .menu-configuration) {
+  --menu-action-surface: #192333;
+}
 .menu-configuration .menu-row-actions .icon-button:focus-visible {
   outline: 0;
   box-shadow: none;
@@ -413,7 +491,10 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
-.menu-row-actions .icon-button svg { width: 14.4px; height: 14.4px; }
+.menu-row-actions .icon-button svg {
+  width: 14.4px;
+  height: 14.4px;
+}
 /* Ajusta el aspecto de «menú · fila». */
 .menu-row-actions .menu-power {
   --power-icon: #65728a;
@@ -435,7 +516,9 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (prefers-reduced-motion: reduce) {
   /* Ajusta el aspecto de «menú · fila». */
-  .menu-row-actions .menu-power svg { transition: none; }
+  .menu-row-actions .menu-power svg {
+    transition: none;
+  }
 }
 </style>
 
@@ -444,30 +527,74 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:780px),(pointer:coarse){
  /* Ajusta la posición y la distribución, el tamaño y el espacio de «menú». */
- .configuration-heading h1 { font-size: clamp(22px, 4vw, 30px); line-height: 1.2; }
- .configuration-heading p { font-size: 14px; line-height: 1.45; }
+ .configuration-heading h1 {
+    font-size: clamp(22px, 4vw, 30px);
+    line-height: 1.2;
+  }
+ .configuration-heading p {
+    font-size: 14px;
+    line-height: 1.45;
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(min-width:600px) and (min-height:500px) and (pointer:coarse){
  /* Ajusta el tamaño y el espacio de «menú». */
- .menu-configuration{gap:14px;align-content:start;min-width:0;min-height:0}
- .menu-configuration .configuration-heading h1{font-size:30px}
- .menu-configuration .configuration-heading p{font-size:16px}
- .menu-configuration .configuration-create{font-size:16.8px}
- .menu-configuration .configuration-tabs-scroll{overflow:visible;min-width:0}
- .menu-configuration .configuration-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;min-width:0}
- .menu-configuration .configuration-tabs button{min-width:0;width:100%;padding:10px 6px;font-size:16px;line-height:1.3;white-space:normal;min-height:44px}
- .menu-configuration .configuration-tabs::after{width:20%}
+ .menu-configuration {
+    gap: 14px;
+    align-content: start;
+    min-width: 0;
+    min-height: 0;
+  }
+ .menu-configuration .configuration-heading h1 {
+    font-size: 30px;
+  }
+ .menu-configuration .configuration-heading p {
+    font-size: 16px;
+  }
+ .menu-configuration .configuration-create {
+    font-size: 16.8px;
+  }
+ .menu-configuration .configuration-tabs-scroll {
+    overflow: visible;
+    min-width: 0;
+  }
+ .menu-configuration .configuration-tabs {
+    display: grid;
+    grid-template-columns: repeat(5,minmax(0,1fr));
+    width: 100%;
+    min-width: 0;
+  }
+ .menu-configuration .configuration-tabs button {
+    min-width: 0;
+    width: 100%;
+    padding: 10px 6px;
+    font-size: 16px;
+    line-height: 1.3;
+    white-space: normal;
+    min-height: 44px;
+  }
+ .menu-configuration .configuration-tabs::after {
+    width: 20%;
+  }
  /* Ajusta el tamaño y el espacio de «menú». */
- .menu-configuration .inventory-list-panel{padding:14px;min-width:0}
- .menu-configuration .inventory-list-panel>p{font-size:16px;margin:8px 0;line-height:1.4}
+ .menu-configuration .inventory-list-panel {
+    padding: 14px;
+    min-width: 0;
+  }
+ .menu-configuration .inventory-list-panel>p {
+    font-size: 16px;
+    margin: 8px 0;
+    line-height: 1.4;
+  }
 }
 </style>
 
 
 <style scoped>
 /* Ajusta la posición y la distribución de «receta · vista previa». */
-.recipe-row { cursor: pointer; }
+.recipe-row {
+  cursor: pointer;
+}
 .recipe-name {
   padding: 0;
   border: 0;
@@ -477,7 +604,9 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
   text-align: start;
   overflow-wrap: anywhere;
 }
-.recipe-name:hover { text-decoration: underline; }
+.recipe-name:hover {
+  text-decoration: underline;
+}
 .recipe-detail {
   --recipe-red: #c70d29;
   --recipe-blue: #174c99;
@@ -508,25 +637,48 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
   color: var(--recipe-red);
   background: color-mix(in srgb, var(--recipe-red) 9%, transparent);
 }
-.recipe-detail-emblem svg { width: 56%; height: 56%; }
+.recipe-detail-emblem svg {
+  width: 56%;
+  height: 56%;
+}
 .recipe-detail-title {
   flex: 1;
   min-width: 0;
   padding-inline-start: clamp(8px, 2vw, 18px);
   border-inline-start: 1px solid var(--border);
 }
-.recipe-detail-title h2 { margin: 0; font-size: clamp(20px, 4vw, 30px); line-height: 1.2; overflow-wrap: anywhere; }
-.recipe-detail-title p { margin: 4px 0 0; font-size: clamp(13px, 2vw, 16px); }
-.recipe-detail .icon-button { width: 44px; height: 44px; flex-shrink: 0; }
-.recipe-detail .account-table { min-width: 36rem; }
+.recipe-detail-title h2 {
+  margin: 0;
+  font-size: clamp(20px, 4vw, 30px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.recipe-detail-title p {
+  margin: 4px 0 0;
+  font-size: clamp(13px, 2vw, 16px);
+}
+.recipe-detail .icon-button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.recipe-detail .account-table {
+  min-width: 36rem;
+}
 .recipe-detail .account-table :is(th, td) {
   padding: clamp(10px, 1.5vw, 15px) clamp(8px, 1.4vw, 16px);
   text-align: center;
   font-size: clamp(13px, 1.6vw, 16px);
   font-variant-numeric: tabular-nums;
 }
-.recipe-detail .account-table .recipe-ingredient-name { width: 34%; text-align: start; overflow-wrap: anywhere; }
-.recipe-detail td { white-space: nowrap; }
+.recipe-detail .account-table .recipe-ingredient-name {
+  width: 34%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.recipe-detail td {
+  white-space: nowrap;
+}
 .recipe-detail p.recipe-detail-note {
   display: flex;
   align-items: flex-start;
@@ -540,7 +692,12 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.recipe-detail-note svg, .recipe-detail-edit svg { width: 22px; height: 22px; flex: none; color: var(--recipe-blue); }
+.recipe-detail-note svg, .recipe-detail-edit svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--recipe-blue);
+}
 .recipe-detail-total {
   display: flex;
   flex-wrap: wrap;
@@ -571,6 +728,8 @@ const { page: ingredientPage, pages: ingredientPages, visible: ingredientRows } 
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 900px), (pointer: coarse) {
   /* Ajusta el tamaño y el espacio de «menú». */
-  .menu-configuration .inventory-list-panel { padding-inline: clamp(4px, 1.5vw, 14px); }
+  .menu-configuration .inventory-list-panel {
+    padding-inline: clamp(4px, 1.5vw, 14px);
+  }
 }
 </style>

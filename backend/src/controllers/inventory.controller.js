@@ -2,24 +2,36 @@
 import {inventoryReceiptAttachment} from '../repositories/inventory.repository.js';
 import {inventoryActivityHistory,inventoryActivityDetail} from '../repositories/inventory-activity.repository.js';
 import * as inventory from '../services/inventory.service.js';
-export async function summary(req,res){res.json(await inventory.summary(req.session))}
-/* Prepara los datos de ubicación que usa esta operación. */
-export async function location(req,res){
- if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))return res.status(400).json({message:'La ubicación no es válida.'});
- const result=await inventory.location(req.session,req.params.id);
- if(!result)return res.status(404).json({message:'No encontramos esta ubicación en tu sucursal.'});
- res.json(result);
+const formatoId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function summary(solicitud, respuesta) {
+  respuesta.json(await inventory.summary(solicitud.session));
 }
 
-/* Prepara los datos de recepción, historial que usa esta operación. */
-export async function receiptHistory(req,res){res.json(await inventory.receiptHistory(req.session))}
+export async function location(solicitud, respuesta) {
+  if (!formatoId.test(solicitud.params.id)) {
+    return respuesta.status(400).json({ message: 'La ubicación no es válida.' });
+  }
+  const ubicacion = await inventory.location(solicitud.session, solicitud.params.id);
+  if (!ubicacion) {
+    return respuesta.status(404).json({ message: 'No encontramos esta ubicación en tu sucursal.' });
+  }
+  respuesta.json(ubicacion);
+}
 
-/* Prepara los datos de recepción, detalle que usa esta operación. */
-export async function receiptDetail(req,res){
- if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))return res.status(400).json({message:'La recepción no es válida.'});
- const result=await inventory.receiptDetail(req.session,req.params.id);
- if(!result)return res.status(404).json({message:'No encontramos esta recepción en tu sucursal.'});
- res.json(result);
+export async function receiptHistory(solicitud, respuesta) {
+  respuesta.json(await inventory.receiptHistory(solicitud.session));
+}
+
+export async function receiptDetail(solicitud, respuesta) {
+  if (!formatoId.test(solicitud.params.id)) {
+    return respuesta.status(400).json({ message: 'La recepción no es válida.' });
+  }
+  const recepcion = await inventory.receiptDetail(solicitud.session, solicitud.params.id);
+  if (!recepcion) {
+    return respuesta.status(404).json({ message: 'No encontramos esta recepción en tu sucursal.' });
+  }
+  respuesta.json(recepcion);
 }
 
 /* Prepara los datos de recepción, adjunto que usa esta operación. */

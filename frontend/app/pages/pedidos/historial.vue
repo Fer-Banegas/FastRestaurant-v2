@@ -12,9 +12,9 @@ const recentOrderId = computed(() => typeof route.query.reciente === 'string' ? 
 const page = ref(1)
 const dateFilter = ref({ periodo: 'todos' })
 const query = computed(() => ({ pagina: page.value, ...dateFilter.value }))
-function applyDateFilter(filter) {
-  page.value = 1
-  dateFilter.value = filter
+function aplicarFiltroDeFecha(filter) {
+  page.value = 1;
+  dateFilter.value = filter;
 }
 const { data, pending, error, refresh } = await useFetch('/api/pedidos/historial', {
   server: false, cache: 'no-store', query,
@@ -77,15 +77,15 @@ const paymentFields = computed(() => {
   return fields
 })
 
-function clearDocument() {
-  documentRequest++
-  if (documentPreview.value?.url) URL.revokeObjectURL(documentPreview.value.url)
-  documentPreview.value?.images?.forEach(url => URL.revokeObjectURL(url))
-  documentPreview.value = null
+function limpiarDocumento() {
+  documentRequest++;
+  if (documentPreview.value?.url) URL.revokeObjectURL(documentPreview.value.url);
+  documentPreview.value?.images?.forEach(url => URL.revokeObjectURL(url));
+  documentPreview.value = null;
 }
 
 async function previewDocument(title, lines, prebill = false, receipt = false, commandId = null) {
-  clearDocument()
+  limpiarDocumento()
   const request = documentRequest
   documentStatus.value = ''
   documentError.value = ''
@@ -197,7 +197,7 @@ async function printDocument(documentView = documentPreview.value) {
 }
 onBeforeUnmount(() => {
   ticketAnimation?.cancel()
-  clearDocument()
+  limpiarDocumento()
 })
 let detailRequest = 0
 const prebillTitle = computed(() => 'Precuenta ' + (selectedOrder.value?.folio || selectedOrder.value?.codigo))
@@ -291,18 +291,22 @@ onMounted(() => {
   }, { immediate: true })
 })
 
-function clearDetail() {
-  const returnToDashboard = selectedOrder.value?.recent
-  ticketAnimation?.cancel()
-  ticketAnimation = undefined
-  closingTicket.value = false
-  ticketOpener?.focus({ preventScroll: true })
-  ticketOpener = undefined
-  detailRequest++
-  selectedOrder.value = null
-  detail.value = null
-  clearDocument()
-  if (returnToDashboard) void navigateTo('/dashboard', { replace: true })
+function limpiarDetalle() {
+  const returnToDashboard = selectedOrder.value?.recent;
+  ticketAnimation?.cancel();
+  ticketAnimation = undefined;
+  closingTicket.value = false;
+  ticketOpener?.focus({
+    preventScroll: true
+  });
+  ticketOpener = undefined;
+  detailRequest++;
+  selectedOrder.value = null;
+  detail.value = null;
+  limpiarDocumento();
+  if (returnToDashboard) void navigateTo('/dashboard', {
+    replace: true
+  });
 }
 </script>
 
@@ -310,7 +314,7 @@ function clearDetail() {
   <EstructuraSistema v-if="session" view="historial" :show-search="false">
     <main class="dashboard-main account-history" :class="{ 'account-history-android': androidPhone }">
       <h1>Historial de pedidos</h1>
-      <FiltroFechaHistorial :model-value="dateFilter" :time-zone="timeZone" :compact="androidPhone" @update:model-value="applyDateFilter" />
+      <FiltroFechaHistorial :model-value="dateFilter" :time-zone="timeZone" :compact="androidPhone" @update:model-value="aplicarFiltroDeFecha" />
       <p v-if="error" role="alert">No se pudo cargar el historial. <button type="button" class="secondary-button" @click="refresh()">Reintentar</button></p>
       <p v-else-if="pending && !data" role="status">Consultando pedidos…</p>
       <p v-else-if="!orders.length">{{ dateFilter.periodo === 'todos' ? 'Aún no hay pedidos en el historial.' : 'No hay pedidos en el periodo seleccionado.' }}</p>
@@ -349,7 +353,7 @@ function clearDetail() {
         </div>
       </template>
       <dialog ref="orderDialog" class="history-ticket" :class="{ 'is-closing': closingTicket }"
-        aria-labelledby="history-detail-title" @cancel.prevent="closeTicket" @close="clearDetail">
+        aria-labelledby="history-detail-title" @cancel.prevent="closeTicket" @close="limpiarDetalle">
         <div v-if="selectedOrder" class="history-panel">
           <header>
             <h2 id="history-detail-title">{{ selectedOrder.folio || selectedOrder.codigo ? 'Pedido ' + (selectedOrder.folio || selectedOrder.codigo) : 'Detalle del pedido' }}</h2>
@@ -417,7 +421,7 @@ function clearDetail() {
       </dialog>
       <dialog ref="detailDialog" class="history-detail"
         :class="{ 'history-command-preview': documentPreview && !documentPreview.prebill }"
-        aria-labelledby="history-document-title" @close="clearDocument">
+        aria-labelledby="history-document-title" @close="limpiarDocumento">
         <header>
           <h2 id="history-document-title">{{ documentPreview?.title }}</h2>
           <button type="button" class="icon-button history-action" aria-label="Cerrar vista previa" autofocus @click="detailDialog.close()"><IconoAplicacion name="close" /></button>
@@ -439,17 +443,55 @@ function clearDetail() {
 
 <style scoped src="../../assets/css/order-account-table.css"></style>
 <style scoped>
-.account-history { --account-surface: #fff; --account-header: #f5f8fd; min-width: 0; }
-:global(html[data-theme="dark"] .account-history) { --account-surface: #22222d; --account-header: #1a2434; }
-.account-history h1 { margin: 0 0 18px; }
-.history-status { display: inline-block; padding: 4px 9px; border-radius: 12px; background: #e2f4e8; color: #176030; font-weight: 650; }
-.history-pages, .history-pages nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.history-pages { margin-top: 12px; justify-content: space-between; color: var(--muted); }
-.history-pages .icon-button { width: 44px; height: 44px; }
-.history-pages button:disabled { opacity: .45; }
-.previous svg { transform: rotate(90deg); }
-.next svg { transform: rotate(-90deg); }
-.history-action { width: 44px; height: 44px; flex-shrink: 0; }
+.account-history {
+  --account-surface: #fff;
+  --account-header: #f5f8fd;
+  min-width: 0;
+}
+:global(html[data-theme="dark"] .account-history) {
+  --account-surface: #22222d;
+  --account-header: #1a2434;
+}
+.account-history h1 {
+  margin: 0 0 18px;
+}
+.history-status {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 12px;
+  background: #e2f4e8;
+  color: #176030;
+  font-weight: 650;
+}
+.history-pages, .history-pages nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.history-pages {
+  margin-top: 12px;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.history-pages .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.history-pages button:disabled {
+  opacity: .45;
+}
+.previous svg {
+  transform: rotate(90deg);
+}
+.next svg {
+  transform: rotate(-90deg);
+}
+.history-action {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
 .history-detail {
   width: min(40rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
@@ -461,70 +503,170 @@ function clearDetail() {
   color: inherit;
   overflow-wrap: anywhere;
 }
-.history-detail.history-command-preview { width: min(27.5rem, calc(100% - 2rem)); }
-.history-detail::backdrop { background: #17243d66; }
+.history-detail.history-command-preview {
+  width: min(27.5rem, calc(100% - 2rem));
+}
+.history-detail::backdrop {
+  background: #17243d66;
+}
 .history-panel header, .history-detail header, .history-detail-list li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: .75rem;
 }
-.history-panel header h2, .history-detail header h2 { margin: 0; }
-.history-detail-list { list-style: none; padding: 0; }
-.history-detail-list li { flex-wrap: wrap; padding: .5rem 0; border-bottom: 1px solid var(--border, #dfe5ef); }
-.history-detail-list small { display: block; color: var(--muted); }
-.history-detail .secondary-button { min-height: 44px; }
-.history-list, .history-panel { min-width: 0; }
-html[data-theme="dark"] .history-orders-table .history-status { background: #18392e; color: #a7e6ca; }
-.history-list .history-orders-table tr > :is(:nth-child(4),:nth-child(6),:nth-child(7),:last-child) { text-align: center; }
-.history-orders-table tbody td:nth-child(7) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.history-panel header h2, .history-detail header h2 {
+  margin: 0;
+}
+.history-detail-list {
+  list-style: none;
+  padding: 0;
+}
+.history-detail-list li {
+  flex-wrap: wrap;
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--border, #dfe5ef);
+}
+.history-detail-list small {
+  display: block;
+  color: var(--muted);
+}
+.history-detail .secondary-button {
+  min-height: 44px;
+}
+.history-list, .history-panel {
+  min-width: 0;
+}
+html[data-theme="dark"] .history-orders-table .history-status {
+  background: #18392e;
+  color: #a7e6ca;
+}
+.history-list .history-orders-table tr > :is(:nth-child(4),:nth-child(6),:nth-child(7),:last-child) {
+  text-align: center;
+}
+.history-orders-table tbody td:nth-child(7) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .history-list .history-orders-table :is(th,td):last-child {
   position: sticky;
   inset-inline-end: 0;
   border-inline-start: 1px solid var(--border);
 }
-.history-list .history-orders-table thead th:last-child { border-inline-start-color: transparent; }
-.history-list .account-table-scroll { -webkit-tap-highlight-color: transparent; }
-.history-list .account-table-scroll:focus { outline: none; }
+.history-list .history-orders-table thead th:last-child {
+  border-inline-start-color: transparent;
+}
+.history-list .account-table-scroll {
+  -webkit-tap-highlight-color: transparent;
+}
+.history-list .account-table-scroll:focus {
+  outline: none;
+}
 .history-list .account-table-scroll:focus-visible {
   outline: 2px solid var(--muted, #647189);
   outline-offset: -2px;
 }
-.account-history-android h1 { margin-block-end:12px; }
+.account-history-android h1 {
+  margin-block-end: 12px;
+}
 .account-history-android .history-orders-table {
-  table-layout:fixed; min-width:0; font-size:.8125rem; line-height:1.25;
+  table-layout: fixed;
+  min-width: 0;
+  font-size: .8125rem;
+  line-height: 1.25;
 }
 .account-history-android .history-orders-table :is(th,td) {
-  padding:3px 4px; white-space:normal; overflow-wrap:anywhere;
+  padding: 3px 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.account-history-android .history-orders-table thead th { font-size:.75rem; }
-.account-history-android .history-orders-table thead th:first-child { width:26%; }
-.account-history-android .history-orders-table thead th:nth-child(2) { width:20%; }
-.account-history-android .history-orders-table thead th:last-child { width:60px; }
+.account-history-android .history-orders-table thead th {
+  font-size: .75rem;
+}
+.account-history-android .history-orders-table thead th:first-child {
+  width: 26%;
+}
+.account-history-android .history-orders-table thead th:nth-child(2) {
+  width: 20%;
+}
+.account-history-android .history-orders-table thead th:last-child {
+  width: 60px;
+}
 .account-history-android .history-list .history-orders-table :is(th,td):last-child {
-  position:static; padding-inline:0; border-inline-start:0;
+  position: static;
+  padding-inline: 0;
+  border-inline-start: 0;
 }
-.account-history-android .history-orders-table small { margin-top:2px; font-size:.75rem; }
-.account-history-android .history-orders-table .history-action { margin-inline:auto; border-color:transparent; background:transparent; }
+.account-history-android .history-orders-table small {
+  margin-top: 2px;
+  font-size: .75rem;
+}
+.account-history-android .history-orders-table .history-action {
+  margin-inline: auto;
+  border-color: transparent;
+  background: transparent;
+}
 
-.history-panel h2 { font-size: 1.15rem; }
-.history-panel h3 { margin: 16px 0 8px; font-size: 1rem; }
-.history-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,105px),1fr)); gap: 10px; padding: 10px; border-radius: 8px; background: var(--account-header); }
-.history-facts dt, .history-facts small { color: var(--muted); }
-.history-facts dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
-.history-facts small { display: block; }
-.history-commands { display: grid; gap: 5px; }
+.history-panel h2 {
+  font-size: 1.15rem;
+}
+.history-panel h3 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+.history-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,105px),1fr));
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--account-header);
+}
+.history-facts dt, .history-facts small {
+  color: var(--muted);
+}
+.history-facts dd {
+  margin: 4px 0 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.history-facts small {
+  display: block;
+}
+.history-commands {
+  display: grid;
+  gap: 5px;
+}
 .history-commands[tabindex] {
   max-block-size: min(calc(5 * 44px + 4 * 5px), 42dvh);
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
 }
-.history-command { border: 1px solid var(--border); border-radius: 8px; }
-.history-command summary { min-height: 42px; padding: 10px; cursor: pointer; background: var(--account-header); border-radius: 7px; }
-.history-command-heading { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 1.5rem); vertical-align: middle; }
-.history-command-heading strong { overflow-wrap: anywhere; }
-.history-command-heading time, .history-command-info dt { color: var(--muted); }
+.history-command {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.history-command summary {
+  min-height: 42px;
+  padding: 10px;
+  cursor: pointer;
+  background: var(--account-header);
+  border-radius: 7px;
+}
+.history-command-heading {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: calc(100% - 1.5rem);
+  vertical-align: middle;
+}
+.history-command-heading strong {
+  overflow-wrap: anywhere;
+}
+.history-command-heading time, .history-command-info dt {
+  color: var(--muted);
+}
 .history-command-info {
   display: grid;
   grid-auto-flow: column;
@@ -536,17 +678,56 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   font-size: .82rem;
   overflow-wrap: anywhere;
 }
-.history-command-number { text-align: center; }
-.history-command-info dd { margin: 2px 0 0; font-weight: 650; }
-.history-command > div, .history-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; }
-.history-command-action { margin-inline-start: auto; }
-.history-total { margin-top: 12px; border-radius: 8px; background: var(--account-header); }
-.history-document { padding: 8px; border-radius: 8px; background: var(--account-header); }
-.history-document img { display: block; width: min(100%,320px); margin-inline: auto; }
-.history-document-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; margin-top: 12px; }
-.history-document-actions a { text-decoration: none; }
-.history-document-actions svg, .history-ticket-actions svg { width: 16px; height: 16px; }
-:global(html:has(.account-history)) { scrollbar-gutter: stable; }
+.history-command-number {
+  text-align: center;
+}
+.history-command-info dd {
+  margin: 2px 0 0;
+  font-weight: 650;
+}
+.history-command > div, .history-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+}
+.history-command-action {
+  margin-inline-start: auto;
+}
+.history-total {
+  margin-top: 12px;
+  border-radius: 8px;
+  background: var(--account-header);
+}
+.history-document {
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--account-header);
+}
+.history-document img {
+  display: block;
+  width: min(100%,320px);
+  margin-inline: auto;
+}
+.history-document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: end;
+  margin-top: 12px;
+}
+.history-document-actions a {
+  text-decoration: none;
+}
+.history-document-actions svg, .history-ticket-actions svg {
+  width: 16px;
+  height: 16px;
+}
+:global(html:has(.account-history)) {
+  scrollbar-gutter: stable;
+}
 .history-ticket {
   width: min(38rem, calc(100% - 1.5rem));
   max-height: calc(100dvh - 1.5rem);
@@ -566,12 +747,18 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   background: #17243d55;
   transition: background-color 240ms ease;
 }
-.history-ticket.is-closing::backdrop { background-color: transparent; }
+.history-ticket.is-closing::backdrop {
+  background-color: transparent;
+}
 @starting-style {
-  .history-ticket[open]::backdrop { background-color: transparent; }
+  .history-ticket[open]::backdrop {
+    background-color: transparent;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .history-ticket::backdrop { transition: none; }
+  .history-ticket::backdrop {
+    transition: none;
+  }
 }
 .history-ticket::before,
 .history-ticket::after {
@@ -582,7 +769,10 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   content: '';
   pointer-events: none;
 }
-.history-ticket::before { inset: 0 0 auto; transform: scaleY(-1); }
+.history-ticket::before {
+  inset: 0 0 auto;
+  transform: scaleY(-1);
+}
 .history-panel {
   display: flex;
   flex-direction: column;
@@ -590,19 +780,58 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   padding: 10px clamp(10px, 3vw, 20px);
   background: var(--account-surface);
 }
-.history-panel header { flex-shrink: 0; padding-bottom: 4px; border-bottom: 1px dashed var(--border); }
-.history-ticket-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.history-ticket-body:focus { outline: none; }
-.history-ticket-body .history-facts { margin: 8px 0; padding: 8px; gap: 6px; font-size: .83rem; }
-.history-ticket-body .history-facts dd { margin-top: 2px; }
-.history-ticket-body h3 { margin: 9px 0 4px; font-size: .92rem; }
-.history-detail-list { margin: 0; }
-.history-detail-list[tabindex] { max-block-size: min(12.25rem, 34dvh); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
-.history-detail-list li { min-block-size: 1.75rem; padding: 4px 0; gap: 4px 10px; font-size: .9rem; }
-.history-detail-list strong { margin-inline-start: auto; white-space: nowrap; }
-.history-ticket-body .history-payment-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.history-panel header {
+  flex-shrink: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border);
+}
+.history-ticket-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.history-ticket-body:focus {
+  outline: none;
+}
+.history-ticket-body .history-facts {
+  margin: 8px 0;
+  padding: 8px;
+  gap: 6px;
+  font-size: .83rem;
+}
+.history-ticket-body .history-facts dd {
+  margin-top: 2px;
+}
+.history-ticket-body h3 {
+  margin: 9px 0 4px;
+  font-size: .92rem;
+}
+.history-detail-list {
+  margin: 0;
+}
+.history-detail-list[tabindex] {
+  max-block-size: min(12.25rem, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+.history-detail-list li {
+  min-block-size: 1.75rem;
+  padding: 4px 0;
+  gap: 4px 10px;
+  font-size: .9rem;
+}
+.history-detail-list strong {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.history-ticket-body .history-payment-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 @media (max-width: 440px) {
-  .history-ticket-body .history-payment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-ticket-body .history-payment-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .history-ticket .history-ticket-action {
   background: var(--ticket-action-bg);
@@ -610,12 +839,28 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   color: var(--ticket-action-ink);
   min-height: 44px;
 }
-.history-ticket-action:not(:disabled):hover { filter: brightness(.93); }
-.history-command-action { --ticket-action-bg: #e1f5ec; --ticket-action-ink: #0f694e; }
-.history-view-action { --ticket-action-bg: #e9efff; --ticket-action-ink: #23479a; }
-.history-print-action { --ticket-action-bg: #fff4e5; --ticket-action-ink: #85400c; }
-.history-command-action svg { width: 16px; height: 16px; }
-.history-total { margin-top: 8px; }
+.history-ticket-action:not(:disabled):hover {
+  filter: brightness(.93);
+}
+.history-command-action {
+  --ticket-action-bg: #e1f5ec;
+  --ticket-action-ink: #0f694e;
+}
+.history-view-action {
+  --ticket-action-bg: #e9efff;
+  --ticket-action-ink: #23479a;
+}
+.history-print-action {
+  --ticket-action-bg: #fff4e5;
+  --ticket-action-ink: #85400c;
+}
+.history-command-action svg {
+  width: 16px;
+  height: 16px;
+}
+.history-total {
+  margin-top: 8px;
+}
 .history-ticket-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -633,6 +878,11 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   justify-content: center;
   font-size: clamp(.72rem, 2.5vw, .85rem);
 }
-.history-ticket-actions svg { flex-shrink: 0; }
-.history-ticket-message { margin: 4px 0; font-size: .85rem; }
+.history-ticket-actions svg {
+  flex-shrink: 0;
+}
+.history-ticket-message {
+  margin: 4px 0;
+  font-size: .85rem;
+}
 </style>

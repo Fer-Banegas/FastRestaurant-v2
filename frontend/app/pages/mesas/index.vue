@@ -141,12 +141,24 @@ const tableAccount = ref(null)
 const tableAccountError = ref('')
 let tableAccountRequest
 
-function tableAccountRoute(table, action) {
-  return { path: '/pedidos/activos', query: { cuenta: table.accountId, origen: 'mesas', accion: action } }
+function rutaCuentaDeMesa(table, action) {
+  return {
+    path: '/pedidos/activos',
+    query: {
+      cuenta: table.accountId,
+      origen: 'mesas',
+      accion: action
+    }
+  };
 }
 
-function newOrderForAccount(accountId) {
-  return { path: '/pedidos/nuevo', query: { cuenta: accountId } }
+function rutaPedidoParaCuenta(accountId) {
+  return {
+    path: '/pedidos/nuevo',
+    query: {
+      cuenta: accountId
+    }
+  };
 }
 
 async function loadTableAccount(accountId) {
@@ -217,24 +229,26 @@ async function selectTable(table) {
   tableDetailHeading.value?.focus()
 }
 
-async function closeTableDetail() {
-  const cardId = `floor-table-${selectedTableId.value}`
-  selectedTableId.value = null
-  await nextTick()
-  document.getElementById(cardId)?.focus()
+async function cerrarDetalleMesa() {
+  const cardId = `floor-table-${selectedTableId.value}`;
+  selectedTableId.value = null;
+  await nextTick();
+  document.getElementById(cardId)?.focus();
 }
 
 /* Muestra los datos que corresponden a mesa. */
-function showOrderOptions(table) {
-  activeTable.value = table
-  if (tableAccountError.value) void loadTableAccount(table.accountId)
-  activeTableDialog.value.showModal()
+function mostrarOpcionesDelPedido(table) {
+  activeTable.value = table;
+  if (tableAccountError.value) void loadTableAccount(table.accountId);
+  activeTableDialog.value.showModal();
 }
 
-function createOrderForTable(table) {
-  const local = details.value.local
-  const people = channel.value === 'local' && local.tableId === table.id ? local.people : table.people || 1
-  return prepareOrder({ table, people })
+function crearPedidoParaMesa(mesa) {
+  const datosDeSalon = details.value.local
+  const yaSeleccionada = channel.value === 'local' && datosDeSalon.tableId === mesa.id
+  // Al volver a la misma mesa, recupera el número de personas del pedido en curso.
+  const personas = yaSeleccionada ? datosDeSalon.people : mesa.people || 1
+  return prepareOrder({ table: mesa, people: personas })
 }
 /* Prepara los datos de pedido que usa esta operación. */
 async function prepareOrder({table,people}){
@@ -343,7 +357,7 @@ async function prepareOrder({table,people}){
             aria-haspopup="dialog" @click="actionsDialog.open(selectedTable)">
             <IconoAplicacion name="settings" />
           </button>
-          <button type="button" class="icon-button" v-if="selectedTable" aria-label="Quitar selección de mesa" @click="closeTableDetail">
+          <button type="button" class="icon-button" v-if="selectedTable" aria-label="Quitar selección de mesa" @click="cerrarDetalleMesa">
             <IconoAplicacion name="close" />
           </button>
         </header>
@@ -362,19 +376,19 @@ async function prepareOrder({table,people}){
             <div><dt><IconoAplicacion name="users" />Personas</dt><dd>{{ selectedTable.people ?? '—' }} / {{ selectedTable.capacity }}</dd></div>
             <div v-if="selectedTable.accountId">
               <dt><IconoAplicacion name="receipt" />Pedido activo</dt>
-              <dd><NuxtLink :to="tableAccountRoute(selectedTable)">{{ tableAccount?.folio || tableAccount?.codigo || 'Ver pedido' }}</NuxtLink></dd>
+              <dd><NuxtLink :to="rutaCuentaDeMesa(selectedTable)">{{ tableAccount?.folio || tableAccount?.codigo || 'Ver pedido' }}</NuxtLink></dd>
             </div>
           </dl>
           <div class="tables-detail-actions" :class="{ 'has-account-actions': selectedTable.accountId && tableAccount?.canAdd }">
-            <button v-if="selectedTable.status === 'available' && !selectedTable.accountId" type="button" class="primary-button" @click="createOrderForTable(selectedTable)">
+            <button v-if="selectedTable.status === 'available' && !selectedTable.accountId" type="button" class="primary-button" @click="crearPedidoParaMesa(selectedTable)">
               <IconoAplicacion name="plus" />Crear pedido
             </button>
             <button v-if="selectedTable.accountId" type="button" class="secondary-button tables-detail-compact tables-order-options"
-              @click="showOrderOptions(selectedTable)">
+              @click="mostrarOpcionesDelPedido(selectedTable)">
               <IconoAplicacion name="edit" />Opciones del pedido
             </button>
             <NuxtLink v-if="selectedTable.accountId && tableAccount?.canAdd" class="primary-button tables-account-new-order"
-              :to="newOrderForAccount(selectedTable.accountId)">
+              :to="rutaPedidoParaCuenta(selectedTable.accountId)">
               <IconoAplicacion name="plus" />Hacer nuevo pedido
             </NuxtLink>
           </div>
@@ -422,19 +436,19 @@ async function prepareOrder({table,people}){
         <p v-if="tableAccountError" role="alert">{{ tableAccountError }}</p>
         <p v-else-if="!tableAccount || activeTable.accountId !== selectedAccountId" role="status">Consultando pedido…</p>
         <div v-else class="active-table-actions">
-          <NuxtLink class="active-table-action active-table-action-featured" :to="tableAccountRoute(activeTable)" @click="activeTableDialog.close()">
+          <NuxtLink class="active-table-action active-table-action-featured" :to="rutaCuentaDeMesa(activeTable)" @click="activeTableDialog.close()">
             <span class="active-table-action-icon"><IconoAplicacion name="eye" /></span>
             <span class="active-table-action-copy"><strong>Ver pedido</strong><small>Revisa los productos, las cantidades y el total.</small></span>
             <IconoAplicacion class="active-table-arrow" name="chevron" />
           </NuxtLink>
           <NuxtLink v-if="tableAccount.canAdd" class="active-table-action"
-            :to="newOrderForAccount(tableAccount.id)" @click="activeTableDialog.close()">
+            :to="rutaPedidoParaCuenta(tableAccount.id)" @click="activeTableDialog.close()">
             <span class="active-table-action-icon"><IconoAplicacion name="plus" /></span>
             <span class="active-table-action-copy"><strong>Agregar consumo</strong><small>Añade más productos a este pedido.</small></span>
             <IconoAplicacion class="active-table-arrow" name="chevron" />
           </NuxtLink>
           <NuxtLink v-if="tableAccount.canFinish && tableAccount.items.length" class="active-table-action"
-            :to="tableAccountRoute(activeTable, 'solicitar-cuenta')" @click="activeTableDialog.close()">
+            :to="rutaCuentaDeMesa(activeTable, 'solicitar-cuenta')" @click="activeTableDialog.close()">
             <span class="active-table-action-icon"><IconoAplicacion name="receipt" /></span>
             <span class="active-table-action-copy"><strong>Solicitar cuenta</strong><small>Prepara la precuenta para el cliente.</small></span>
             <IconoAplicacion class="active-table-arrow" name="chevron" />
@@ -570,45 +584,115 @@ html[data-theme="dark"] .active-table-dialog {
   --active-accent: #ff9eaa;
   --active-tint: #432730;
 }
-.active-table-dialog:focus { outline: none; }
-.active-table-dialog .table-actions-heading { align-items: start; margin-bottom: 18px; }
-.active-table-heading-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.active-table-dialog .table-actions-heading h2 { color: var(--active-ink); font-size: clamp(1.1rem, 4vw, 1.38rem); }
+.active-table-dialog:focus {
+  outline: none;
+}
+.active-table-dialog .table-actions-heading {
+  align-items: start;
+  margin-bottom: 18px;
+}
+.active-table-heading-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.active-table-dialog .table-actions-heading h2 {
+  color: var(--active-ink);
+  font-size: clamp(1.1rem, 4vw, 1.38rem);
+}
 .active-table-heading-copy p {
-  display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 8px;
-  border-radius: 20px; color: var(--active-muted); background: var(--active-soft); font-size: .8rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  color: var(--active-muted);
+  background: var(--active-soft);
+  font-size: .8rem;
 }
-.active-table-heading-copy p svg { width: 14px; height: 14px; }
+.active-table-heading-copy p svg {
+  width: 14px;
+  height: 14px;
+}
 .active-table-emblem, .active-table-action-icon {
-  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
-  background: var(--active-soft); color: var(--active-muted);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--active-soft);
+  color: var(--active-muted);
 }
-.active-table-emblem { flex: none; width: 46px; height: 46px; }
+.active-table-emblem {
+  flex: none;
+  width: 46px;
+  height: 46px;
+}
 .active-table-emblem, .active-table-action-featured .active-table-action-icon {
-  background: var(--active-tint); color: var(--active-accent);
+  background: var(--active-tint);
+  color: var(--active-accent);
 }
-.active-table-dialog .icon-button { flex: none; width: 44px; height: 44px; }
-.active-table-actions { display: grid; gap: 8px; }
+.active-table-dialog .icon-button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.active-table-actions {
+  display: grid;
+  gap: 8px;
+}
 .active-table-action {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  min-height: 58px; padding: 8px 10px; border: 1px solid var(--active-border); border-radius: 10px;
-  text-decoration: none; color: var(--active-ink);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 8px 10px;
+  border: 1px solid var(--active-border);
+  border-radius: 10px;
+  text-decoration: none;
+  color: var(--active-ink);
   transition: background-color 150ms ease, border-color 150ms ease;
 }
 .active-table-action-featured, .active-table-action:hover {
   background: var(--active-tint);
   border-color: color-mix(in srgb, var(--active-accent) 42%, var(--active-border));
 }
-.active-table-action:focus-visible { outline: 2px solid var(--active-accent); outline-offset: 2px; }
-.active-table-action-copy { display: grid; gap: 3px; overflow-wrap: anywhere; }
-.active-table-action-copy small { color: var(--active-muted); font-size: .8rem; line-height: 1.3; }
-.active-table-actions svg { width: 18px; height: 18px; }
-.active-table-arrow { transform: rotate(-90deg); color: var(--active-accent); }
+.active-table-action:focus-visible {
+  outline: 2px solid var(--active-accent);
+  outline-offset: 2px;
+}
+.active-table-action-copy {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.active-table-action-copy small {
+  color: var(--active-muted);
+  font-size: .8rem;
+  line-height: 1.3;
+}
+.active-table-actions svg {
+  width: 18px;
+  height: 18px;
+}
+.active-table-arrow {
+  transform: rotate(-90deg);
+  color: var(--active-accent);
+}
 @media (prefers-reduced-motion: reduce) {
-  .active-table-action { transition: none; }
+  .active-table-action {
+    transition: none;
+  }
 }
 
-.tables-heading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tables-heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .tables-filter-row {
   display: flex;
   align-items: center;
@@ -624,15 +708,25 @@ html[data-theme="dark"] .active-table-dialog {
   padding-block: 10px;
   margin-bottom: 8px;
 }
-.tables-location-bar h2 { margin: 0; font-size: clamp(1.375rem, 2.2vw, 1.595rem); line-height: 1.2; }
-.tables-location-overview { margin: 12px 0 4px; }
+.tables-location-bar h2 {
+  margin: 0;
+  font-size: clamp(1.375rem, 2.2vw, 1.595rem);
+  line-height: 1.2;
+}
+.tables-location-overview {
+  margin: 12px 0 4px;
+}
 .tables-location-overview h3 {
   margin: 0 0 4px;
   font-size: clamp(1.2075rem, 1.9425vw, 1.4175rem);
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-.tables-location-summary { margin: 0; font-size: .875rem; color: var(--muted, #586478); }
+.tables-location-summary {
+  margin: 0;
+  font-size: .875rem;
+  color: var(--muted, #586478);
+}
 .tables-filter-empty {
   display: grid;
   place-items: center;
@@ -645,10 +739,21 @@ html[data-theme="dark"] .active-table-dialog {
   font-size: clamp(18px, 2vw, 24px);
   font-weight: 600;
 }
-.tables-filter-empty p { margin: 0; }
-.tables-filter-empty button svg { width: 16px; height: 16px; }
-.tables-location-settings { min-width: 44px; min-height: 44px; }
-.tables-location-settings svg { width: 19px; height: 19px; }
+.tables-filter-empty p {
+  margin: 0;
+}
+.tables-filter-empty button svg {
+  width: 16px;
+  height: 16px;
+}
+.tables-location-settings {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tables-location-settings svg {
+  width: 19px;
+  height: 19px;
+}
 .table-locations-dialog {
   --location-line: var(--border, #dfe5ef);
   --location-accent: #bf1428;
@@ -663,55 +768,179 @@ html[data-theme="dark"] .table-locations-dialog {
   --location-accent: #ff9eaa;
   --location-soft: #293344;
 }
-.table-locations-heading { align-items: start; gap: 12px; }
-.table-locations-heading > div { flex: 1; min-width: 0; }
-.table-locations-heading h2 { font-size: clamp(1.15rem, 4vw, 1.55rem); line-height: 1.2; }
-.table-locations-heading p { margin: 5px 0 0; color: var(--muted, #586478); font-size: .875rem; }
+.table-locations-heading {
+  align-items: start;
+  gap: 12px;
+}
+.table-locations-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.table-locations-heading h2 {
+  font-size: clamp(1.15rem, 4vw, 1.55rem);
+  line-height: 1.2;
+}
+.table-locations-heading p {
+  margin: 5px 0 0;
+  color: var(--muted, #586478);
+  font-size: .875rem;
+}
 .table-locations-emblem, .table-location-pin {
-  display: grid; place-items: center; flex: none; border-radius: 10px;
-  width: 44px; height: 44px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 10px;
+  width: 44px;
+  height: 44px;
 }
-.table-locations-emblem { color: var(--location-accent); background: color-mix(in srgb, var(--location-accent) 9%, transparent); }
-.table-locations-emblem svg { width: 25px; height: 25px; }
-.table-locations-dialog .icon-button { min-width: 44px; min-height: 44px; flex: none; }
-.table-locations-tabs { border-bottom: 1px solid var(--location-line); margin-block: 16px; }
-.table-locations-tabs > div { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 18rem; }
+.table-locations-emblem {
+  color: var(--location-accent);
+  background: color-mix(in srgb, var(--location-accent) 9%, transparent);
+}
+.table-locations-emblem svg {
+  width: 25px;
+  height: 25px;
+}
+.table-locations-dialog .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+}
+.table-locations-tabs {
+  border-bottom: 1px solid var(--location-line);
+  margin-block: 16px;
+}
+.table-locations-tabs > div {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 18rem;
+}
 .table-locations-tabs > div::after {
-  content: ''; position: absolute; inset: auto auto 0 0; width: 50%; height: 3px;
-  background: var(--location-accent); border-radius: 4px;
+  content: '';
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 50%;
+  height: 3px;
+  background: var(--location-accent);
+  border-radius: 4px;
 }
-.table-locations-tabs .is-assignment::after { transform: translateX(100%); }
+.table-locations-tabs .is-assignment::after {
+  transform: translateX(100%);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .table-locations-tabs > div::after { transition: transform 200ms ease; }
+  .table-locations-tabs > div::after {
+    transition: transform 200ms ease;
+  }
 }
-.table-locations-tabs button { min-height: 44px; padding: 8px 4px; border: 0; color: inherit; background: transparent; }
-.table-locations-tabs button[aria-pressed="true"] { color: var(--location-accent); font-weight: 700; }
-.table-location-list { list-style: none; margin: 0; padding: 4px 12px; border: 1px solid var(--location-line); border-radius: 10px; }
+.table-locations-tabs button {
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+.table-locations-tabs button[aria-pressed="true"] {
+  color: var(--location-accent);
+  font-weight: 700;
+}
+.table-location-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--location-line);
+  border-radius: 10px;
+}
 .table-location-list li {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .6fr) auto;
-  align-items: center; gap: 6px 10px; padding-block: 8px; overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .6fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
 }
-.table-location-list li + li { border-top: 1px solid var(--location-line); }
-.table-location-name, .table-location-actions { display: flex; align-items: center; gap: 8px; }
-.table-location-name strong { min-width: 0; }
-.table-location-count { color: var(--muted, #586478); font-size: .875rem; }
-.table-location-pin { width: 34px; height: 34px; background: var(--location-soft); }
-.table-location-pin svg, .table-location-add svg { width: 17px; height: 17px; }
-.table-location-actions button:disabled { opacity: .45; cursor: default; }
-.dialog-location-form { border-top: 1px solid var(--location-line); padding-top: 14px; }
-.table-location-add { display: inline-flex; justify-self: start; align-items: center; gap: 6px; min-height: 44px; color: var(--location-accent); }
-.table-location-footer { display: flex; justify-content: end; margin-top: 8px; }
-.table-location-footer button { min-height: 44px; }
+.table-location-list li + li {
+  border-top: 1px solid var(--location-line);
+}
+.table-location-name, .table-location-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.table-location-name strong {
+  min-width: 0;
+}
+.table-location-count {
+  color: var(--muted, #586478);
+  font-size: .875rem;
+}
+.table-location-pin {
+  width: 34px;
+  height: 34px;
+  background: var(--location-soft);
+}
+.table-location-pin svg, .table-location-add svg {
+  width: 17px;
+  height: 17px;
+}
+.table-location-actions button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.dialog-location-form {
+  border-top: 1px solid var(--location-line);
+  padding-top: 14px;
+}
+.table-location-add {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--location-accent);
+}
+.table-location-footer {
+  display: flex;
+  justify-content: end;
+  margin-top: 8px;
+}
+.table-location-footer button {
+  min-height: 44px;
+}
 @media (max-width: 450px) {
-  .table-location-list li { grid-template-columns: minmax(0, 1fr) auto; }
-  .table-location-count { grid-column: 1; padding-inline-start: 42px; }
-  .table-location-actions { grid-column: 2; grid-row: 1 / span 2; }
+  .table-location-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .table-location-count {
+    grid-column: 1;
+    padding-inline-start: 42px;
+  }
+  .table-location-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
-.table-location-form { display: grid; gap: 8px; margin-top: 16px; }
-.table-location-form h3 { margin: 0; font-size: 15px; }
-.tables-location-groups { display: grid; gap: 22px; }
-.tables-location-groups h2 { margin: 0 0 10px; font-size: 18px; overflow-wrap: anywhere; }
-.tables-main { container: tables-plan / inline-size; }
+.table-location-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.table-location-form h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.tables-location-groups {
+  display: grid;
+  gap: 22px;
+}
+.tables-location-groups h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.tables-main {
+  container: tables-plan / inline-size;
+}
 .tables-workspace {
   --plan-surface: #fff;
   --plan-card: var(--plan-surface);
@@ -748,8 +977,14 @@ html[data-theme="dark"] .tables-workspace {
   gap: 10px;
   margin-bottom: 18px;
 }
-.tables-floor-heading .tables-location-overview { margin: 0; }
-.tables-floor-heading .table-filters { flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tables-floor-heading .tables-location-overview {
+  margin: 0;
+}
+.tables-floor-heading .table-filters {
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
 .tables-floor-heading .table-filters button {
   min-width: 0;
   min-height: 44px;
@@ -768,9 +1003,17 @@ html[data-theme="dark"] .tables-workspace {
   background: color-mix(in srgb, currentColor 8%, transparent);
   font-weight: 650;
 }
-.tables-workspace .table-state-dot { width: 9px; height: 9px; }
-.tables-workspace .table-state-dot.reserved { background: #d5953d; }
-.tables-workspace .tables-floor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tables-workspace .table-state-dot {
+  width: 9px;
+  height: 9px;
+}
+.tables-workspace .table-state-dot.reserved {
+  background: #d5953d;
+}
+.tables-workspace .tables-floor-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
 .tables-workspace .floor-table-card {
   padding: 10px;
   aspect-ratio: auto;
@@ -785,8 +1028,12 @@ html[data-theme="dark"] .tables-workspace {
   border-color: #e88390;
   background: color-mix(in srgb, var(--plan-occupied) 8%, var(--plan-card));
 }
-.tables-workspace .floor-table-card:is(:hover, [aria-pressed="true"]) { border-color: currentColor; }
-.tables-workspace .floor-table-card[aria-pressed="true"] { box-shadow: 0 0 0 1px currentColor; }
+.tables-workspace .floor-table-card:is(:hover, [aria-pressed="true"]) {
+  border-color: currentColor;
+}
+.tables-workspace .floor-table-card[aria-pressed="true"] {
+  box-shadow: 0 0 0 1px currentColor;
+}
 .floor-table-status {
   display: flex;
   flex-wrap: wrap;
@@ -797,17 +1044,31 @@ html[data-theme="dark"] .tables-workspace {
   font-size: .8rem;
   font-weight: 650;
 }
-.floor-table-state, .floor-table-people, .tables-detail-status { display: inline-flex; align-items: center; gap: 5px; }
+.floor-table-state, .floor-table-people, .tables-detail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .floor-table-state, .tables-detail-status {
   padding: 3px 8px;
   border-radius: 20px;
   color: var(--state-ink);
   background: color-mix(in srgb, var(--state-ink) 9%, var(--plan-surface));
 }
-[data-tone="available"], .tables-detail-status.available { --state-ink: var(--plan-available); }
-[data-tone="occupied"], .tables-detail-status.occupied { --state-ink: var(--plan-occupied); }
-[data-tone="reserved"], .tables-detail-status.reserved { --state-ink: var(--plan-reserved); }
-.floor-table-status svg, .floor-table-people svg, .tables-detail-panel svg { width: 16px; height: 16px; flex: none; }
+[data-tone="available"], .tables-detail-status.available {
+  --state-ink: var(--plan-available);
+}
+[data-tone="occupied"], .tables-detail-status.occupied {
+  --state-ink: var(--plan-occupied);
+}
+[data-tone="reserved"], .tables-detail-status.reserved {
+  --state-ink: var(--plan-reserved);
+}
+.floor-table-status svg, .floor-table-people svg, .tables-detail-panel svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .tables-workspace .floor-table-time {
   padding: 3px 6px;
   gap: 4px;
@@ -816,18 +1077,56 @@ html[data-theme="dark"] .tables-workspace {
   font-size: inherit;
   font-variant-numeric: tabular-nums;
 }
-.floor-table-card :deep(.floor-table-icon) { width: min(70%, 128px); height: auto; flex: none; margin-block: auto; }
-.floor-table-people { justify-content: center; flex-wrap: wrap; font-size: .875rem; }
-.floor-table-people[data-tone="occupied"] { color: var(--state-ink); font-weight: 650; }
-.floor-table-card :deep(.floor-table-chairs) { fill: #e9edf5; stroke: #7888a3; }
-.floor-table-card :deep(.floor-table-top) { stroke: #7888a3; }
-html[data-theme="dark"] .floor-table-card :deep(.floor-table-chairs) { fill: #3b4d68; stroke: #91a6c9; }
-html[data-theme="dark"] .floor-table-card :deep(.floor-table-top) { stroke: #91a6c9; }
-.tables-detail-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.tables-detail-heading h2 { margin: 0; overflow-wrap: anywhere; }
-.tables-detail-heading .icon-button { min-width: 44px; min-height: 44px; }
-.tables-detail-heading .icon-button:first-of-type { margin-inline-start: auto; }
-.tables-detail-status { font-size: .8rem; font-weight: 700; }
+.floor-table-card :deep(.floor-table-icon) {
+  width: min(70%, 128px);
+  height: auto;
+  flex: none;
+  margin-block: auto;
+}
+.floor-table-people {
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: .875rem;
+}
+.floor-table-people[data-tone="occupied"] {
+  color: var(--state-ink);
+  font-weight: 650;
+}
+.floor-table-card :deep(.floor-table-chairs) {
+  fill: #e9edf5;
+  stroke: #7888a3;
+}
+.floor-table-card :deep(.floor-table-top) {
+  stroke: #7888a3;
+}
+html[data-theme="dark"] .floor-table-card :deep(.floor-table-chairs) {
+  fill: #3b4d68;
+  stroke: #91a6c9;
+}
+html[data-theme="dark"] .floor-table-card :deep(.floor-table-top) {
+  stroke: #91a6c9;
+}
+.tables-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tables-detail-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tables-detail-heading .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tables-detail-heading .icon-button:first-of-type {
+  margin-inline-start: auto;
+}
+.tables-detail-status {
+  font-size: .8rem;
+  font-weight: 700;
+}
 .tables-detail-timer {
   display: flex;
   align-items: center;
@@ -837,18 +1136,53 @@ html[data-theme="dark"] .floor-table-card :deep(.floor-table-top) { stroke: #91a
   font-size: clamp(1.1rem, 2.5vw, 1.5rem);
   font-variant-numeric: tabular-nums;
 }
-.tables-detail-timer + .tables-detail-facts { margin-top: 10px; }
-.tables-detail-facts { margin: 18px 0; border: 1px solid var(--plan-border); border-radius: 10px; background: var(--plan-soft); }
-.tables-detail-facts > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px; }
-.tables-detail-facts > div + div { border-top: 1px solid var(--plan-border); }
-.tables-detail-facts dt { display: flex; align-items: center; gap: 8px; }
-.tables-detail-facts dd { margin: 0 0 0 auto; font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere; }
-.tables-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tables-detail-timer + .tables-detail-facts {
+  margin-top: 10px;
+}
+.tables-detail-facts {
+  margin: 18px 0;
+  border: 1px solid var(--plan-border);
+  border-radius: 10px;
+  background: var(--plan-soft);
+}
+.tables-detail-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px;
+}
+.tables-detail-facts > div + div {
+  border-top: 1px solid var(--plan-border);
+}
+.tables-detail-facts dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tables-detail-facts dd {
+  margin: 0 0 0 auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.tables-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .tables-detail-actions button.primary-button {
   width: min(100%, max(52%, 8rem));
   margin-inline: auto;
 }
-.tables-detail-actions button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+.tables-detail-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+}
 .tables-detail-actions .tables-detail-compact, .tables-reservations-heading button {
   justify-self: start;
   width: fit-content;
@@ -894,7 +1228,13 @@ html[data-theme="dark"] .tables-detail-actions .tables-order-options {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.tables-reservations-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.tables-reservations-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .tables-reservations-heading button {
   display: inline-flex;
   align-items: center;
@@ -905,29 +1245,71 @@ html[data-theme="dark"] .tables-detail-actions .tables-order-options {
   border-color: #245ba5;
   color: #fff;
 }
-.tables-reservations-heading button svg { width: 14.4px; height: 14.4px; }
-.tables-reservations-heading button:hover { background: #1d4b89; border-color: #1d4b89; }
-.tables-detail-placeholder { margin: 16px 0 0; color: var(--muted, #586478); }
-.tables-detail-reservations { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--plan-border); }
-.tables-detail-reservations h3 { margin: 0; font-size: 1rem; }
-.tables-detail-reservations ul { margin: 0; padding: 0; list-style: none; }
-.tables-detail-reservations li, .tables-detail-reservations p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding: 8px 0; }
-.tables-detail-reservations li + li { border-top: 1px solid var(--plan-border); }
+.tables-reservations-heading button svg {
+  width: 14.4px;
+  height: 14.4px;
+}
+.tables-reservations-heading button:hover {
+  background: #1d4b89;
+  border-color: #1d4b89;
+}
+.tables-detail-placeholder {
+  margin: 16px 0 0;
+  color: var(--muted, #586478);
+}
+.tables-detail-reservations {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--plan-border);
+}
+.tables-detail-reservations h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.tables-detail-reservations ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tables-detail-reservations li, .tables-detail-reservations p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 0;
+}
+.tables-detail-reservations li + li {
+  border-top: 1px solid var(--plan-border);
+}
 @container tables-plan (min-width: 900px) {
-  .tables-workspace { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); }
+  .tables-workspace {
+    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
+  }
 }
 @container tables-plan (width < 900px) {
-  .tables-detail-panel { grid-row: 1; }
+  .tables-detail-panel {
+    grid-row: 1;
+  }
 }
 @container tables-plan (max-width: 540px) {
-  .tables-workspace .tables-floor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tables-workspace .tables-floor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @container tables-plan (max-width: 280px) {
-  .tables-workspace .tables-floor-grid { grid-template-columns: minmax(0, 1fr); }
+  .tables-workspace .tables-floor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .tables-filter-enter-active { transition: opacity 200ms ease, transform 200ms ease; }
-  .tables-filter-enter-from { opacity: 0; transform: translateY(5px); }
+  .tables-filter-enter-active {
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
+  .tables-filter-enter-from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
 }
 </style>

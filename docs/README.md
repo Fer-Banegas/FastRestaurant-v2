@@ -2,6 +2,10 @@
 
 Vigencia: decisiones expresas del propietario del 23 de octubre de 2026. Consultar primero `../AGENTS.md`.
 
+- [Flujo de impresión](flujo_impresion_v2.md): destinos, colas, estados y formatos de comandas, precuentas y comprobantes.
+- [Inventario de revisión de Flutter](inventario_revision_flutter_v2.md): riesgo, alcance y decisiones por archivo del cliente móvil.
+- [Inventario de revisión del backend](inventario_revision_backend_v2.md): clasificación por archivo, alcance y decisiones de mantenimiento.
+- [Pruebas funcionales pendientes](pruebas_funcionales_pendientes_v2.md): escenarios de validación integral clasificados por prioridad y módulo.
 - [Guía de desarrollo y mantenimiento](guia_desarrollo_v2.md): recorrido por el código, cambios en pantallas y seguimiento de solicitudes.
 - [Reglas de negocio v2](reglas_negocio_v2.md): reglas consolidadas y garantías de base de datos frente a responsabilidades del backend futuro.
 - [Arquitectura de datos v2](arquitectura_datos_v2.md): stack, ámbito, inventario, transacciones, seguridad y decisiones pendientes.

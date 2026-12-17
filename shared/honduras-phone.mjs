@@ -1,12 +1,18 @@
 export const hondurasPhonePattern = '[2389][0-9]{7}';
-const hondurasPhone = new RegExp(`^${hondurasPhonePattern}$`);
+const patronTelefonoCompleto = new RegExp(`^${hondurasPhonePattern}$`);
 export const hondurasPhoneError = 'Ingresa 8 dígitos. El número debe comenzar con 2, 3, 8 o 9.';
 
-export function isHondurasPhone(value) {
-  return typeof value === 'string' && value.length === 8 && hondurasPhone.test(value);
+export function isHondurasPhone(telefono) {
+  if (typeof telefono !== 'string' || telefono.length !== 8) {
+    return false;
+  }
+  return patronTelefonoCompleto.test(telefono);
 }
 
-export function sanitizeHondurasPhone(value) {
-  const digits = value.replace(/\D/g, '');
-  return /^[2389]/.test(digits) ? digits.slice(0, 8) : '';
+export function sanitizeHondurasPhone(telefono) {
+  const digitos = telefono.replace(/\D/g, '');
+  if (!/^[2389]/.test(digitos)) {
+    return '';
+  }
+  return digitos.slice(0, 8);
 }

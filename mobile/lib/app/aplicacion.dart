@@ -10,11 +10,14 @@ class Aplicacion extends StatefulWidget {
 
 class _AplicacionState extends State<Aplicacion> {
   bool _oscuro = true;
-  ThemeData _tema(Brightness brillo) {
+  ThemeData _crearTema(Brightness brillo) {
     final esquema = ColorScheme.fromSeed(
       seedColor: const Color(0xffed1c24),
       brightness: brillo,
     );
+    final colorBorde = brillo == Brightness.dark
+        ? const Color(0xff555c6e)
+        : const Color(0xffa6adba);
     return ThemeData(
       useMaterial3: true,
       colorScheme: esquema,
@@ -27,11 +30,7 @@ class _AplicacionState extends State<Aplicacion> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(
-            color: brillo == Brightness.dark
-                ? const Color(0xff555c6e)
-                : const Color(0xffa6adba),
-          ),
+          borderSide: BorderSide(color: colorBorde),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -63,8 +62,8 @@ class _AplicacionState extends State<Aplicacion> {
     ),
     title: 'FastRestaurant',
     debugShowCheckedModeBanner: false,
-    theme: _tema(Brightness.light),
-    darkTheme: _tema(Brightness.dark),
+    theme: _crearTema(Brightness.light),
+    darkTheme: _crearTema(Brightness.dark),
     themeMode: _oscuro ? ThemeMode.dark : ThemeMode.light,
     home: PantallaLogin(cambiarTema: () => setState(() => _oscuro = !_oscuro)),
   );

@@ -165,6 +165,9 @@ function percentageDiscount(items,percent,name,selected) {
     selected?.delete(item.detalle_id);
     const rate = item.tasa_isv;
     if (!Number.isFinite(units) || units <= 0 || (selected && !Number.isSafeInteger(units)) || units > quantity || ![15, 18].includes(rate)) return null;
+    // Distribuye la base y el ISV de la línea entre las unidades elegidas.
+    // El factor 100 convierte lempiras a centavos. Se redondea cada importe al centavo
+    // antes de calcular el descuento y de comparar el ISV original con el recalculado.
     const base = Math.round(Number(item.subtotal_sin_isv) * 100 * units / quantity);
     const discount = Math.round(base * percent / 100);
     const originalTax = Math.round(Number(item.importe_isv) * 100 * units / quantity);

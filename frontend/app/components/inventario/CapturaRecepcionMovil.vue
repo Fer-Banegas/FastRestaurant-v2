@@ -270,10 +270,80 @@ function remove(){props.helpers.remove(pendingRemoval.value);if(activeId.value==
 </template>
 <style scoped>
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · móvil». */
-.receipt-mobile-capture{display:grid;gap:16px;min-width:0;margin-block:20px}.receipt-mobile-list-panel,.receipt-mobile-editor{display:grid;gap:14px;min-width:0;padding:18px;border:1px solid var(--border-color,#465064);border-radius:18px;background:var(--surface-color,transparent)}
-h3,h4,p{margin:0}h4{font-size:18px;overflow-wrap:anywhere}/* Ajusta el tamaño y el espacio de «recepción · móvil». */ .receipt-mobile-heading p,small{font-size:13px;line-height:1.6;opacity:.85}.receipt-mobile-editor label{display:grid;gap:8px;min-width:0;font-weight:600}.receipt-mobile-editor input,.receipt-mobile-editor select,.receipt-mobile-editor textarea{box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:12px;border:1px solid #667085;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:16px}.receipt-mobile-editor select option{background:var(--surface-color,Canvas);color:inherit}.receipt-mobile-editor button{min-height:48px;width:100%;white-space:normal;overflow-wrap:anywhere}.receipt-mobile-actions{display:flex;flex-wrap:wrap;gap:10px}.receipt-mobile-stock,.receipt-mobile-extra{display:grid;gap:10px}.receipt-mobile-editor .receipt-mobile-check{display:flex;align-items:center}/* Ajusta el tamaño y el espacio de «recepción · móvil». */ .receipt-mobile-check input{width:22px;min-height:22px;flex-shrink:0}.receipt-mobile-editor summary{padding:12px 0;cursor:pointer}.receipt-mobile-editor small{overflow-wrap:anywhere}
+.receipt-mobile-capture {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin-block: 20px;
+}.receipt-mobile-list-panel,.receipt-mobile-editor {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border-color,#465064);
+  border-radius: 18px;
+  background: var(--surface-color,transparent);
+}
+h3,h4,p {
+  margin: 0;
+}h4 {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}/* Ajusta el tamaño y el espacio de «recepción · móvil». */ .receipt-mobile-heading p,small {
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: .85;
+}.receipt-mobile-editor label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}.receipt-mobile-editor input,.receipt-mobile-editor select,.receipt-mobile-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 12px;
+  border: 1px solid #667085;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}.receipt-mobile-editor select option {
+  background: var(--surface-color,Canvas);
+  color: inherit;
+}.receipt-mobile-editor button {
+  min-height: 48px;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}.receipt-mobile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}.receipt-mobile-stock,.receipt-mobile-extra {
+  display: grid;
+  gap: 10px;
+}.receipt-mobile-editor .receipt-mobile-check {
+  display: flex;
+  align-items: center;
+}/* Ajusta el tamaño y el espacio de «recepción · móvil». */ .receipt-mobile-check input {
+  width: 22px;
+  min-height: 22px;
+  flex-shrink: 0;
+}.receipt-mobile-editor summary {
+  padding: 12px 0;
+  cursor: pointer;
+}.receipt-mobile-editor small {
+  overflow-wrap: anywhere;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · producto · campo». */
-.receipt-product-field,.receipt-product-fields{display:grid;gap:12px;min-width:0}
+.receipt-product-field,.receipt-product-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
 .receipt-mobile-pending{
   display:grid;
   gap:4px;
@@ -293,9 +363,17 @@ html[data-theme="dark"] .receipt-mobile-pending{
   color:#ffe1a0;
 }
 /* Ajusta el tamaño y el espacio de «recepción · producto · campo». */
-.receipt-product-field>span{font-weight:600}
-.receipt-product-fields{border:0;padding:0;margin:0}
-.receipt-product-fields:disabled{opacity:.72}
+.receipt-product-field>span {
+  font-weight: 600;
+}
+.receipt-product-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.receipt-product-fields:disabled {
+  opacity: .72;
+}
 .receipt-product-select{
   position:relative;
   border:1px solid var(--entry-lines,#667085);
@@ -313,9 +391,17 @@ html[data-theme="dark"] .receipt-mobile-pending{
   list-style:none;
   overflow-wrap:anywhere;
 }
-.receipt-product-select>summary::-webkit-details-marker{display:none}
-.receipt-product-select>summary svg{width:16px;height:16px;flex:none}
-.receipt-product-select[open]>summary svg{transform:rotate(180deg)}
+.receipt-product-select>summary::-webkit-details-marker {
+  display: none;
+}
+.receipt-product-select>summary svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.receipt-product-select[open]>summary svg {
+  transform: rotate(180deg);
+}
 /* Ajusta la posición y la distribución de «recepción». */
 .receipt-select-dismiss {
   display: none;
@@ -342,8 +428,16 @@ html[data-theme="dark"] .receipt-mobile-pending{
   box-shadow: 0 8px 20px #0003;
 }
 /* Ajusta el tamaño y el espacio de «recepción · móvil». */
-.receipt-mobile-results{list-style:none;margin:0;padding:0;max-height:min(220px,32dvh);overflow:auto}
-.receipt-mobile-results li+li{border-top:1px solid var(--entry-lines,#667085)}
+.receipt-mobile-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(220px,32dvh);
+  overflow: auto;
+}
+.receipt-mobile-results li+li {
+  border-top: 1px solid var(--entry-lines,#667085);
+}
 .receipt-mobile-results button{
   display:grid;
   gap:3px;
@@ -355,11 +449,21 @@ html[data-theme="dark"] .receipt-mobile-pending{
   color:inherit;
   font:inherit;
 }
-.receipt-mobile-results button:is(:hover,:focus-visible){background:var(--entry-cell-alt,#7c8dad26)}
-.receipt-mobile-results small{font-size:12px;line-height:1.3}
+.receipt-mobile-results button:is(:hover,:focus-visible) {
+  background: var(--entry-cell-alt,#7c8dad26);
+}
+.receipt-mobile-results small {
+  font-size: 12px;
+  line-height: 1.3;
+}
 
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «recepción · cantidad · campo». */
-.receipt-quantity-field{display:grid;gap:8px;min-width:0;font-weight:600}
+.receipt-quantity-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}
 .receipt-quantity-box{
   display:flex;
   align-items:center;
@@ -380,9 +484,14 @@ html[data-theme="dark"] .receipt-mobile-pending{
   padding:8px 0;
   font-weight:inherit;
 }
-.receipt-mobile-editor .receipt-quantity-box input:focus-visible{outline:none}
+.receipt-mobile-editor .receipt-quantity-box input:focus-visible {
+  outline: none;
+}
 /* Ajusta los colores y bordes de «recepción · cantidad». */
-.receipt-quantity-box:focus-within{border-color:#ed142c;box-shadow:0 0 0 2px #ed142c}
+.receipt-quantity-box:focus-within {
+  border-color: #ed142c;
+  box-shadow: 0 0 0 2px #ed142c;
+}
 .receipt-quantity-box.receipt-stacked-value,
 .receipt-mobile-input-unit,
 .receipt-mobile-stock .receipt-stacked-value {
@@ -390,16 +499,26 @@ html[data-theme="dark"] .receipt-mobile-pending{
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
 }
-.receipt-quantity-box.receipt-stacked-value { padding-bottom: 8px; }
-.receipt-quantity-box.receipt-stacked-value:not(:has(input)) { padding-top: 8px; }
+.receipt-quantity-box.receipt-stacked-value {
+  padding-bottom: 8px;
+}
+.receipt-quantity-box.receipt-stacked-value:not(:has(input)) {
+  padding-top: 8px;
+}
 /* Ajusta el tamaño y el espacio de «recepción · móvil». */
 .receipt-mobile-editor .receipt-quantity-box input,
-.receipt-mobile-editor .receipt-mobile-input-unit input { width: 100%; min-width: 0; }
+.receipt-mobile-editor .receipt-mobile-input-unit input {
+  width: 100%;
+  min-width: 0;
+}
 .receipt-stacked-value > span, .receipt-mobile-input-unit > span {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.receipt-mobile-editor{position:relative;scroll-margin-top:16px}
+.receipt-mobile-editor {
+  position: relative;
+  scroll-margin-top: 16px;
+}
 
 .receipt-mobile-list-panel {
   padding: 14px;
@@ -464,28 +583,56 @@ html[data-theme="dark"] .receipt-mobile-pending{
   padding: 16px 18px;
   text-align: center;
 }
-.receipt-product-dialog h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.25; }
-.receipt-product-dialog p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-.receipt-product-dialog .receipt-mobile-actions { justify-content: center; gap: 12px; margin-top: 14px; }
-.receipt-product-dialog button { min-height: 44px; padding: 6px 14px; }
+.receipt-product-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.receipt-product-dialog p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.receipt-product-dialog .receipt-mobile-actions {
+  justify-content: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.receipt-product-dialog button {
+  min-height: 44px;
+  padding: 6px 14px;
+}
 </style>
 
 <style scoped>
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media screen and (min-width:600px) and (min-height:600px) and (pointer:coarse) {
  /* Ajusta el tamaño y el espacio de «recepción · móvil». */
- .receipt-mobile-capture { font-size:16px; }
- .receipt-mobile-heading h3 { font-size:19px; }
+ .receipt-mobile-capture {
+    font-size: 16px;
+  }
+ .receipt-mobile-heading h3 {
+    font-size: 19px;
+  }
  .receipt-mobile-heading p,
- .receipt-mobile-capture small { font-size:14px; }
- .receipt-mobile-capture button { font-size:15px; }
- .receipt-mobile-editor :is(input,select,textarea) { font-size:17px; }
+ .receipt-mobile-capture small {
+    font-size: 14px;
+  }
+ .receipt-mobile-capture button {
+    font-size: 15px;
+  }
+ .receipt-mobile-editor :is(input,select,textarea) {
+    font-size: 17px;
+  }
 }
 </style>
 
 <style scoped>
 /* Ajusta el tamaño y el espacio de «recepción · cantidad · etiqueta». */
-.receipt-quantity-label{width:max-content;max-width:100%}
+.receipt-quantity-label {
+  width: max-content;
+  max-width: 100%;
+}
 .receipt-mobile-editor .receipt-product-select,
 .receipt-mobile-editor .receipt-quantity-box,
 .receipt-mobile-editor label > :is(input,select,textarea),

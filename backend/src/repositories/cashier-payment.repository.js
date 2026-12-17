@@ -84,6 +84,7 @@ export async function registerCashierPayment(s,id,body,connection) {
   try {
     /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
     if (!connection) await query('BEGIN');
+    // Serializa el registro financiero por empresa antes de comprobar si ya existe este intento.
     await query("SELECT pg_advisory_xact_lock(hashtextextended('finanzas:'||$1::uuid::text,0))",[scope[0]]);
     /* Si la operación ya se confirmó con la misma clave y los mismos datos, devuelve ese resultado. */
     const {rows:[previous]} = await query(`SELECT pedido_id,usuario_id,datos FROM pedidos_eventos

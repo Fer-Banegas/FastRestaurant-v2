@@ -30,7 +30,9 @@ const paymentStatus = defineModel({ type: String, default: 'pending' })
 </template>
 
 <style scoped>
-.payment-preview-options > div { padding: 0; }
+.payment-preview-options > div {
+  padding: 0;
+}
 .payment-preview-options label {
   display: flex;
   align-items: center;
@@ -40,8 +42,20 @@ const paymentStatus = defineModel({ type: String, default: 'pending' })
   padding: 14px 16px;
   cursor: pointer;
 }
-.payment-preview-options input { flex: none; accent-color: #c91930; }
-.payment-preview-options small { display: block; margin-top: 4px; font-size: .75rem; color: var(--text-secondary, #64748e); }
-.payment-preview-options > div:has(input:checked) { border-color: #c91930; }
-.payment-preview-options label:has(input:disabled) { cursor: not-allowed; }
+.payment-preview-options input {
+  flex: none;
+  accent-color: #c91930;
+}
+.payment-preview-options small {
+  display: block;
+  margin-top: 4px;
+  font-size: .75rem;
+  color: var(--text-secondary, #64748e);
+}
+.payment-preview-options > div:has(input:checked) {
+  border-color: #c91930;
+}
+.payment-preview-options label:has(input:disabled) {
+  cursor: not-allowed;
+}
 </style>

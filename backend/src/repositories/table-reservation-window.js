@@ -1,4 +1,4 @@
-// Subconsulta para una mesa identificada por el alias m.
+// Bloquea la mesa m si una reserva confirmada sigue vigente y empieza dentro de la próxima hora.
 export const tableReservationStart = `(
   SELECT r.inicio FROM reservas_mesas rm
   JOIN reservas r ON (r.empresa_id,r.sucursal_id,r.id)=(rm.empresa_id,rm.sucursal_id,rm.reserva_id)
@@ -11,6 +11,7 @@ export const tableReservationStart = `(
 
 export const tableReservationBlocked = `${tableReservationStart} IS NOT NULL`;
 
+// El parámetro $3 es el usuario actual. Solo cuentan borradores locales vigentes de otros usuarios, con consumo y sin cuenta vinculada.
 export const tableHeldByOtherDraft = `EXISTS (
   SELECT 1 FROM borradores_pedido b
   WHERE (b.empresa_id,b.sucursal_id)=(m.empresa_id,m.sucursal_id)

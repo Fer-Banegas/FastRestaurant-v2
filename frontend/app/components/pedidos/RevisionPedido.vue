@@ -147,8 +147,14 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
 </template>
 
 <style scoped>
-.review-composition { display: grid; grid-template-rows: 1fr; }
-.review-composition > div { min-height: 0; overflow: hidden; }
+.review-composition {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.review-composition > div {
+  min-height: 0;
+  overflow: hidden;
+}
 @media (prefers-reduced-motion: no-preference) {
   .review-composition-enter-active,
   .review-composition-leave-active {
@@ -166,12 +172,21 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   }
 }
 
-.view-detail-label { display: grid; text-align: center; }
-.view-detail-label > span { grid-area: 1 / 1; }
-.view-detail-label > .is-hidden { visibility: hidden; }
+.view-detail-label {
+  display: grid;
+  text-align: center;
+}
+.view-detail-label > span {
+  grid-area: 1 / 1;
+}
+.view-detail-label > .is-hidden {
+  visibility: hidden;
+}
 
 /* Ajusta el tamaño y el espacio de «pedido · cuadrícula». */
-.order-review-grid :deep(.flow-card-heading h2) { font-size: clamp(16px, 1.5vw, 20px); }
+.order-review-grid :deep(.flow-card-heading h2) {
+  font-size: clamp(16px, 1.5vw, 20px);
+}
 .order-review-grid :deep(:is(.review-facts strong, .review-notes, .review-notes strong, .review-order-table td, .review-order-table td:first-child > strong, .review-totals > div, .payment-preview-options strong)) {
   font-size: clamp(14px, 1.3vw, 17px);
 }
@@ -179,15 +194,32 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   font-size: clamp(13px, 1.1vw, 15px);
 }
 /* Ajusta el tamaño y el espacio de «unidad · detalle». */
-.review-order-table .review-dish-row td { vertical-align: top; }
-.review-order-table .review-dish-row.has-detail td { border-bottom: 0; }
-.review-order-table .review-dish-details td { padding-block-start: 0; text-align: start; }
-.review-dish-details { border-top: 0; padding-block-start: 0; }
-@media (max-width: 430px) {
-  .review-order-table .review-dish-detail-spacer { display: none; }
+.review-order-table .review-dish-row td {
+  vertical-align: top;
 }
-.review-unit-detail { margin-block-start: 0.35rem; }
-.review-changes-title { margin: 8px 0 0; font-weight: 700; }
+.review-order-table .review-dish-row.has-detail td {
+  border-bottom: 0;
+}
+.review-order-table .review-dish-details td {
+  padding-block-start: 0;
+  text-align: start;
+}
+.review-dish-details {
+  border-top: 0;
+  padding-block-start: 0;
+}
+@media (max-width: 430px) {
+  .review-order-table .review-dish-detail-spacer {
+    display: none;
+  }
+}
+.review-unit-detail {
+  margin-block-start: 0.35rem;
+}
+.review-changes-title {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
 .review-unit-changes {
   display: grid;
   gap: 8px;
@@ -209,6 +241,10 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   font-weight: 600;
   -webkit-text-stroke: 0.4px currentColor;
 }
-.order-review-grid .review-grand-total { font-size: 18px; }
-.order-review-grid .review-grand-total strong { font-size: clamp(21px, 2vw, 26px); }
+.order-review-grid .review-grand-total {
+  font-size: 18px;
+}
+.order-review-grid .review-grand-total strong {
+  font-size: clamp(21px, 2vw, 26px);
+}
 </style>

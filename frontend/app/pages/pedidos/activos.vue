@@ -22,7 +22,7 @@ const requestAccountDialog = ref(null)
 /* Confirma los datos que corresponden a cuenta. */
 function confirmAccountRequest() {
   requestAccountDialog.value?.close()
-  showPrebillSummary()
+  mostrarResumenPrecuenta()
 }
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const loadingAccount = ref(false)
@@ -69,14 +69,27 @@ const states = [
   { id: 'todos', label: 'Todos' },
 ]
 /* Prepara los datos de cuenta, etiqueta que usa esta operación. */
-function accountStateLabel(account) {
-  if (account.tipo) return ({confirmado:'Confirmado',en_preparacion:'En preparación',listo:'Listo',servido:'Entregado'})[account.estado] ?? 'Activo'
-  if (account.test) return 'Cuenta de prueba'
-  if (account.servicio_terminado) return 'Finalizado'
-  return 'Activo'
+function textoEstadoCuenta(account) {
+  if (account.tipo) return {
+    confirmado: 'Confirmado',
+    en_preparacion: 'En preparación',
+    listo: 'Listo',
+    servido: 'Entregado'
+  }[account.estado] ?? 'Activo';
+  if (account.test) return 'Cuenta de prueba';
+  if (account.servicio_terminado) return 'Finalizado';
+  return 'Activo';
 }
-function matchesState(account, state) {
-  return state === 'todos' || (!account.test && (state === 'terminado') === Boolean(account.servicio_terminado))
+function coincideConEstado(cuenta, estado) {
+  if (estado === 'todos') {
+    return true
+  }
+  if (cuenta.test) {
+    return false
+  }
+  const buscaTerminados = estado === 'terminado'
+  const servicioTerminado = Boolean(cuenta.servicio_terminado)
+  return buscaTerminados === servicioTerminado
 }
 /* Define las opciones de columnas que se usan en esta sección. */
 const columns = [
@@ -93,7 +106,7 @@ function sortValue(account, column) {
   if (column === 'codigo') return account.folio || account.codigo
   if (column === 'mesa') return account.numero_mesa ?? account.mesa
   if (column === 'tipo') return accountType(account)
-  if (column === 'estado') return accountStateLabel(account)
+  if (column === 'estado') return textoEstadoCuenta(account)
   return account[column]
 }
 function sortBy(column) {
@@ -117,29 +130,38 @@ const matchingAccounts = computed(() => [...(data.value?.accounts ?? [])].filter
 ))
 const tabs = computed(() => states.map(state => ({
   ...state,
-  count: matchingAccounts.value.filter(account => matchesState(account, state.id)).length,
+  count: matchingAccounts.value.filter(account => coincideConEstado(account, state.id)).length,
 })))
 /* Mantiene al día los datos de selección cuando cambia la información de la que dependen. */
 const selectedStateIndex = computed(() => states.findIndex(state => state.id === stateFilter.value))
 /* Prepara los datos de pestañas que usa esta operación. */
-function navigateStateTabs(event) {
-  const last = states.length - 1
-  const current = selectedStateIndex.value
-  let next
+function navegarPestanasDeEstado(event) {
+  const last = states.length - 1;
+  const current = selectedStateIndex.value;
+  let next;
   switch (event.key) {
-    case 'ArrowLeft': next = current === 0 ? last : current - 1; break
-    case 'ArrowRight': next = current === last ? 0 : current + 1; break
-    case 'Home': next = 0; break
-    case 'End': next = last; break
-    default: return
+    case 'ArrowLeft':
+      next = current === 0 ? last : current - 1;
+      break;
+    case 'ArrowRight':
+      next = current === last ? 0 : current + 1;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = last;
+      break;
+    default:
+      return;
   }
-  event.preventDefault()
-  stateFilter.value = states[next].id
-  event.currentTarget.children[next]?.focus()
+  event.preventDefault();
+  stateFilter.value = states[next].id;
+  event.currentTarget.children[next]?.focus();
 }
 const accounts = computed(() => {
   const column = sortColumn.value
-  return matchingAccounts.value.filter(account => matchesState(account, stateFilter.value))
+  return matchingAccounts.value.filter(account => coincideConEstado(account, stateFilter.value))
     .sort((a, b) => {
       const left = sortValue(a, column)
       const right = sortValue(b, column)
@@ -187,7 +209,7 @@ async function openAccount(id, test = false, paid = false, external = false) {
 /* Prepara los datos de vista previa, cuenta que usa esta operación. */
 async function previewAccount(account) {
   if (busy.value || loadingAccount.value) return
-  if (await openAccount(account.id, account.test, account.pagada, Boolean(account.tipo))) showPrebillSummary()
+  if (await openAccount(account.id, account.test, account.pagada, Boolean(account.tipo))) mostrarResumenPrecuenta()
 }
 function startTestConsumption() {
   product.value=''
@@ -234,17 +256,21 @@ async function closePrebill() {
     return
   }
   if (wasCommand || prebillSummary.value?.open) return
-  await leaveFinalizedAccount()
+  await salirDeCuentaFinalizada()
 }
-async function leaveFinalizedAccount() {
+async function salirDeCuentaFinalizada() {
   stateFilter.value = 'activo'
-  if (accountId.value && selected.value?.estado === 'finalizado' && !selected.value.pagada && !selected.value.tipo) {
+  const cuenta = selected.value
+  if (accountId.value && cuenta?.estado === 'finalizado' && !cuenta.pagada && !cuenta.tipo) {
     await navigateTo('/pedidos/activos', { replace: true })
   }
 }
-/* Prepara los datos de vista previa que usa esta operación. */
-function showPrebillSummary() {
-  if (!selected.value || prebillSummary.value?.open) return
+
+// Conserva la cuenta seleccionada al preparar la vista previa o la impresión de su precuenta.
+function mostrarResumenPrecuenta() {
+  if (!selected.value || prebillSummary.value?.open) {
+    return
+  }
   errorMessage.value = ''
   message.value = ''
   printKey = operationUuid()
@@ -255,7 +281,7 @@ function showPrebillSummary() {
 function startPrebillReview() {
   if (!selected.value || busy.value) return
   if (selected.value.canFinish) requestAccountDialog.value?.showModal()
-  else showPrebillSummary()
+  else mostrarResumenPrecuenta()
 }
 async function preview(receipt = false, handoff = null) {
   if (busy.value || !selected.value) return
@@ -484,7 +510,7 @@ onBeforeUnmount(() => {
           <section aria-label="Cuentas activas" :aria-busy="status === 'pending'">
             <div class="configuration-tabs-scroll order-status-tabs">
               <div class="configuration-tabs" role="tablist" aria-label="Estado del pedido"
-                :style="{ '--selected-tab': selectedStateIndex, '--tab-count': tabs.length }" @keydown="navigateStateTabs">
+                :style="{ '--selected-tab': selectedStateIndex, '--tab-count': tabs.length }" @keydown="navegarPestanasDeEstado">
                 <!-- Botón de esta sección. Prepara los datos de filtro que usa esta operación. -->
                 <button v-for="tab in tabs" :id="`active-order-tab-${tab.id}`" :key="tab.id" type="button" role="tab"
                   :aria-selected="stateFilter === tab.id" :tabindex="stateFilter === tab.id ? 0 : -1"
@@ -528,7 +554,7 @@ onBeforeUnmount(() => {
                         <td class="account-table-number">{{ account.numero_mesa ?? account.mesa ?? '—' }}</td>
                         <td>{{ account.cliente || 'Sin nombre de cliente' }}<small v-if="account.personas">{{ account.personas }} {{ Number(account.personas) === 1 ? 'persona' : 'personas' }}</small></td>
                         <td>
-                          <span class="account-state" :data-state="account.test ? 'prueba' : account.servicio_terminado ? 'terminado' : 'activo'">{{ accountStateLabel(account) }}</span>
+                          <span class="account-state" :data-state="account.test ? 'prueba' : account.servicio_terminado ? 'terminado' : 'activo'">{{ textoEstadoCuenta(account) }}</span>
                           <small v-if="account.servicio_terminado">{{ account.pagada ? 'Pagado' : 'Pendiente de cobro' }}</small>
                         </td>
                         <td class="account-nowrap"><strong>{{ money(account.total) }}</strong></td>
@@ -557,7 +583,7 @@ onBeforeUnmount(() => {
       </template>
       <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
       <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-      <dialog ref="prebillSummary" class="cart-confirm-dialog order-prebill-summary" aria-labelledby="order-prebill-summary-title" @cancel="busy && $event.preventDefault()" @close="leaveFinalizedAccount">
+      <dialog ref="prebillSummary" class="cart-confirm-dialog order-prebill-summary" aria-labelledby="order-prebill-summary-title" @cancel="busy && $event.preventDefault()" @close="salirDeCuentaFinalizada">
         <template v-if="selected">
           <header>
             <div>
@@ -617,16 +643,47 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta». */
-.account-heading, .prebill-dialog header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-.account-page { --account-accent: #1767cb; --account-surface: #fff; --account-header: #f5f8fd; min-width: 0; }
-:global(html[data-theme="dark"] .account-page) { --account-accent: #8ebfff; --account-surface: #22222d; --account-header: #1a2434; }
+.account-heading, .prebill-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.account-page {
+  --account-accent: #1767cb;
+  --account-surface: #fff;
+  --account-header: #f5f8fd;
+  min-width: 0;
+}
+:global(html[data-theme="dark"] .account-page) {
+  --account-accent: #8ebfff;
+  --account-surface: #22222d;
+  --account-header: #1a2434;
+}
 /* Ajusta el tamaño y el espacio de «cuenta». */
-.account-heading { margin-bottom:24px; flex-wrap:wrap; gap:16px; }
-.account-heading h1 { margin:0; }
-.account-heading p { margin:.3em 0 0; color:var(--muted); }
+.account-heading {
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.account-heading h1 {
+  margin: 0;
+}
+.account-heading p {
+  margin: .3em 0 0;
+  color: var(--muted);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · filtros». */
-.account-filters, .account-pagination, .account-pagination nav, .row-actions { display:flex; align-items:center; gap:8px; }
-.account-filters { flex-wrap:wrap; min-width:0; margin-bottom:12px; }
+.account-filters, .account-pagination, .account-pagination nav, .row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-filters {
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-bottom: 12px;
+}
 .account-search, .account-filter {
   min-height:44px;
   display:flex;
@@ -637,9 +694,21 @@ onBeforeUnmount(() => {
   border-radius:8px;
   background:var(--account-surface);
 }
-.account-search { flex:1 1 220px; min-width:0; max-width:500px; }
-.account-search svg { flex:none; width:18px; height:18px; color:var(--muted); }
-.account-search input { width:100%; min-width:0; }
+.account-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 500px;
+}
+.account-search svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.account-search input {
+  width: 100%;
+  min-width: 0;
+}
 .account-search input, .account-filter :is(input,select) {
   min-height:42px;
   border:0;
@@ -648,8 +717,16 @@ onBeforeUnmount(() => {
   font:inherit;
 }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «cuenta · filtro». */
-.account-filter span { color:var(--muted); font-size:12px; }
-.account-new-order { align-self:flex-start; margin-inline-start:auto; margin-inline-end:76px; min-height:44px; }
+.account-filter span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.account-new-order {
+  align-self: flex-start;
+  margin-inline-start: auto;
+  margin-inline-end: 76px;
+  min-height: 44px;
+}
 .account-page-android .active-orders-heading {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
@@ -657,7 +734,9 @@ onBeforeUnmount(() => {
   gap:8px;
   margin-bottom:16px;
 }
-.account-page-android .active-orders-heading h1 { font-size:clamp(1.375rem,6.5vw,1.75rem); }
+.account-page-android .active-orders-heading h1 {
+  font-size: clamp(1.375rem,6.5vw,1.75rem);
+}
 .account-page-android .account-new-order {
   position:relative;
   isolation:isolate;
@@ -679,97 +758,320 @@ onBeforeUnmount(() => {
   border-radius:8px;
   background:#ee1025;
 }
-.account-page-android .account-new-order:hover { background:transparent; }
-.account-page-android .account-new-order:hover::before { background:#d9162a; }
-.account-page-android .account-new-order svg { width:14px; height:14px; flex:none; }
-@container sistema (max-width: 600px) {
-  .account-new-order { margin-inline-end:0; }
+.account-page-android .account-new-order:hover {
+  background: transparent;
 }
-.account-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.account-page-android .account-new-order:hover::before {
+  background: #d9162a;
+}
+.account-page-android .account-new-order svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+@container sistema (max-width: 600px) {
+  .account-new-order {
+    margin-inline-end: 0;
+  }
+}
+.account-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 16px;
+}
 /* Ajusta el tamaño y el espacio de «pedido · estado · pestañas». */
-.order-status-tabs { margin-bottom:12px; }
-.order-status-tabs .configuration-tabs { min-width:100%; --border-color:var(--border); }
-.order-status-tabs button:focus-visible { outline-offset:-4px; }
+.order-status-tabs {
+  margin-bottom: 12px;
+}
+.order-status-tabs .configuration-tabs {
+  min-width: 100%;
+  --border-color: var(--border);
+}
+.order-status-tabs button:focus-visible {
+  outline-offset: -4px;
+}
 .request-account-cancel:focus-visible,
 .prebill-close:focus-visible {
   outline:0;
   background-color:color-mix(in srgb, var(--account-accent) 22%, var(--account-surface));
 }
-.order-status-tabs button span { margin-inline-start:5px; padding:2px 6px; border-radius:10px; background:var(--account-header); }
-.order-status-tabs button[aria-selected="true"] span { background:#ffffff30; }
+.order-status-tabs button span {
+  margin-inline-start: 5px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--account-header);
+}
+.order-status-tabs button[aria-selected="true"] span {
+  background: #ffffff30;
+}
 /* Ajusta los colores y bordes de «cuenta · mesa». */
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cuenta». */
-.account-sort { display:inline-flex; align-items:center; gap:4px; min-height:32px; padding:0; border:0; color:inherit; background:transparent; font:inherit; font-weight:inherit; text-align:start; }
-.account-sort svg { width:12px; height:12px; }
-.sort-ascending svg { transform:rotate(180deg); }
+.account-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-weight: inherit;
+  text-align: start;
+}
+.account-sort svg {
+  width: 12px;
+  height: 12px;
+}
+.sort-ascending svg {
+  transform: rotate(180deg);
+}
 /* Ajusta el aspecto de «cuenta · mesa». */
 /* Ajusta el aspecto de «cuenta». */
-.account-nowrap, .account-state { white-space:nowrap; }
-.account-state { display:inline-flex; align-items:center; gap:6px; padding:5px 8px; border-radius:12px; background:var(--account-header); color:var(--account-accent); font-weight:600; }
-.account-state::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; }
-.account-state[data-state="en_preparacion"] { color:#ae2d3c; background:#ffe9ec; }
-.account-state[data-state="listo"] { color:#835100; background:#fff1d8; }
-.account-state:is([data-state="servido"], [data-state="terminado"]) { color:#176030; background:#e2f4e8; }
-.account-state[data-state="prueba"] { color:inherit; }
-/* Ajusta el tamaño y el espacio de «fila». */
-.row-actions .icon-button, .account-pagination .icon-button { width:44px; height:44px; }
-.row-actions .icon-button:disabled, .account-pagination .icon-button:disabled { opacity:.45; }
-.account-pagination { flex-wrap:wrap; justify-content:space-between; margin-top:12px; color:var(--muted); font-size:13px; }
-/* Ajusta el aspecto de «página». */
-.page-previous svg { transform:rotate(90deg); }
-.page-next svg { transform:rotate(-90deg); }
-.account-empty { margin:0; padding:20px; border:1px dashed var(--border); border-radius:10px; color:var(--muted); }
-/* Ajusta los colores y bordes, el tamaño y el espacio de «cuenta · lista». */
-.account-list { border:1px solid var(--border); border-radius:12px; padding:16px; }
-.account-list { display:grid; gap:8px; }
-/* Ajusta el tamaño y el espacio de «cuenta». */
-.account-previews { margin-top:16px; overflow-wrap:anywhere; }
-.account-previews h2 { margin:0; }
-.account-previews summary { padding:10px 0; cursor:pointer; }
-.account-previews ul { margin-block-start:0; }
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · lista». */
-.account-list small { display:block; margin-top:4px; white-space:pre-wrap; }
-.customer-account-heading { flex-wrap:nowrap; }
-.customer-account-heading h1 { min-width:0; }
-/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cuenta». */
-.account-back { display:flex; flex:none; align-items:center; gap:8px; min-height:44px; color:var(--muted); white-space:nowrap; }
-.account-back svg { transform:rotate(180deg); }
-.customer-account { display:grid; gap:14px; }
-.account-table .account-table-number { text-align:center; }
-.account-table.active-orders-table { font-size:15px; }
-.account-table.active-orders-table :is(th,td) { white-space:nowrap; }
-.account-table.active-orders-table thead th { font-size:14px; }
-.account-table.active-orders-table small { display:inline; margin:0 0 0 .45em; font-size:13px; }
-.account-table.active-orders-table .row-actions { flex-wrap:nowrap; }
-.account-table.active-orders-table tr > :is(:nth-child(7),:nth-child(8),:last-child) { text-align:center; }
-.account-table.active-orders-table tr > :is(:nth-child(7),:nth-child(8)) .account-sort,
-.account-table.active-orders-table .row-actions { justify-content:center; }
-.account-table.active-orders-table td:nth-child(8) { font-variant-numeric:tabular-nums; }
-.account-table-number .account-sort { justify-content:center; }
-.add-consumption { min-height:44px; }
-.account-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
-/* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · formulario». */
-.account-test-form { display:grid; gap:10px; margin-top:16px; }
-.account-test-form label { display:grid; gap:4px; }
-.account-test-form :is(select,input) { min-height:44px; width:100%; }
-/* Ajusta el aspecto de «cuenta · página». */
-.account-page a { text-decoration:none; }
-#request-account-description { font-size: clamp(1rem, 2vw, 1.125rem); }
-.order-prebill-summary { width: min(40rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
-.order-prebill-summary header { display: flex; align-items: start; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--border, #dfe5ef); padding-bottom: 10px; margin-bottom: 12px; }
-.order-prebill-summary header h2 { margin: 0; overflow-wrap: anywhere; }
-.order-prebill-summary header button { flex: none; width: 44px; height: 44px; }
-.order-prebill-status { display: inline-block; margin-top: 4px; border-radius: 1rem; padding: 3px 8px; background: #41a96524; }
-.order-prebill-summary footer { flex-wrap: wrap; border-top: 1px dashed var(--border, #dfe5ef); padding-top: 12px; }
-.order-prebill-summary footer button { min-height: 44px; white-space: normal; }
-.order-preview-action { border-color: #4464ae; }
-.order-print-action { border-color: #ab642e; }
-.account-page-android .order-prebill-summary { padding:12px; }
-.account-page-android .order-prebill-summary header {
-  justify-content:flex-start; margin-bottom:8px; padding-bottom:0; border-bottom:0; text-align:start;
+.account-nowrap, .account-state {
+  white-space: nowrap;
 }
-.account-page-android .order-prebill-summary header h2 { font-size:clamp(1.35rem,6vw,1.55rem); line-height:1.2; outline:none; }
-.account-page-android .order-prebill-summary :deep(.order-consumption h3) { font-size:1.0625rem; }
+.account-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: var(--account-header);
+  color: var(--account-accent);
+  font-weight: 600;
+}
+.account-state::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.account-state[data-state="en_preparacion"] {
+  color: #ae2d3c;
+  background: #ffe9ec;
+}
+.account-state[data-state="listo"] {
+  color: #835100;
+  background: #fff1d8;
+}
+.account-state:is([data-state="servido"], [data-state="terminado"]) {
+  color: #176030;
+  background: #e2f4e8;
+}
+.account-state[data-state="prueba"] {
+  color: inherit;
+}
+/* Ajusta el tamaño y el espacio de «fila». */
+.row-actions .icon-button, .account-pagination .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.row-actions .icon-button:disabled, .account-pagination .icon-button:disabled {
+  opacity: .45;
+}
+.account-pagination {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* Ajusta el aspecto de «página». */
+.page-previous svg {
+  transform: rotate(90deg);
+}
+.page-next svg {
+  transform: rotate(-90deg);
+}
+.account-empty {
+  margin: 0;
+  padding: 20px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+/* Ajusta los colores y bordes, el tamaño y el espacio de «cuenta · lista». */
+.account-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.account-list {
+  display: grid;
+  gap: 8px;
+}
+/* Ajusta el tamaño y el espacio de «cuenta». */
+.account-previews {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.account-previews h2 {
+  margin: 0;
+}
+.account-previews summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+.account-previews ul {
+  margin-block-start: 0;
+}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · lista». */
+.account-list small {
+  display: block;
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.customer-account-heading {
+  flex-wrap: nowrap;
+}
+.customer-account-heading h1 {
+  min-width: 0;
+}
+/* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cuenta». */
+.account-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.account-back svg {
+  transform: rotate(180deg);
+}
+.customer-account {
+  display: grid;
+  gap: 14px;
+}
+.account-table .account-table-number {
+  text-align: center;
+}
+.account-table.active-orders-table {
+  font-size: 15px;
+}
+.account-table.active-orders-table :is(th,td) {
+  white-space: nowrap;
+}
+.account-table.active-orders-table thead th {
+  font-size: 14px;
+}
+.account-table.active-orders-table small {
+  display: inline;
+  margin: 0 0 0 .45em;
+  font-size: 13px;
+}
+.account-table.active-orders-table .row-actions {
+  flex-wrap: nowrap;
+}
+.account-table.active-orders-table tr > :is(:nth-child(7),:nth-child(8),:last-child) {
+  text-align: center;
+}
+.account-table.active-orders-table tr > :is(:nth-child(7),:nth-child(8)) .account-sort,
+.account-table.active-orders-table .row-actions {
+  justify-content: center;
+}
+.account-table.active-orders-table td:nth-child(8) {
+  font-variant-numeric: tabular-nums;
+}
+.account-table-number .account-sort {
+  justify-content: center;
+}
+.add-consumption {
+  min-height: 44px;
+}
+.account-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* Ajusta la posición y la distribución, el tamaño y el espacio de «cuenta · formulario». */
+.account-test-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.account-test-form label {
+  display: grid;
+  gap: 4px;
+}
+.account-test-form :is(select,input) {
+  min-height: 44px;
+  width: 100%;
+}
+/* Ajusta el aspecto de «cuenta · página». */
+.account-page a {
+  text-decoration: none;
+}
+#request-account-description {
+  font-size: clamp(1rem, 2vw, 1.125rem);
+}
+.order-prebill-summary {
+  width: min(40rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}
+.order-prebill-summary header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px dashed var(--border, #dfe5ef);
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+.order-prebill-summary header h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.order-prebill-summary header button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.order-prebill-status {
+  display: inline-block;
+  margin-top: 4px;
+  border-radius: 1rem;
+  padding: 3px 8px;
+  background: #41a96524;
+}
+.order-prebill-summary footer {
+  flex-wrap: wrap;
+  border-top: 1px dashed var(--border, #dfe5ef);
+  padding-top: 12px;
+}
+.order-prebill-summary footer button {
+  min-height: 44px;
+  white-space: normal;
+}
+.order-preview-action {
+  border-color: #4464ae;
+}
+.order-print-action {
+  border-color: #ab642e;
+}
+.account-page-android .order-prebill-summary {
+  padding: 12px;
+}
+.account-page-android .order-prebill-summary header {
+  justify-content: flex-start;
+  margin-bottom: 8px;
+  padding-bottom: 0;
+  border-bottom: 0;
+  text-align: start;
+}
+.account-page-android .order-prebill-summary header h2 {
+  font-size: clamp(1.35rem,6vw,1.55rem);
+  line-height: 1.2;
+  outline: none;
+}
+.account-page-android .order-prebill-summary :deep(.order-consumption h3) {
+  font-size: 1.0625rem;
+}
 .account-page-android .order-prebill-summary footer {
   display:grid;
   grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);
@@ -780,15 +1082,30 @@ onBeforeUnmount(() => {
   border:0;
 }
 .account-page-android .order-prebill-summary footer button {
-  min-width:0; min-height:44px; padding:4px 6px; font-size:.875rem; font-weight:700; white-space:nowrap;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  font-size: .875rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 .account-page-android .order-preview-action {
-  color:var(--account-accent); background:var(--account-surface);
-  border-color:color-mix(in srgb,var(--account-accent) 35%,var(--border));
+  color: var(--account-accent);
+  background: var(--account-surface);
+  border-color: color-mix(in srgb,var(--account-accent) 35%,var(--border));
 }
-.account-page-android .order-print-action { border-color:transparent; }
-.prebill-dialog[open] { display:flex; flex-direction:column; gap:10px; }
-.prebill-dialog .command-preview-actions { gap:8px; flex-wrap:nowrap; }
+.account-page-android .order-print-action {
+  border-color: transparent;
+}
+.prebill-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.prebill-dialog .command-preview-actions {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
 .prebill-dialog .command-preview-actions :is(a,button) {
   flex:0 1 auto;
   min-width:0;
@@ -803,16 +1120,41 @@ onBeforeUnmount(() => {
   background:var(--account-surface);
   color:var(--account-accent);
 }
-.command-preview-actions a svg { width:16px; height:16px; flex:none; }
-.prebill-dialog .command-preview-actions button { width:54%; }
-.prebill-dialog .command-preview-actions .prebill-result-close { width:auto; min-width:80px; }
-.prebill-dialog header h2, .prebill-dialog p { margin:0; }
+.command-preview-actions a svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.prebill-dialog .command-preview-actions button {
+  width: 54%;
+}
+.prebill-dialog .command-preview-actions .prebill-result-close {
+  width: auto;
+  min-width: 80px;
+}
+.prebill-dialog header h2, .prebill-dialog p {
+  margin: 0;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «precuenta · páginas». */
-.prebill-pages { min-height:0; overflow:auto; display:grid; justify-items:center; gap:10px; padding:8px; background:#e9edf4; }
-.prebill-pages img { width:min(100%, 320px); height:auto; }
+.prebill-pages {
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 8px;
+  background: #e9edf4;
+}
+.prebill-pages img {
+  width: min(100%, 320px);
+  height: auto;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container sistema (max-width: 600px) {
-  .account-search { flex-basis:100%; max-width:none; }
+  .account-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
 }
 .account-page-android .order-status-tabs .configuration-tabs {
   width:100%;
@@ -824,17 +1166,32 @@ onBeforeUnmount(() => {
   font-size:.8125rem;
   white-space:normal;
 }
-.account-page-android .order-status-tabs button span { margin-inline-start:2px; padding:2px 4px; }
+.account-page-android .order-status-tabs button span {
+  margin-inline-start: 2px;
+  padding: 2px 4px;
+}
 .account-page-android .account-filters {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:6px;
   reading-flow:grid-rows;
 }
-.account-page-android .account-filters .account-search { grid-area:2 / 1 / 3 / -1; }
-.account-page-android .account-filters .account-filter { min-width:0; padding-inline:6px; gap:3px; }
-.account-page-android .account-filter :is(input,select) { flex:1; width:100%; min-width:0; }
-.account-date-filter :deep(> span) { display:none; }
+.account-page-android .account-filters .account-search {
+  grid-area: 2 / 1 / 3 / -1;
+}
+.account-page-android .account-filters .account-filter {
+  min-width: 0;
+  padding-inline: 6px;
+  gap: 3px;
+}
+.account-page-android .account-filter :is(input,select) {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+.account-date-filter :deep(> span) {
+  display: none;
+}
 .account-date-filter :deep(.calendario-entrada) {
   width:100%;
   min-height:44px;
@@ -861,23 +1218,58 @@ onBeforeUnmount(() => {
   white-space:normal;
   overflow-wrap:anywhere;
 }
-.account-page-android .active-orders-table thead th { font-size:.75rem; }
-.account-page-android .active-orders-table thead th:first-child { width:23%; }
-.account-page-android .active-orders-table thead th:nth-child(2) { width:20%; }
-.account-page-android .active-orders-table thead th:last-child { width:60px; }
-.account-page-android .active-orders-table :is(th,td):last-child { padding-inline:0; }
-.account-page-android .active-orders-table small { display:block; margin:2px 0 0; font-size:.75rem; }
-.account-page-android .active-orders-table .row-actions { gap:0; }
-.account-page-android .active-orders-table .row-actions .icon-button { width:44px; height:44px; border-color:transparent; }
-.account-page-android .customer-account-heading h1 { font-size:clamp(1.625rem,6.5vw,1.875rem); }
-.account-page-android .account-filter select:focus { outline:none; box-shadow:none; }
-.account-page-android .account-filter:has(select:focus-visible) { outline:2px solid var(--account-accent); outline-offset:-2px; }
-.account-page-android .account-preview-button {
-  display:inline-flex; align-items:center; gap:7px; min-height:44px;
-  background:color-mix(in srgb,var(--account-accent) 10%,var(--account-surface));
-  color:var(--account-accent); border:1px solid color-mix(in srgb,var(--account-accent) 38%,var(--border));
-  font-weight:700;
+.account-page-android .active-orders-table thead th {
+  font-size: .75rem;
 }
-.account-page-android .account-preview-button svg { width:18px; height:18px; }
+.account-page-android .active-orders-table thead th:first-child {
+  width: 23%;
+}
+.account-page-android .active-orders-table thead th:nth-child(2) {
+  width: 20%;
+}
+.account-page-android .active-orders-table thead th:last-child {
+  width: 60px;
+}
+.account-page-android .active-orders-table :is(th,td):last-child {
+  padding-inline: 0;
+}
+.account-page-android .active-orders-table small {
+  display: block;
+  margin: 2px 0 0;
+  font-size: .75rem;
+}
+.account-page-android .active-orders-table .row-actions {
+  gap: 0;
+}
+.account-page-android .active-orders-table .row-actions .icon-button {
+  width: 44px;
+  height: 44px;
+  border-color: transparent;
+}
+.account-page-android .customer-account-heading h1 {
+  font-size: clamp(1.625rem,6.5vw,1.875rem);
+}
+.account-page-android .account-filter select:focus {
+  outline: none;
+  box-shadow: none;
+}
+.account-page-android .account-filter:has(select:focus-visible) {
+  outline: 2px solid var(--account-accent);
+  outline-offset: -2px;
+}
+.account-page-android .account-preview-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  background: color-mix(in srgb,var(--account-accent) 10%,var(--account-surface));
+  color: var(--account-accent);
+  border: 1px solid color-mix(in srgb,var(--account-accent) 38%,var(--border));
+  font-weight: 700;
+}
+.account-page-android .account-preview-button svg {
+  width: 18px;
+  height: 18px;
+}
 </style>
 <style scoped src="../../assets/css/order-account-table.css"></style>

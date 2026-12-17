@@ -15,11 +15,23 @@ const money = value => value == null ? '—' : currency.format(value)
 const quantity = new Intl.NumberFormat('es-HN', { maximumFractionDigits:6 })
 const breakdown = computed(() => prebillBreakdown(props.order.items))
 const productCount = computed(() => props.order.items.reduce((sum, item) => sum + Number(item.cantidad), 0))
+const centavosPorLempira = 100
 const total = computed(() => {
-  if (props.order.total != null) return props.order.total
-  const items = props.order.items
-  if (!items.length || items.some(item => item.importe == null)) return null
-  return items.reduce((sum, item) => sum + Math.round(Number(item.importe) * 100), 0) / 100
+  if (props.order.total != null) {
+    return props.order.total
+  }
+
+  const consumos = props.order.items
+  if (!consumos.length || consumos.some(consumo => consumo.importe == null)) {
+    return null
+  }
+
+  // Si falta el total de la cuenta, suma los importes de las líneas redondeados por separado.
+  const totalEnCentavos = consumos.reduce((acumulado, consumo) => {
+    const importeEnCentavos = Math.round(Number(consumo.importe) * centavosPorLempira)
+    return acumulado + importeEnCentavos
+  }, 0)
+  return totalEnCentavos / centavosPorLempira
 })
 const channel = computed(() => ({ delivery: 'Delivery', pickup: 'Pickup' })[props.order.tipo] ?? 'Consumo en local')
 const commands = computed(() => props.order.comandas ?? [])
@@ -97,48 +109,167 @@ const ingredientText = items => items.map(item => item.porciones == null
 </template>
 
 <style scoped>
-.order-consumption { min-width: 0; }
-.order-consumption h3 { margin: 14px 0 10px; font-size: 1rem; }
-.order-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: 8px; margin: 0; padding: 8px; border: 1px solid var(--border, #dfe5ef); border-radius: 8px; background: var(--surface-soft, #101c3810); }
-.order-facts div { padding: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
-.order-consumption .order-details-title { margin-top:0; }
+.order-consumption {
+  min-width: 0;
+}
+.order-consumption h3 {
+  margin: 14px 0 10px;
+  font-size: 1rem;
+}
+.order-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border, #dfe5ef);
+  border-radius: 8px;
+  background: var(--surface-soft, #101c3810);
+}
+.order-facts div {
+  padding: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.order-consumption .order-details-title {
+  margin-top: 0;
+}
 .order-facts-compact {
-  grid-template-columns:minmax(0,1fr); gap:0; padding:3px 10px;
-  background:var(--account-surface,#fff);
+  grid-template-columns: minmax(0,1fr);
+  gap: 0;
+  padding: 3px 10px;
+  background: var(--account-surface,#fff);
 }
-.order-facts-compact div { display:flex; align-items:baseline; gap:8px; padding:7px 0; }
-.order-facts-compact div + div { border-top:1px solid var(--border); }
-.order-facts-review div + div { border:0; }
-.order-facts-review div { padding-block:5px; }
-.order-facts-compact dt { flex:0 0 auto; max-inline-size:50%; }
-.order-facts-compact dd { min-inline-size:0; }
-.order-facts dt, .item-note, time { color: var(--muted); font-weight: 400; }
-.order-facts dd, .order-tax dd { margin: 0; font-weight: 650; }
-.item-note { display: block; margin-top: 4px; }
-.order-commands { margin-top: 10px; }
-.order-commands summary { padding: 10px; border-radius: 8px; background: #7285a321; font-weight: 650; cursor: pointer; overflow-wrap: anywhere; }
-.order-commands ul { list-style: none; padding: 0; margin: 6px 0; }
-.order-commands li + li { margin-top: 4px; }
-.order-commands details ul, .order-commands pre { padding: 8px 12px; }
-.order-commands time { margin-inline: 8px; }
-.order-commands pre { overflow: auto; }
+.order-facts-compact div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+}
+.order-facts-compact div + div {
+  border-top: 1px solid var(--border);
+}
+.order-facts-review div + div {
+  border: 0;
+}
+.order-facts-review div {
+  padding-block: 5px;
+}
+.order-facts-compact dt {
+  flex: 0 0 auto;
+  max-inline-size: 50%;
+}
+.order-facts-compact dd {
+  min-inline-size: 0;
+}
+.order-facts dt, .item-note, time {
+  color: var(--muted);
+  font-weight: 400;
+}
+.order-facts dd, .order-tax dd {
+  margin: 0;
+  font-weight: 650;
+}
+.item-note {
+  display: block;
+  margin-top: 4px;
+}
+.order-commands {
+  margin-top: 10px;
+}
+.order-commands summary {
+  padding: 10px;
+  border-radius: 8px;
+  background: #7285a321;
+  font-weight: 650;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.order-commands ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.order-commands li + li {
+  margin-top: 4px;
+}
+.order-commands details ul, .order-commands pre {
+  padding: 8px 12px;
+}
+.order-commands time {
+  margin-inline: 8px;
+}
+.order-commands pre {
+  overflow: auto;
+}
 .order-command-row {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;
-  padding:8px 4px; border-bottom:1px solid var(--border); overflow-wrap:anywhere;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
 }
-.order-command-row time { display:block; margin:3px 0 0; font-size:.8125rem; }
+.order-command-row time {
+  display: block;
+  margin: 3px 0 0;
+  font-size: .8125rem;
+}
 .order-command-row button {
-  display:inline-flex; align-items:center; gap:5px; min-height:44px; padding:6px 8px;
-  color:var(--account-accent,#1767cb); font-weight:700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 6px 8px;
+  color: var(--account-accent,#1767cb);
+  font-weight: 700;
 }
-.order-command-row button svg { width:16px; height:16px; flex:none; }
-.order-tax { margin: 16px 0 0; padding-top: 8px; border-top: 1px dashed var(--border, #dfe5ef); }
-.order-tax div, .order-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 4px 10px; }
-.order-total { margin-top: 12px; border-radius: 8px; background: #e3102818; padding-block: 10px; font-size: 1.1rem; }
-.order-prebill-voucher { margin-top:10px; padding:9px; border:1px solid var(--border,#dfe5ef); border-radius:9px; }
-.order-prebill-voucher h3 { margin:0 0 10px; }
-.order-prebill-voucher .order-tax { margin-top:8px; padding-top:4px; }
-.order-prebill-voucher .order-tax div { padding:3px 0; }
-.prebill-product-count { font-size:.9375rem; font-weight:700; }
-.order-prebill-voucher .order-total { margin-top:7px; }
+.order-command-row button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.order-tax {
+  margin: 16px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border, #dfe5ef);
+}
+.order-tax div, .order-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 10px;
+}
+.order-total {
+  margin-top: 12px;
+  border-radius: 8px;
+  background: #e3102818;
+  padding-block: 10px;
+  font-size: 1.1rem;
+}
+.order-prebill-voucher {
+  margin-top: 10px;
+  padding: 9px;
+  border: 1px solid var(--border,#dfe5ef);
+  border-radius: 9px;
+}
+.order-prebill-voucher h3 {
+  margin: 0 0 10px;
+}
+.order-prebill-voucher .order-tax {
+  margin-top: 8px;
+  padding-top: 4px;
+}
+.order-prebill-voucher .order-tax div {
+  padding: 3px 0;
+}
+.prebill-product-count {
+  font-size: .9375rem;
+  font-weight: 700;
+}
+.order-prebill-voucher .order-total {
+  margin-top: 7px;
+}
 </style>

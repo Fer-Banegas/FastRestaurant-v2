@@ -93,9 +93,24 @@ let nextKey=0,trigger=null,readSequence=0
 let returnFocusToTrigger = true
 let extraRefreshTimer
 /* Prepara los datos de nota que usa esta operación. */
-function quickNote(text){if(notes.value.includes(text))return;const value=notes.value?notes.value+'; '+text:text;if(value.length>200){validation.value='La observación debe tener hasta 200 caracteres.';return}notes.value=value}
+function agregarObservacionRapida(texto) {
+  if (notes.value.includes(texto)) return
+
+  const observacion = notes.value ? notes.value + '; ' + texto : texto
+  if (observacion.length > 200) {
+    validation.value = 'La observación debe tener hasta 200 caracteres.'
+    return
+  }
+  notes.value = observacion
+}
 /* Restablece los datos que corresponden a composición. */
-function resetComposition(){composition.value=(product.value.ingredients||[]).map(i=>({...i,key:nextKey++}));void refreshCompositionAvailability()}
+function restablecerComposicion() {
+  composition.value = (product.value.ingredients || []).map(i => ({
+    ...i,
+    key: nextKey++
+  }));
+  void refreshCompositionAvailability();
+}
 /* Elimina los datos que corresponden a ingrediente. */
 const removalErrorKey = ref(null)
 watch(composition, () => { removalErrorKey.value = null }, { deep: true })
@@ -279,9 +294,9 @@ async function reserveQuantity(recoverSelection){
   }finally{if(sequence===reservationSequence)reserving.value=false}
 }
 /* Prepara los datos de cantidad que usa esta operación. */
-function adjustQuantity(amount){
-  quantity.value=Math.min(99,Math.max(minimumQuantity.value,Number(quantity.value)+amount))
-  void reserveQuantity()
+function ajustarCantidad(amount) {
+  quantity.value = Math.min(99, Math.max(minimumQuantity.value, Number(quantity.value) + amount));
+  void reserveQuantity();
 }
 
 /* Mantiene al día los datos de unidad, precio cuando cambia la información de la que dependen. */
@@ -337,26 +352,29 @@ function currentSelection(){
     price:unitPrice.value,summary:currentSummary.value}
 }
 
-function activateDish(index){
-  ingredientsOpen.value=!reviewingBatch.value
-  notesOpen.value=ingredientsOpen.value
-  activeDish.value=index
-  const dish=dishes.value[index]
-  composition.value=(dish?.composition??product.value.ingredients??[]).map(i=>({...i,key:nextKey++}))
-  optionIds.value=[...(dish?.optionIds??[])]
-  notes.value=dish?.notes??''
-  reservedComposition.value=''
-  recipeAvailability.value=null
-  const refreshed=refreshCompositionAvailability()
-  if(!reviewingBatch.value)nextTick(()=>ingredientsHeading.value?.focus())
-  return refreshed
+function activarPlatillo(index) {
+  ingredientsOpen.value = !reviewingBatch.value;
+  notesOpen.value = ingredientsOpen.value;
+  activeDish.value = index;
+  const dish = dishes.value[index];
+  composition.value = (dish?.composition ?? product.value.ingredients ?? []).map(i => ({
+    ...i,
+    key: nextKey++
+  }));
+  optionIds.value = [...(dish?.optionIds ?? [])];
+  notes.value = dish?.notes ?? '';
+  reservedComposition.value = '';
+  recipeAvailability.value = null;
+  const refreshed = refreshCompositionAvailability();
+  if (!reviewingBatch.value) nextTick(() => ingredientsHeading.value?.focus());
+  return refreshed;
 }
 
 function switchDish(index){
   if(!reviewingBatch.value||reserving.value||availabilityPending.value)return
   reviewingBatch.value=false
   editingBatchDish.value=true
-  activateDish(index)
+  activarPlatillo(index)
 }
 
 function addDish(){
@@ -364,7 +382,7 @@ function addDish(){
   dishes.value.push(null)
   reviewingBatch.value=false
   editingBatchDish.value=false
-  void activateDish(dishes.value.length-1)
+  void activarPlatillo(dishes.value.length-1)
 }
 
 async function copyDish(index){
@@ -373,10 +391,10 @@ async function copyDish(index){
   const previous=activeDish.value
   batch.push({...batch[index]})
   const copied=batch.length-1
-  if(await activateDish(copied)||batch!==dishes.value||!dialog.value?.open)return
+  if(await activarPlatillo(copied)||batch!==dishes.value||!dialog.value?.open)return
   const message=validation.value||availabilityError.value||'No hay suficientes insumos para copiar este platillo.'
   batch.pop()
-  await activateDish(previous)
+  await activarPlatillo(previous)
   if(batch===dishes.value&&dialog.value?.open)validation.value=message
 }
 
@@ -393,7 +411,7 @@ function backToBatch(){
   if(reserving.value||availabilityPending.value||!dishes.value.some(Boolean))return
   if(!editingBatchDish.value)dishes.value.splice(activeDish.value,1)
   reviewingBatch.value=true
-  void activateDish(Math.min(activeDish.value,dishes.value.length-1))
+  void activarPlatillo(Math.min(activeDish.value,dishes.value.length-1))
   focusBatch()
 }
 
@@ -402,7 +420,7 @@ function removeDish(index){
   if(index!==activeDish.value)dishes.value[activeDish.value]=currentSelection()
   dishes.value.splice(index,1)
   const next=index<activeDish.value?activeDish.value-1:Math.min(activeDish.value,dishes.value.length-1)
-  activateDish(next)
+  activarPlatillo(next)
 }
 
 const savingSelection=ref(false)
@@ -478,7 +496,7 @@ defineExpose({open})
         </div>
         <p v-if="reserving || availabilityPending" role="status">{{ reserving ? 'Confirmando apartado…' : 'Calculando disponibilidad…' }}</p>
         <p v-if="availabilityError" class="field-error" role="alert">{{ availabilityError }} <button type="button" class="text-button" @click="refreshCompositionAvailability">Reintentar</button></p>
-        <div v-if="isDrink" class="modal-quantity"><label for="product-quantity">Cantidad</label><div class="quantity-control"><button type="button" :disabled="reserving || quantity<=minimumQuantity" aria-label="Disminuir cantidad del producto" @click="adjustQuantity(-1)"><IconoAplicacion name="minus" /></button><input id="product-quantity" v-model.number="quantity" :disabled="reserving" type="number" @change="reserveQuantity()" :min="minimumQuantity" max="99" step="1" inputmode="numeric" :aria-invalid="Boolean(validation)"><button type="button" :disabled="reserving || availabilityPending || Boolean(availabilityError) || quantity>=99 || (recipeAvailability !== null && (reserve ? selectionConfirmed && availableAfterSelection === 0 : quantity >= recipeAvailability.capacity))" aria-label="Aumentar cantidad del producto" @click="adjustQuantity(1)"><IconoAplicacion name="plus" /></button></div></div>
+        <div v-if="isDrink" class="modal-quantity"><label for="product-quantity">Cantidad</label><div class="quantity-control"><button type="button" :disabled="reserving || quantity<=minimumQuantity" aria-label="Disminuir cantidad del producto" @click="ajustarCantidad(-1)"><IconoAplicacion name="minus" /></button><input id="product-quantity" v-model.number="quantity" :disabled="reserving" type="number" @change="reserveQuantity()" :min="minimumQuantity" max="99" step="1" inputmode="numeric" :aria-invalid="Boolean(validation)"><button type="button" :disabled="reserving || availabilityPending || Boolean(availabilityError) || quantity>=99 || (recipeAvailability !== null && (reserve ? selectionConfirmed && availableAfterSelection === 0 : quantity >= recipeAvailability.capacity))" aria-label="Aumentar cantidad del producto" @click="ajustarCantidad(1)"><IconoAplicacion name="plus" /></button></div></div>
         <div v-if="drinkStockShortage || (!isDrink && hasMarkedShortages)" class="composition-stock-alert" role="alert">
           <IconoAplicacion name="warning" />
           <div>
@@ -528,7 +546,7 @@ defineExpose({open})
             <div class="dish-disclosure-clip">
               <div class="dish-composition-content">
                 <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-                <header v-if="!hasRecipe || changes.length"><p v-if="!hasRecipe">Este producto no tiene una receta configurada.</p><button v-if="changes.length" :disabled="reserving" type="button" class="composition-reset" @click="resetComposition">Restablecer</button></header>
+                <header v-if="!hasRecipe || changes.length"><p v-if="!hasRecipe">Este producto no tiene una receta configurada.</p><button v-if="changes.length" :disabled="reserving" type="button" class="composition-reset" @click="restablecerComposicion">Restablecer</button></header>
                 <div class="composition-table-wrap">
                   <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
                   <table class="composition-table"><thead><tr><th>Ingrediente</th><th class="composition-portions">Porciones</th><th v-if="!reserve || hasRecipe">Acciones</th></tr></thead>
@@ -599,7 +617,7 @@ defineExpose({open})
           <div id="dish-notes-panel" class="dish-disclosure-panel" :class="{expanded:notesOpen}" :inert="!notesOpen">
             <div class="dish-disclosure-clip">
               <div class="dish-composition-content">
-                <div class="quick-notes" role="group" aria-label="Observaciones frecuentes"><button v-for="text in ['Salsa aparte','Sin sal','Bien cocido']" :key="text" type="button" :disabled="notes.includes(text)" @click="quickNote(text)">{{ text }}</button></div>
+                <div class="quick-notes" role="group" aria-label="Observaciones frecuentes"><button v-for="text in ['Salsa aparte','Sin sal','Bien cocido']" :key="text" type="button" :disabled="notes.includes(text)" @click="agregarObservacionRapida(text)">{{ text }}</button></div>
                 <textarea id="product-notes" v-model="notes" aria-label="Observaciones adicionales" maxlength="200" rows="3" placeholder="Ej. Sin cebolla" />
                 <div class="notes-count">{{ notes.length }}/200</div>
               </div>
@@ -671,21 +689,78 @@ defineExpose({open})
 </template>
 
 <style scoped>
+/* Composición del diálogo y variantes de personalización por pantalla. */
 /* Ajusta el tamaño y el espacio de «producto · opciones · ventana». */
 .product-options-dialog,
-.ingredient-replacement-dialog{width:min(720px, calc(100% - 24px));max-width:none}
-.product-options-dialog{max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));box-sizing:border-box;overflow:hidden;padding:0;border-radius:20px;--dialog-spacing:clamp(14px, 3vw, 24px);--custom-surface:#fff;--custom-field:#f5f7fb;--custom-border:#dce3ee;--custom-text:#26364e;--custom-muted:#5c6b82}
-.product-options-dialog.drink-options-dialog{width:min(504px, calc(100% - 24px))}
-.product-options-dialog.dish-review-dialog{width:min(576px, calc(100% - 24px))}
-.product-options-dialog:focus{outline:none}
+.ingredient-replacement-dialog {
+  width: min(720px, calc(100% - 24px));
+  max-width: none;
+}
+.product-options-dialog {
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 20px;
+  --dialog-spacing: clamp(14px, 3vw, 24px);
+  --custom-surface: #fff;
+  --custom-field: #f5f7fb;
+  --custom-border: #dce3ee;
+  --custom-text: #26364e;
+  --custom-muted: #5c6b82;
+}
+.product-options-dialog.drink-options-dialog {
+  width: min(504px, calc(100% - 24px));
+}
+.product-options-dialog.dish-review-dialog {
+  width: min(576px, calc(100% - 24px));
+}
+.product-options-dialog:focus {
+  outline: none;
+}
 /* Ajusta el aspecto de «lote». */
-#dish-batch-title:focus{outline:none}
-.dish-batch{display:grid;gap:8px;margin-top:16px}
-.dish-batch h3{margin:0;font-size:15px}
-.dish-batch ul{display:grid;gap:6px;list-style:none;padding:0;margin:0}
-.dish-batch li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:6px;border:1px solid var(--custom-border);border-radius:10px;background:var(--custom-field)}
-.dish-batch-item{display:grid;gap:3px;flex:1 1 120px;min-width:0;padding:7px 10px;overflow-wrap:anywhere;color:var(--custom-text)}
-.dish-batch-item small{color:var(--custom-muted)}
+#dish-batch-title:focus {
+  outline: none;
+}
+.dish-batch {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.dish-batch h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.dish-batch ul {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.dish-batch li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--custom-border);
+  border-radius: 10px;
+  background: var(--custom-field);
+}
+.dish-batch-item {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+  color: var(--custom-text);
+}
+.dish-batch-item small {
+  color: var(--custom-muted);
+}
 .dish-batch-button {
   min-height: 44px;
   padding: 8px 14px;
@@ -696,10 +771,25 @@ defineExpose({open})
   font-weight: 600;
 }
 /* Ajusta el aspecto de «lote · botón». */
-.dish-batch-button:disabled { opacity: .55; }
-.dish-batch-row-actions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
-.dish-batch-edit{display:inline-flex;align-items:center;gap:6px}
-.dish-batch-edit svg{width:16px;height:16px;flex:none}
+.dish-batch-button:disabled {
+  opacity: .55;
+}
+.dish-batch-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.dish-batch-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dish-batch-edit svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .dish-batch-copy,.dish-batch-edit {
   flex: none;
   --batch-button-border: #bfd4f5;
@@ -716,39 +806,138 @@ defineExpose({open})
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (hover: hover) {
   /* Ajusta los colores y bordes de «lote · botón». */
-  .dish-batch-button:not(:disabled):hover { background: var(--batch-button-hover); }
+  .dish-batch-button:not(:disabled):hover {
+    background: var(--batch-button-hover);
+  }
 }
-.dish-batch-remove{display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--custom-border);border-radius:8px;background:var(--custom-field);color:var(--custom-text)}
-.dish-batch-remove svg{width:18px;height:18px}
-.dish-batch-actions{display:flex;flex-wrap:wrap;gap:8px}
+.dish-batch-remove {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--custom-border);
+  border-radius: 8px;
+  background: var(--custom-field);
+  color: var(--custom-text);
+}
+.dish-batch-remove svg {
+  width: 18px;
+  height: 18px;
+}
+.dish-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «receta». */
-.recipe-availability{display:grid;gap:4px;margin-top:16px;padding:10px 12px;border-inline-start:3px solid #269366;border-radius:8px;background:var(--custom-field);color:var(--custom-text);font-size:14px;line-height:1.45}
-.recipe-availability-low{border-inline-start-color:#d38b2b}
-.recipe-availability span{color:var(--custom-muted)}
+.recipe-availability {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid #269366;
+  border-radius: 8px;
+  background: var(--custom-field);
+  color: var(--custom-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.recipe-availability-low {
+  border-inline-start-color: #d38b2b;
+}
+.recipe-availability span {
+  color: var(--custom-muted);
+}
 /* Ajusta los colores y bordes de «producto · opciones · ventana». */
-.product-options-dialog::backdrop{background:#101b3266;backdrop-filter:blur(4px)}
-.product-customization{display:flex;flex-direction:column;max-height:calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
-.product-dialog-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--dialog-spacing)}
+.product-options-dialog::backdrop {
+  background: #101b3266;
+  backdrop-filter: blur(4px);
+}
+.product-customization {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.product-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--dialog-spacing);
+}
 /* Ajusta el tamaño y el espacio de «producto · opciones · ventana». */
-.product-options-dialog.ingredient-editor-dialog{height:630px}
-.ingredient-editor-dialog .product-customization{height:100%}
+.product-options-dialog.ingredient-editor-dialog {
+  height: 630px;
+}
+.ingredient-editor-dialog .product-customization {
+  height: 100%;
+}
 .ingredient-editor-dialog .product-dialog-body{
   flex:1;
   scrollbar-gutter:stable;
   overflow-anchor:none;
 }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «producto · opciones · ventana». */
-.product-options-dialog .product-dialog-header{position:relative;grid-template-columns:clamp(64px,14vw,112px) minmax(0,1fr);align-items:center;gap:clamp(10px,2.5vw,18px);padding:0 48px 0 0}
-.product-dialog-header > :deep(.menu-photo){width:100%;height:auto;aspect-ratio:1;align-self:start;border-radius:14px}
-.product-dialog-intro{min-width:0;overflow-wrap:anywhere}
+.product-options-dialog .product-dialog-header {
+  position: relative;
+  grid-template-columns: clamp(64px,14vw,112px) minmax(0,1fr);
+  align-items: center;
+  gap: clamp(10px,2.5vw,18px);
+  padding: 0 48px 0 0;
+}
+.product-dialog-header > :deep(.menu-photo) {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  align-self: start;
+  border-radius: 14px;
+}
+.product-dialog-intro {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* Ajusta el tamaño y el espacio de «producto · opciones · ventana». */
-.product-options-dialog .product-dialog-header h2{max-width:none;margin:0;font-size:clamp(20px,4vw,30px);line-height:1.12;letter-spacing:-.025em}
-.product-dialog-intro strong{display:block;margin-top:8px;font-size:18px}
-.product-dialog-intro small,.product-unit{color:var(--custom-muted);font-size:13px;font-weight:500}
-.product-dialog-intro p{margin:6px 0 0;color:var(--custom-muted);font-size:14px;line-height:1.45}
-.product-dialog-header .dialog-close{right:0;top:0;width:44px;height:44px;border:1px solid var(--custom-border);border-radius:12px;background:var(--custom-field);color:var(--custom-muted)}
+.product-options-dialog .product-dialog-header h2 {
+  max-width: none;
+  margin: 0;
+  font-size: clamp(20px,4vw,30px);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+.product-dialog-intro strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 18px;
+}
+.product-dialog-intro small,.product-unit {
+  color: var(--custom-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.product-dialog-intro p {
+  margin: 6px 0 0;
+  color: var(--custom-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.product-dialog-header .dialog-close {
+  right: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--custom-border);
+  border-radius: 12px;
+  background: var(--custom-field);
+  color: var(--custom-muted);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «composición». */
-.dish-composition{margin:20px 0;border:1px solid var(--custom-border);border-radius:14px;background:var(--custom-surface);color:var(--custom-text)}
+.dish-composition {
+  margin: 20px 0;
+  border: 1px solid var(--custom-border);
+  border-radius: 14px;
+  background: var(--custom-surface);
+  color: var(--custom-text);
+}
 .dish-disclosure-toggle {
   display:flex;
   align-items:center;
@@ -765,13 +954,35 @@ defineExpose({open})
   cursor:pointer;
   font-size:18px;
 }
-.dish-disclosure-toggle svg{width:18px;height:18px;flex:none}
-.dish-disclosure-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
-.dish-disclosure-panel{display:grid;grid-template-rows:minmax(0,0fr);opacity:0;visibility:hidden}
-.dish-disclosure-panel.expanded{grid-template-rows:minmax(0,1fr);opacity:1;visibility:visible}
-.dish-disclosure-clip{min-height:0;overflow:hidden}
+.dish-disclosure-toggle svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.dish-disclosure-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.dish-disclosure-panel {
+  display: grid;
+  grid-template-rows: minmax(0,0fr);
+  opacity: 0;
+  visibility: hidden;
+}
+.dish-disclosure-panel.expanded {
+  grid-template-rows: minmax(0,1fr);
+  opacity: 1;
+  visibility: visible;
+}
+.dish-disclosure-clip {
+  min-height: 0;
+  overflow: hidden;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «composición · contenido». */
-.dish-composition-content{display:grid;gap:12px;padding:0 16px 16px}
+.dish-composition-content {
+  display: grid;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (prefers-reduced-motion: no-preference) {
   /* Ajusta el aspecto de «composición». */
@@ -788,19 +999,87 @@ defineExpose({open})
       visibility var(--disclosure-duration);
   }
 }
-.dish-composition-content > header{display:flex;flex-wrap:wrap;gap:12px;align-items:start;justify-content:flex-end}
-.dish-composition-content > header p{margin-inline-end:auto}
-.dish-composition p{font-size:14px;line-height:1.45;margin:0;color:var(--custom-muted)}
+.dish-composition-content > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: start;
+  justify-content: flex-end;
+}
+.dish-composition-content > header p {
+  margin-inline-end: auto;
+}
+.dish-composition p {
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 0;
+  color: var(--custom-muted);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «composición». */
-.composition-state{font-size:12px;white-space:nowrap;border-radius:20px;padding:5px 9px;background:#2864b815;color:var(--custom-text)}
-.composition-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 44px;gap:8px;align-items:end}
-.composition-row label{display:grid;gap:6px;font-size:14px;min-width:0}
-.composition-row :is(select,input){box-sizing:border-box;width:100%;min-width:0;height:44px;padding:8px 10px;border:1px solid var(--custom-border);border-radius:8px;font:inherit;font-size:16px;background:var(--custom-field);color:var(--custom-text)}
-.composition-row select option{background:var(--custom-field);color:var(--custom-text)}
+.composition-state {
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: 20px;
+  padding: 5px 9px;
+  background: #2864b815;
+  color: var(--custom-text);
+}
+.composition-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 90px 44px;
+  gap: 8px;
+  align-items: end;
+}
+.composition-row label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  min-width: 0;
+}
+.composition-row :is(select,input) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--custom-border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+  background: var(--custom-field);
+  color: var(--custom-text);
+}
+.composition-row select option {
+  background: var(--custom-field);
+  color: var(--custom-text);
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «composición». */
-.composition-remove{height:44px;border:1px solid #df234130;border-radius:8px;color:#df2341;background:#df23410c;display:grid;place-items:center}.composition-remove svg{width:19px;height:19px}
-.composition-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.composition-actions button,.composition-retry{min-height:44px;font:inherit;font-size:14px}
-.composition-actions svg{width:17px;height:17px}
+.composition-remove {
+  height: 44px;
+  border: 1px solid #df234130;
+  border-radius: 8px;
+  color: #df2341;
+  background: #df23410c;
+  display: grid;
+  place-items: center;
+}.composition-remove svg {
+  width: 19px;
+  height: 19px;
+}
+.composition-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}.composition-actions button,.composition-retry {
+  min-height: 44px;
+  font: inherit;
+  font-size: 14px;
+}
+.composition-actions svg {
+  width: 17px;
+  height: 17px;
+}
 .composition-actions .composition-add {
   display: inline-flex;
   align-items: center;
@@ -813,46 +1092,179 @@ defineExpose({open})
   font-weight: 600;
 }
 /* Ajusta el aspecto de «composición». */
-.composition-add:disabled { opacity: .55; }
+.composition-add:disabled {
+  opacity: .55;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (hover: hover) {
   /* Ajusta los colores y bordes de «composición». */
-  .composition-add:not(:disabled):hover { background: var(--extra-hover, #d5efe3); }
+  .composition-add:not(:disabled):hover {
+    background: var(--extra-hover, #d5efe3);
+  }
 }
-.composition-reset,.composition-retry{background:none;border:0;color:#2864b8;text-decoration:underline;cursor:pointer}
-.quick-notes{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.quick-notes button{min-height:36px;padding:7px 12px;border-radius:18px;border:1px solid var(--custom-border);background:var(--custom-field);color:var(--custom-text);font:inherit;font-size:13px}.quick-notes button:disabled{opacity:.55}
+.composition-reset,.composition-retry {
+  background: none;
+  border: 0;
+  color: #2864b8;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.quick-notes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}.quick-notes button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--custom-border);
+  background: var(--custom-field);
+  color: var(--custom-text);
+  font: inherit;
+  font-size: 13px;
+}.quick-notes button:disabled {
+  opacity: .55;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «composición». */
-.composition-summary{padding:12px;border-radius:8px;background:#2864b80d;font-size:14px;line-height:1.5}.composition-summary .composition-change-list{list-style:none;margin:6px 0;padding:0}
-.composition-change-list li{padding-block:4px}
-.composition-change-list li + li{border-top:1px solid var(--custom-border)}
-.composition-substitution{display:grid;grid-template-columns:minmax(0,2fr) auto minmax(0,3fr);gap:8px;align-items:baseline;overflow-wrap:anywhere}
-.composition-substitution > span:first-child{color:var(--custom-muted)}.composition-summary small{color:var(--custom-muted)}
+.composition-summary {
+  padding: 12px;
+  border-radius: 8px;
+  background: #2864b80d;
+  font-size: 14px;
+  line-height: 1.5;
+}.composition-summary .composition-change-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.composition-change-list li {
+  padding-block: 4px;
+}
+.composition-change-list li + li {
+  border-top: 1px solid var(--custom-border);
+}
+.composition-substitution {
+  display: grid;
+  grid-template-columns: minmax(0,2fr) auto minmax(0,3fr);
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.composition-substitution > span:first-child {
+  color: var(--custom-muted);
+}.composition-summary small {
+  color: var(--custom-muted);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «producto · opciones · ventana». */
-.product-options-dialog textarea{box-sizing:border-box;width:100%;font:inherit;font-size:16px;background:var(--custom-field);color:var(--custom-text);border:1px solid var(--custom-border);border-radius:8px;padding:12px;line-height:1.45}
-.product-options-dialog .modal-quantity{margin:16px 0 0;padding:8px 12px;border-radius:12px;background:var(--custom-field)}
-.product-options-dialog .modal-quantity label{font-size:15px}
-.product-options-dialog .quantity-control{min-width:0;height:auto;gap:4px;overflow:visible}
-.product-options-dialog .quantity-control button,.product-options-dialog .quantity-control input{min-width:44px;min-height:44px;box-sizing:border-box}
-.product-options-dialog .quantity-control input{width:50px}
-.product-options-dialog :is(button,input,select,textarea):focus-visible{outline:2px solid #2864b8;outline-offset:2px}
+.product-options-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  background: var(--custom-field);
+  color: var(--custom-text);
+  border: 1px solid var(--custom-border);
+  border-radius: 8px;
+  padding: 12px;
+  line-height: 1.45;
+}
+.product-options-dialog .modal-quantity {
+  margin: 16px 0 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--custom-field);
+}
+.product-options-dialog .modal-quantity label {
+  font-size: 15px;
+}
+.product-options-dialog .quantity-control {
+  min-width: 0;
+  height: auto;
+  gap: 4px;
+  overflow: visible;
+}
+.product-options-dialog .quantity-control button,.product-options-dialog .quantity-control input {
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.product-options-dialog .quantity-control input {
+  width: 50px;
+}
+.product-options-dialog :is(button,input,select,textarea):focus-visible {
+  outline: 2px solid #2864b8;
+  outline-offset: 2px;
+}
 /* Ajusta el tamaño y el espacio de «producto · notas». */
-.product-notes .quick-notes{margin:0 0 10px}
-.product-notes .quick-notes button{min-height:44px}
-.product-notes .notes-count{color:var(--custom-muted);font-size:12px}
+.product-notes .quick-notes {
+  margin: 0 0 10px;
+}
+.product-notes .quick-notes button {
+  min-height: 44px;
+}
+.product-notes .notes-count {
+  color: var(--custom-muted);
+  font-size: 12px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «producto · ventana». */
-.product-dialog-footer{flex:none;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px var(--dialog-spacing);background:var(--custom-field);border-top:1px solid var(--custom-border)}
-.product-dialog-total{display:grid;gap:2px;margin:0;font-size:12px;color:var(--custom-muted)}
-.product-dialog-total strong{font-size:22px;color:var(--custom-text);font-variant-numeric:tabular-nums}
+.product-dialog-footer {
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px var(--dialog-spacing);
+  background: var(--custom-field);
+  border-top: 1px solid var(--custom-border);
+}
+.product-dialog-total {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--custom-muted);
+}
+.product-dialog-total strong {
+  font-size: 22px;
+  color: var(--custom-text);
+  font-variant-numeric: tabular-nums;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «producto · precio». */
-.product-price-comparison{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
-.product-dialog-intro .product-price-comparison{margin-top:8px}
-.product-dialog-intro .product-price-comparison strong{margin:0}
+.product-price-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.product-dialog-intro .product-price-comparison {
+  margin-top: 8px;
+}
+.product-dialog-intro .product-price-comparison strong {
+  margin: 0;
+}
 /* Ajusta los colores y bordes de «producto · precio». */
-.product-price-comparison del{color:var(--custom-muted)}
-.product-price-comparison .adjusted-price{color:var(--adjusted-price,#c81d34);font-weight:700}
-.product-dialog-actions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
-.product-dialog-actions button{min-height:44px;padding:8px 14px;font-size:14px}
-.product-dialog-actions .primary-button{flex:1 0 auto}
+.product-price-comparison del {
+  color: var(--custom-muted);
+}
+.product-price-comparison .adjusted-price {
+  color: var(--adjusted-price,#c81d34);
+  font-weight: 700;
+}
+.product-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+.product-dialog-actions button {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 14px;
+}
+.product-dialog-actions .primary-button {
+  flex: 1 0 auto;
+}
 .android-product-dialog .product-inline-total{
  margin-top:12px;
  padding:8px 12px;
@@ -860,31 +1272,66 @@ defineExpose({open})
  border-radius:10px;
  background:var(--custom-field);
 }
-.android-product-dialog .product-dialog-footer{padding-block:6px;background:var(--custom-surface)}
-.android-product-dialog .product-dialog-actions{flex:1 1 100%;justify-content:flex-end}
-.android-product-dialog .product-dialog-actions button{min-height:40px;padding:4px 8px;font-size:13px}
-.android-product-dialog .product-dialog-actions :is(.primary-button,.secondary-button){flex:0 1 auto}
+.android-product-dialog .product-dialog-footer {
+  padding-block: 6px;
+  background: var(--custom-surface);
+}
+.android-product-dialog .product-dialog-actions {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+.android-product-dialog .product-dialog-actions button {
+  min-height: 40px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.android-product-dialog .product-dialog-actions :is(.primary-button,.secondary-button) {
+  flex: 0 1 auto;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:480px){
  /* Ajusta el aspecto de «lote». */
- .dish-batch-item{flex-basis:100%}
- .dish-disclosure-toggle{padding-inline:10px}
- .dish-composition-content{padding-inline:10px}
+ .dish-batch-item {
+    flex-basis: 100%;
+  }
+ .dish-disclosure-toggle {
+    padding-inline: 10px;
+  }
+ .dish-composition-content {
+    padding-inline: 10px;
+  }
  /* Ajusta la posición y la distribución de «composición · fila». */
- .composition-row{grid-template-columns:minmax(0,1fr) 72px 44px}
- .product-dialog-actions{flex:1 1 100%}
- .product-dialog-actions button{padding-inline:9px}
+ .composition-row {
+    grid-template-columns: minmax(0,1fr) 72px 44px;
+  }
+ .product-dialog-actions {
+    flex: 1 1 100%;
+  }
+ .product-dialog-actions button {
+    padding-inline: 9px;
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-height:420px){
  /* Ajusta el tamaño y el espacio de «producto · ventana». */
- .product-dialog-footer{padding-block:6px}
+ .product-dialog-footer {
+    padding-block: 6px;
+  }
 }
 </style>
 <style>
 /* Ajusta el aspecto de «producto · opciones · ventana». */
-html[data-theme="dark"] .product-options-dialog{--custom-surface:#252b39;--custom-field:#202632;--custom-border:#4b5870;--custom-text:#edf1f9;--custom-muted:#b1bfd4;--adjusted-price:#ff9aa9}
-html[data-theme="dark"] .product-options-dialog :is(.composition-reset,.composition-retry){color:#96baff}
+html[data-theme="dark"] .product-options-dialog {
+  --custom-surface: #252b39;
+  --custom-field: #202632;
+  --custom-border: #4b5870;
+  --custom-text: #edf1f9;
+  --custom-muted: #b1bfd4;
+  --adjusted-price: #ff9aa9;
+}
+html[data-theme="dark"] .product-options-dialog :is(.composition-reset,.composition-retry) {
+  color: #96baff;
+}
 html[data-theme="dark"] .product-options-dialog :is(.dish-batch-copy,.dish-batch-edit) {
   --batch-button-border: #40609a;
   --batch-button-background: #233957;
@@ -907,33 +1354,186 @@ html[data-theme="dark"] .product-options-dialog .composition-add {
 
 <style scoped>
 /* Ajusta los colores y bordes, el tamaño y el espacio de «composición · mesa». */
-.composition-table-wrap{min-width:0;overflow:auto;border:1px solid var(--custom-border);border-radius:9px}
-.composition-table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;table-layout:auto}
-.composition-table th{font-size:12px;font-weight:600;color:var(--custom-muted);background:var(--custom-field)}
-.composition-table :is(th,td){padding:10px 12px;vertical-align:middle}.composition-table tr+tr td{border-top:1px solid var(--custom-border)}
-.composition-table td:first-child{overflow-wrap:anywhere;min-width:0}.composition-table td strong{font-weight:500}
+.composition-table-wrap {
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--custom-border);
+  border-radius: 9px;
+}
+.composition-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+  table-layout: auto;
+}
+.composition-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--custom-muted);
+  background: var(--custom-field);
+}
+.composition-table :is(th,td) {
+  padding: 10px 12px;
+  vertical-align: middle;
+}.composition-table tr+tr td {
+  border-top: 1px solid var(--custom-border);
+}
+.composition-table td:first-child {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}.composition-table td strong {
+  font-weight: 500;
+}
 /* Ajusta el tamaño y el espacio de «composición». */
-.composition-portions{width:65px;text-align:center}.composition-actions-cell{white-space:nowrap;width:180px}
-.composition-actions-cell button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:7px 9px;border:1px solid var(--custom-border);border-radius:7px;font:inherit;font-size:12px;background:var(--custom-field);cursor:pointer}.composition-actions-cell button+button{margin-left:6px}
-.composition-actions-cell svg{width:15px;height:15px}/* Ajusta los colores y bordes de «composición». */ .composition-change{color:#2864b8}.composition-delete{color:#df2341}.composition-mobile-portions{display:none}/* Ajusta los colores y bordes de «composición». */ .composition-empty{text-align:center;color:var(--custom-muted)}
-.composition-actions-cell button{min-height:44px}
+.composition-portions {
+  width: 65px;
+  text-align: center;
+}.composition-actions-cell {
+  white-space: nowrap;
+  width: 180px;
+}
+.composition-actions-cell button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 7px 9px;
+  border: 1px solid var(--custom-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--custom-field);
+  cursor: pointer;
+}.composition-actions-cell button+button {
+  margin-left: 6px;
+}
+.composition-actions-cell svg {
+  width: 15px;
+  height: 15px;
+}/* Ajusta los colores y bordes de «composición». */ .composition-change {
+  color: #2864b8;
+}.composition-delete {
+  color: #df2341;
+}.composition-mobile-portions {
+  display: none;
+}/* Ajusta los colores y bordes de «composición». */ .composition-empty {
+  text-align: center;
+  color: var(--custom-muted);
+}
+.composition-actions-cell button {
+  min-height: 44px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (hover:hover) {
  /* Ajusta el aspecto de «composición». */
- .composition-actions-cell button:hover,.product-dialog-header .dialog-close:hover{border-color:currentColor}
+ .composition-actions-cell button:hover,.product-dialog-header .dialog-close:hover {
+    border-color: currentColor;
+  }
 }
-.ingredient-replacement-dialog{box-sizing:border-box;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:hidden;padding:0;--replacement-spacing:24px;border:1px solid var(--custom-border,#d6deeb);border-radius:16px;background:var(--custom-surface,#fff);color:var(--custom-text,#26364e);--custom-border:#d6deeb;--custom-surface:#fff;--custom-field:#f8fafc;--custom-text:#26364e;--custom-muted:#6f7d93}
-.ingredient-replacement-dialog::backdrop{background:#080e1b80;backdrop-filter:blur(3px)}
+.ingredient-replacement-dialog {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow: hidden;
+  padding: 0;
+  --replacement-spacing: 24px;
+  border: 1px solid var(--custom-border,#d6deeb);
+  border-radius: 16px;
+  background: var(--custom-surface,#fff);
+  color: var(--custom-text,#26364e);
+  --custom-border: #d6deeb;
+  --custom-surface: #fff;
+  --custom-field: #f8fafc;
+  --custom-text: #26364e;
+  --custom-muted: #6f7d93;
+}
+.ingredient-replacement-dialog::backdrop {
+  background: #080e1b80;
+  backdrop-filter: blur(3px);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con replacement-body. */
-.replacement-body > header{position:relative;padding-right:44px;margin-bottom:18px}.ingredient-replacement-dialog h2{font-size:24px;margin:0 0 6px}.ingredient-replacement-dialog p{font-size:14px;line-height:1.5;color:var(--custom-muted)}
+.replacement-body > header {
+  position: relative;
+  padding-right: 44px;
+  margin-bottom: 18px;
+}.ingredient-replacement-dialog h2 {
+  font-size: 24px;
+  margin: 0 0 6px;
+}.ingredient-replacement-dialog p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--custom-muted);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «búsqueda». */
-.extra-search{display:grid;gap:6px;font-size:14px;margin-bottom:16px}.extra-search input{box-sizing:border-box;width:100%;min-height:44px;border:1px solid var(--custom-border);border-radius:8px;padding:10px 12px;font:inherit;font-size:16px;background:var(--custom-field);color:var(--custom-text)}
+.extra-search {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  margin-bottom: 16px;
+}.extra-search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--custom-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  background: var(--custom-field);
+  color: var(--custom-text);
+}
 .extra-search input:focus-visible {
   outline: 2px solid var(--custom-muted);
   outline-offset: 1px;
 }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con extra-matrix. */
-.extra-matrix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.extra-card{display:flex;flex-direction:column;min-width:0;gap:8px;padding:10px;border:1px solid var(--custom-border);border-radius:12px;background:var(--custom-field);color:var(--custom-text);text-align:left;font:inherit;cursor:pointer;overflow-wrap:anywhere}.extra-card:hover{border-color:#2864b8;box-shadow:0 0 0 1px #2864b8}.extra-card strong{font-size:15px}.extra-card small{font-size:12px;color:var(--custom-muted)}.extra-card>span{font-weight:700;color:#df2341}.extra-card :deep(.menu-photo){width:100%;height:105px;border-radius:8px}/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con extra-empty. */ .extra-empty{padding:30px 12px;text-align:center;display:grid;gap:8px}.extra-empty>svg{width:32px;height:32px;margin:auto}.ingredient-replacement-dialog footer button{min-height:44px;padding:10px 18px}
+.extra-matrix {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 12px;
+}.extra-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--custom-border);
+  border-radius: 12px;
+  background: var(--custom-field);
+  color: var(--custom-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}.extra-card:hover {
+  border-color: #2864b8;
+  box-shadow: 0 0 0 1px #2864b8;
+}.extra-card strong {
+  font-size: 15px;
+}.extra-card small {
+  font-size: 12px;
+  color: var(--custom-muted);
+}.extra-card>span {
+  font-weight: 700;
+  color: #df2341;
+}.extra-card :deep(.menu-photo) {
+  width: 100%;
+  height: 105px;
+  border-radius: 8px;
+}/* Ajusta la posición y la distribución, el tamaño y el espacio de los elementos que coinciden con extra-empty. */ .extra-empty {
+  padding: 30px 12px;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+}.extra-empty>svg {
+  width: 32px;
+  height: 32px;
+  margin: auto;
+}.ingredient-replacement-dialog footer button {
+  min-height: 44px;
+  padding: 10px 18px;
+}
 /* Ajusta los colores y bordes de los elementos que coinciden con extra-card. */
 .extra-card[aria-pressed="true"] {
   border-color: var(--replacement-accent, #218264);
@@ -947,8 +1547,13 @@ html[data-theme="dark"] .product-options-dialog .composition-add {
   cursor: not-allowed;
   box-shadow: none;
 }
-.extra-card-unavailable :deep(.menu-photo) { filter: grayscale(1); opacity: .65; }
-.extra-card.extra-card-unavailable > span { color: var(--custom-muted); }
+.extra-card-unavailable :deep(.menu-photo) {
+  filter: grayscale(1);
+  opacity: .65;
+}
+.extra-card.extra-card-unavailable > span {
+  color: var(--custom-muted);
+}
 .extra-card .extra-stock-badge {
   align-self: flex-start;
   padding: 3px 8px;
@@ -957,7 +1562,9 @@ html[data-theme="dark"] .product-options-dialog .composition-add {
   color: var(--custom-text);
   font-weight: 700;
 }
-.extra-card .extra-stock-count { font-weight: 700; }
+.extra-card .extra-stock-count {
+  font-weight: 700;
+}
 .extra-card .extra-selected {
   display: inline-flex;
   align-items: center;
@@ -966,7 +1573,11 @@ html[data-theme="dark"] .product-options-dialog .composition-add {
   font-weight: 700;
 }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «selección». */
-.extra-selected svg { width: 16px; height: 16px; flex: none; }
+.extra-selected svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .replacement-layout {
   display: flex;
   flex-direction: column;
@@ -990,20 +1601,66 @@ html[data-theme="dark"] .product-options-dialog .composition-add {
   border-top: 1px solid var(--custom-border);
   background: var(--custom-field);
 }
-.ingredient-replacement-dialog footer button { border: 1px solid transparent; border-radius: 9px; font-weight: 600; }
-.replacement-back { background: var(--replacement-back-bg, #e8effc); color: var(--replacement-back-text, #254a87); }
+.ingredient-replacement-dialog footer button {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.replacement-back {
+  background: var(--replacement-back-bg, #e8effc);
+  color: var(--replacement-back-text, #254a87);
+}
 /* Ajusta los colores y bordes de los elementos que coinciden con replacement-confirm. */
-.replacement-confirm { background: var(--replacement-confirm-bg, #15694f); color: #fff; }
-.replacement-confirm:disabled { opacity: .55; cursor: default; }
-.ingredient-replacement-dialog footer button:not(:disabled):hover { border-color: currentColor; }
+.replacement-confirm {
+  background: var(--replacement-confirm-bg, #15694f);
+  color: #fff;
+}
+.replacement-confirm:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.ingredient-replacement-dialog footer button:not(:disabled):hover {
+  border-color: currentColor;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:550px){/* Ajusta la posición y la distribución de los elementos que coinciden con extra-matrix. */ .extra-matrix{grid-template-columns:repeat(2,minmax(0,1fr))}.ingredient-replacement-dialog{--replacement-spacing:18px}.composition-table :is(th,td){padding:8px}/* Ajusta el tamaño y el espacio de «composición». */ .composition-actions-cell{width:auto}.composition-actions-cell button{min-height:44px}}
+@media(max-width:550px){/* Ajusta la posición y la distribución de los elementos que coinciden con extra-matrix. */ .extra-matrix {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }.ingredient-replacement-dialog {
+    --replacement-spacing: 18px;
+  }.composition-table :is(th,td) {
+    padding: 8px;
+  }/* Ajusta el tamaño y el espacio de «composición». */ .composition-actions-cell {
+    width: auto;
+  }.composition-actions-cell button {
+    min-height: 44px;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:420px){/* Ajusta la posición y la distribución de «composición». */ .composition-portions{display:none}.composition-mobile-portions{display:block;margin-top:5px;font-size:12px;color:var(--custom-muted)}.composition-actions-cell button span{display:none}.composition-actions-cell button{width:44px;padding:0}.composition-actions-cell svg{width:18px;height:18px}}
+@media(max-width:420px){/* Ajusta la posición y la distribución de «composición». */ .composition-portions {
+    display: none;
+  }.composition-mobile-portions {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    color: var(--custom-muted);
+  }.composition-actions-cell button span {
+    display: none;
+  }.composition-actions-cell button {
+    width: 44px;
+    padding: 0;
+  }.composition-actions-cell svg {
+    width: 18px;
+    height: 18px;
+  }}
 </style>
 <style>
 /* Ajusta el aspecto de «ingrediente · ventana». */
-html[data-theme="dark"] .ingredient-replacement-dialog{--custom-surface:#252b39;--custom-field:#202632;--custom-border:#4b5870;--custom-text:#edf1f9;--custom-muted:#b1bfd4}
+html[data-theme="dark"] .ingredient-replacement-dialog {
+  --custom-surface: #252b39;
+  --custom-field: #202632;
+  --custom-border: #4b5870;
+  --custom-text: #edf1f9;
+  --custom-muted: #b1bfd4;
+}
 html[data-theme="dark"] .ingredient-replacement-dialog {
   --replacement-accent: #78ceb0;
   --replacement-selection: #203e34;
@@ -1012,9 +1669,13 @@ html[data-theme="dark"] .ingredient-replacement-dialog {
   --replacement-back-text: #c1d8ff;
   --replacement-confirm-bg: #1c775b;
 }
-html[data-theme="dark"] .composition-change{color:#96baff}
+html[data-theme="dark"] .composition-change {
+  color: #96baff;
+}
 /* Ajusta los colores y bordes de «composición». */
-html[data-theme="dark"] .composition-delete{color:#ff8c9e}
+html[data-theme="dark"] .composition-delete {
+  color: #ff8c9e;
+}
 .product-options-dialog {
   --stock-alert-text: #a31b34;
   --stock-alert-background: #fff0f2;
@@ -1034,8 +1695,12 @@ html[data-theme="dark"] .product-options-dialog {
   background: var(--stock-alert-background);
   color: var(--stock-alert-text);
 }
-.composition-stock-alert p { margin: 4px 0 0; }
-.composition-table .composition-stock-shortage > td { background: var(--stock-alert-background); }
+.composition-stock-alert p {
+  margin: 4px 0 0;
+}
+.composition-table .composition-stock-shortage > td {
+  background: var(--stock-alert-background);
+}
 .composition-stock-note {
   display: flex;
   align-items: flex-start;
@@ -1044,7 +1709,11 @@ html[data-theme="dark"] .product-options-dialog {
   color: var(--stock-alert-text);
   line-height: 1.4;
 }
-.composition-stock-alert svg, .composition-stock-note svg { width: 16px; height: 16px; flex: none; }
+.composition-stock-alert svg, .composition-stock-note svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .composition-table .composition-removal-error {
   display: block;
   margin-block-start: .25rem;
@@ -1052,5 +1721,7 @@ html[data-theme="dark"] .product-options-dialog {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-html[data-theme="dark"] .composition-table .composition-removal-error { color: #ff8c9e; }
+html[data-theme="dark"] .composition-table .composition-removal-error {
+  color: #ff8c9e;
+}
 </style>

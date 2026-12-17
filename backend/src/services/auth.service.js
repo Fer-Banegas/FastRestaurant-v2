@@ -32,7 +32,7 @@ export async function login(identifier,password,branchId,ip,device) {
     return {status:200,token};
   }finally{verifying--;}
 }
-/* Comprueba que la sesión siga vigente y recupera los permisos actuales de la sucursal. */
+/* Cada solicitud autenticada vuelve a consultar los permisos de la sucursal de la sesión. */
 export async function authenticate(token) {
   if(!/^[0-9a-f]{64}$/.test(token||''))return null;
   const session=await repository.findSession(tokenHash(token));

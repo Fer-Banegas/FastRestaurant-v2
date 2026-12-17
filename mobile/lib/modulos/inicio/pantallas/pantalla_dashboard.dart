@@ -26,19 +26,28 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   Map<String, dynamic>? _datos;
   String? _error;
   bool _cargando = false;
-  String _estado = 'todos', _tipo = 'todos', _busqueda = '';
+  String _estado = 'todos';
+  String _tipo = 'todos';
+  String _busqueda = '';
   int _pagina = 1;
-  Timer? _timer, _debounce;
+  Timer? _temporizadorActualizacion;
+  Timer? _temporizadorBusqueda;
+  static const _intervaloActualizacion = Duration(seconds: 30);
+  static const _esperaBusqueda = Duration(milliseconds: 350);
+  // La API del Dashboard devuelve diez pedidos por página.
+  static const _pedidosPorPagina = 10;
+  // A partir de este ancho lógico el menú comparte el espacio con el resumen.
+  static const _anchoMinimoMenuLateral = 1000.0;
   bool _visible = true;
-  bool _sidebarAbierto = true;
+  bool _menuLateralAbierto = true;
   static const _preferencias = MethodChannel('fastrestaurant/preferencias');
   Set<String> _gruposAbiertos = {};
   bool _gruposCargados = false;
-  final _buscar = TextEditingController();
-  final _rolagem = ScrollController();
+  final _controlBusqueda = TextEditingController();
+  final _controlDesplazamiento = ScrollController();
   bool _puede(String permiso) =>
       (widget.sesion['permisos'] as List).contains(permiso);
-  bool get _finanzas => _puede('dashboard.finanzas.ver');
+  bool get _puedeVerFinanzas => _puede('dashboard.finanzas.ver');
   static const _estados = {
     'todos': 'Todos los estados',
     'activos': 'Activos',
@@ -63,7 +72,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
     WidgetsBinding.instance.addObserver(this);
     _cargarGrupos();
     _cargar();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _temporizadorActualizacion = Timer.periodic(_intervaloActualizacion, (_) {
       if (_visible) _cargar();
     });
   }
@@ -183,17 +192,56 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
-    _debounce?.cancel();
-    _buscar.dispose();
-    _rolagem.dispose();
+    _temporizadorActualizacion?.cancel();
+    _temporizadorBusqueda?.cancel();
+    _controlBusqueda.dispose();
+    _controlDesplazamiento.dispose();
     super.dispose();
   }
 
-  String _dinero(dynamic valor) => valor == null
-      ? '—'
-      : '${widget.sesion['moneda'] == 'HNL' ? 'L' : widget.sesion['moneda']} ${num.tryParse('$valor')?.toStringAsFixed(2) ?? '—'}';
-  Widget _tarjeta(Widget child, {double espacio = 20}) => Container(
+  String _formatearImporte(dynamic valor) {
+    if (valor == null) {
+      return '—';
+    }
+
+    final simbolo = widget.sesion['moneda'] == 'HNL'
+        ? 'L'
+        : widget.sesion['moneda'];
+    final importe = num.tryParse('$valor')?.toStringAsFixed(2) ?? '—';
+    return '$simbolo $importe';
+  }
+
+  void _programarBusqueda(String texto) {
+    // Espera una pausa al escribir y reinicia la paginación al aplicar la búsqueda.
+    _temporizadorBusqueda?.cancel();
+    _temporizadorBusqueda = Timer(_esperaBusqueda, () {
+      _busqueda = texto.trim();
+      _pagina = 1;
+      _cargar();
+    });
+  }
+
+  String get _tituloPedidos {
+    if (_estado == 'activos') {
+      return 'Pedidos activos';
+    }
+    if (_estado == 'historial') {
+      return 'Historial de pedidos';
+    }
+    return 'Pedidos recientes';
+  }
+
+  double _anchoPerfil(double anchoPantalla) {
+    if (anchoPantalla < 360) {
+      return 140;
+    }
+    if (anchoPantalla < 600) {
+      return 176;
+    }
+    return 260;
+  }
+
+  Widget _construirTarjeta(Widget child, {double espacio = 20}) => Container(
     padding: EdgeInsets.all(espacio),
     decoration: BoxDecoration(
       color: Theme.of(context).brightness == Brightness.dark
@@ -208,7 +256,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
     ),
     child: child,
   );
-  Widget _indicador(
+  Widget _construirIndicador(
     String titulo,
     String valor,
     String detalle,
@@ -217,7 +265,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   ) => Tooltip(
     message: '$titulo\n$valor\n$detalle',
     excludeFromSemantics: true,
-    child: _tarjeta(
+    child: _construirTarjeta(
       ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 94),
         child: Column(
@@ -266,7 +314,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
     ),
   );
 
-  Widget _filaResumen(List<Widget> tarjetas) => IntrinsicHeight(
+  Widget _construirFilaResumen(List<Widget> tarjetas) => IntrinsicHeight(
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -331,7 +379,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
               if (drawer) {
                 Navigator.pop(context);
               } else {
-                setState(() => _sidebarAbierto = false);
+                setState(() => _menuLateralAbierto = false);
               }
             },
           ),
@@ -521,7 +569,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
   @override
   Widget build(BuildContext context) {
     final anchoPantalla = MediaQuery.sizeOf(context).width;
-    final ancho = anchoPantalla >= 1000;
+    final usaMenuLateral = anchoPantalla >= _anchoMinimoMenuLateral;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final stats = _datos?['stats'] as Map?;
     return Scaffold(
@@ -530,12 +578,12 @@ class _PantallaDashboardState extends State<PantallaDashboard>
           : const Color(0xfff5f5f7),
       appBar: AppBar(
         titleSpacing: 0,
-        leading: ancho
+        leading: usaMenuLateral
             ? IconButton(
-                tooltip: _sidebarAbierto ? 'Cerrar menú' : 'Abrir menú',
-                icon: Icon(_sidebarAbierto ? Icons.menu_open : Icons.menu),
+                tooltip: _menuLateralAbierto ? 'Cerrar menú' : 'Abrir menú',
+                icon: Icon(_menuLateralAbierto ? Icons.menu_open : Icons.menu),
                 onPressed: () =>
-                    setState(() => _sidebarAbierto = !_sidebarAbierto),
+                    setState(() => _menuLateralAbierto = !_menuLateralAbierto),
               )
             : null,
         title: const Text(
@@ -557,27 +605,22 @@ class _PantallaDashboardState extends State<PantallaDashboard>
               oscuro ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             ),
           ),
-          _perfil(
-            anchoPantalla < 360
-                ? 140
-                : anchoPantalla < 600
-                ? 176
-                : 260,
-          ),
+          _perfil(_anchoPerfil(anchoPantalla)),
         ],
       ),
-      drawer: ancho ? null : Drawer(child: _menu(drawer: true)),
+      drawer: usaMenuLateral ? null : Drawer(child: _menu(drawer: true)),
       body: Row(
         children: [
-          if (ancho && _sidebarAbierto) SizedBox(width: 280, child: _menu()),
+          if (usaMenuLateral && _menuLateralAbierto)
+            SizedBox(width: 280, child: _menu()),
           Expanded(
             child: RefreshIndicator(
               onRefresh: _cargar,
               child: Scrollbar(
-                controller: _rolagem,
+                controller: _controlDesplazamiento,
                 child: ListView(
                   key: const ValueKey('dashboard-scroll'),
-                  controller: _rolagem,
+                  controller: _controlDesplazamiento,
                   padding: EdgeInsets.fromLTRB(
                     20,
                     20,
@@ -602,7 +645,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
                     const SizedBox(height: 24),
                     if (_cargando) const LinearProgressIndicator(),
                     if (_error != null)
-                      _tarjeta(
+                      _construirTarjeta(
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -615,49 +658,45 @@ class _PantallaDashboardState extends State<PantallaDashboard>
                         ),
                       ),
                     if (_datos != null) ...[
-                      _filaResumen([
-                        if (_finanzas)
-                          _indicador(
+                      _construirFilaResumen([
+                        if (_puedeVerFinanzas)
+                          _construirIndicador(
                             'Ventas de hoy',
-                            _dinero(_datos!['finance']?['ventas']),
+                            _formatearImporte(_datos!['finance']?['ventas']),
                             'Principal cobrado · sin propinas',
                             Icons.payments_outlined,
                             const Color(0xfff07883),
                           ),
-                        _indicador(
+                        _construirIndicador(
                           'Pedidos activos',
                           '${stats?['activos'] ?? '—'}',
                           '${stats?['listos'] ?? '—'} listos para entregar',
                           Icons.schedule,
                           const Color(0xfff6c66c),
                         ),
-                        _indicador(
+                        _construirIndicador(
                           'Pedidos completados',
                           '${stats?['completados'] ?? '—'}',
                           'Pedidos de hoy finalizados',
                           Icons.check,
                           const Color(0xff75cfb5),
                         ),
-                        if (_finanzas)
-                          _indicador(
+                        if (_puedeVerFinanzas)
+                          _construirIndicador(
                             'Ticket promedio',
-                            _dinero(_datos!['finance']?['promedio']),
+                            _formatearImporte(_datos!['finance']?['promedio']),
                             'Por pago · sin propinas',
                             Icons.trending_up,
                             const Color(0xff98b2fa),
                           ),
                       ]),
                       const SizedBox(height: 20),
-                      _tarjeta(
+                      _construirTarjeta(
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              _estado == 'activos'
-                                  ? 'Pedidos activos'
-                                  : _estado == 'historial'
-                                  ? 'Historial de pedidos'
-                                  : 'Pedidos recientes',
+                              _tituloPedidos,
                               style: Theme.of(context).textTheme.titleLarge
                                   ?.copyWith(fontWeight: FontWeight.bold),
                             ),
@@ -675,24 +714,14 @@ class _PantallaDashboardState extends State<PantallaDashboard>
                             ),
                             const SizedBox(height: 12),
                             TextField(
-                              controller: _buscar,
+                              controller: _controlBusqueda,
                               maxLength: 100,
                               decoration: const InputDecoration(
                                 hintText: 'Buscar pedido, mesa…',
                                 prefixIcon: Icon(Icons.search),
                                 counterText: '',
                               ),
-                              onChanged: (v) {
-                                _debounce?.cancel();
-                                _debounce = Timer(
-                                  const Duration(milliseconds: 350),
-                                  () {
-                                    _busqueda = v.trim();
-                                    _pagina = 1;
-                                    _cargar();
-                                  },
-                                );
-                              },
+                              onChanged: _programarBusqueda,
                             ),
                             const SizedBox(height: 16),
                             DropdownButtonFormField<String>(
@@ -775,8 +804,8 @@ class _PantallaDashboardState extends State<PantallaDashboard>
                                 subtitle: Text(
                                   '${_tipos[pedido['tipo']] ?? pedido['tipo']} · ${_estados[pedido['estado']] ?? pedido['estado']}',
                                 ),
-                                trailing: _finanzas
-                                    ? Text(_dinero(pedido['total']))
+                                trailing: _puedeVerFinanzas
+                                    ? Text(_formatearImporte(pedido['total']))
                                     : null,
                               ),
                               const Divider(),
@@ -804,7 +833,7 @@ class _PantallaDashboardState extends State<PantallaDashboard>
                                       tooltip: 'Página siguiente',
                                       onPressed:
                                           !_cargando &&
-                                              _pagina * 10 <
+                                              _pagina * _pedidosPorPagina <
                                                   (_datos!['total'] as num)
                                           ? () {
                                               _pagina++;

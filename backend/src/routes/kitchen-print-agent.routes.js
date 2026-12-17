@@ -8,12 +8,12 @@ router.use((req, res, next) => {
   if (!res.locals.printAgent) return res.sendStatus(401);
   next();
 });
-/* Recibe una solicitud para crear o ejecutar lo solicitado en «/siguiente». */
+/* Devuelve el trabajo reclamado o 204 cuando no hay trabajo disponible. */
 router.post('/siguiente', async (_req, res) => {
   const job = await claimKitchenPrint(res.locals.printAgent);
   return job ? res.json(job) : res.sendStatus(204);
 });
-/* Recibe una solicitud para crear o ejecutar lo solicitado en «/:id/resultado». */
+/* El resultado describe la entrega al spooler de Windows, no la salida física del papel. */
 router.post('/:id/resultado', async (req, res) =>
   res.sendStatus(await finishKitchenPrint(res.locals.printAgent, req.params.id, req.body) ? 204 : 409));
 export default router;

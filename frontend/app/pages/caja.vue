@@ -36,28 +36,33 @@ const androidTablet = useAndroidTablet()
 const periodDialog = ref(null)
 const dateRange = ref({ from: '', to: '' })
 const draftRange = ref({ from: '', to: '' })
-function periodError({ from, to }) {
-  const today = localDay.value.format(new Date())
-  if (from > today || to > today) return 'El periodo no puede incluir fechas futuras.'
-  if (from && to && from > to) return 'La fecha final debe ser igual o posterior a la inicial.'
-  return ''
+function validarPeriodo({
+  from,
+  to
+}) {
+  const today = localDay.value.format(new Date());
+  if (from > today || to > today) return 'El periodo no puede incluir fechas futuras.';
+  if (from && to && from > to) return 'La fecha final debe ser igual o posterior a la inicial.';
+  return '';
 }
-const invalidRange = computed(() => periodError(draftRange.value))
+const invalidRange = computed(() => validarPeriodo(draftRange.value))
 
 function openPeriod() {
   draftRange.value = { ...dateRange.value }
   periodDialog.value.showModal()
 }
 
-function applyPeriod(range = draftRange.value) {
-  if (periodError(range)) return
-  dateRange.value = { ...range }
-  periodDialog.value.close()
+function aplicarPeriodo(range = draftRange.value) {
+  if (validarPeriodo(range)) return;
+  dateRange.value = {
+    ...range
+  };
+  periodDialog.value.close();
 }
 
 function applyCurrentPeriod(unit) {
   const today = localDay.value.format(new Date())
-  applyPeriod({ from: unit === 'month' ? today.slice(0, 7) + '-01' : today, to: today })
+  aplicarPeriodo({ from: unit === 'month' ? today.slice(0, 7) + '-01' : today, to: today })
 }
 /* Guarda el método elegido para filtrar Cobradas. Vacío significa que se muestran todos. */
 const paidMethod = ref('')
@@ -142,22 +147,43 @@ const cardBanks = ['Banco Atlántida', ...banks.filter(bank => bank !== 'Banco A
 const cashReceived = ref('')
 const tipRate = ref(null)
 const customTip = ref('0')
-const paymentSubtotal = computed(() => Math.round(Number(paymentAccount.value?.total ?? 0) * 100))
+// La precuenta llega en lempiras. El formulario opera en centavos enteros.
+const centavosPorLempira = 100
+const escalaPorcentaje = 100
+// Un porcentaje con dos decimales se lee como centésimas de punto: 100,00 % equivale a 10 000.
+const escalaPorcentajeConDecimales = 10000
+// L 9 999 999,99, incluido el importe de la propina.
+const limiteCobroEnCentavos = 999999999
+
+const paymentSubtotal = computed(() => {
+  const totalEnLempiras = Number(paymentAccount.value?.total ?? 0)
+  return Math.round(totalEnLempiras * centavosPorLempira)
+})
 const tipInput = ref(null)
-const tipCents = computed(() => tipRate.value === null
-  ? (customTip.value === '' ? 0 : paymentAmountCents(customTip.value))
-  : paymentPrincipal.value === null ? null : Math.round(paymentPrincipal.value * tipRate.value / 100))
+const tipCents = computed(() => {
+  if (tipRate.value === null) {
+    return customTip.value === '' ? 0 : interpretarImporteEnCentavos(customTip.value)
+  }
+
+  const principalEnCentavos = paymentPrincipal.value
+  if (principalEnCentavos === null) {
+    return null
+  }
+  // La propina porcentual se calcula después del descuento y se redondea al centavo.
+  const propinaSinRedondear = principalEnCentavos * tipRate.value / escalaPorcentaje
+  return Math.round(propinaSinRedondear)
+})
 const displayedTip = computed(() => tipRate.value === null
   ? customTip.value
-  : tipCents.value === null ? '' : (tipCents.value / 100).toFixed(2))
+  : tipCents.value === null ? '' : (tipCents.value / centavosPorLempira).toFixed(2))
 
-function chooseTipRate(rate) {
-  tipRate.value = rate
+function elegirPorcentajePropina(rate) {
+  tipRate.value = rate;
   if (rate === null) {
-    customTip.value = '0'
-    tipInput.value?.focus()
-    void nextTick(() => tipInput.value?.select())
-    return
+    customTip.value = '0';
+    tipInput.value?.focus();
+    void nextTick(() => tipInput.value?.select());
+    return;
   }
 }
 const discountEnabled = ref(false)
@@ -178,9 +204,8 @@ const appliedCalculation = computed(() => discountType.value === 'promotion' ? p
   : discountType.value === 'senior' ? seniorCalculation.value : null)
 const canChargeDiscount = computed(() => appliedCalculation.value !== null &&
   (discountType.value === 'promotion' || /^\d+$/.test(discountIdentity.value)))
-function setSeniorPortion(id, quantity) {
-  if (quantity) seniorPortions.value[id] = Number(quantity)
-  else delete seniorPortions.value[id]
+function asignarPorcionesBeneficiario(id, quantity) {
+  if (quantity) seniorPortions.value[id] = Number(quantity);else delete seniorPortions.value[id];
 }
 const discountOptions = [
   { id: 'senior', label: 'Tercera edad (25%)', name: 'Tercera edad', rate: 25 },
@@ -189,38 +214,83 @@ const discountOptions = [
   { id: 'manual', label: 'Manual (monto o porcentaje)', name: 'Manual' },
 ]
 const discountOption = computed(() => discountOptions.find(option => option.id === discountType.value))
-const discountBase = computed(() => Math.round(Number(paymentTaxSummary.value?.subtotal ?? paymentSubtotal.value / 100) * 100))
-const manualDiscountLimit = computed(() => discountMode.value === 'amount' ? discountBase.value : 10000)
+const discountBase = computed(() => {
+  const baseEnLempiras = paymentTaxSummary.value?.subtotal ?? paymentSubtotal.value / centavosPorLempira
+  return Math.round(Number(baseEnLempiras) * centavosPorLempira)
+})
+const manualDiscountLimit = computed(() => {
+  return discountMode.value === 'amount' ? discountBase.value : escalaPorcentajeConDecimales
+})
 const manualDiscountError = computed(() => {
-  if (!discountValue.value) return ''
-  const amount = paymentAmountCents(discountValue.value.replace(/\.$/, ''))
-  if (discountMode.value === 'amount' && amount !== null && amount > manualDiscountLimit.value) {
+  if (!discountValue.value) {
+    return ''
+  }
+
+  const importe = interpretarImporteEnCentavos(discountValue.value.replace(/\.$/, ''))
+  const limite = manualDiscountLimit.value
+  if (discountMode.value === 'amount' && importe !== null && importe > limite) {
     return 'No puede colocar un valor superior al subtotal.'
   }
-  if (amount !== null && amount > 0 && amount <= manualDiscountLimit.value) return ''
-  return discountMode.value === 'amount' ? 'Ingresa un monto mayor que cero.'
+  if (importe !== null && importe > 0 && importe <= limite) {
+    return ''
+  }
+  return discountMode.value === 'amount'
+    ? 'Ingresa un monto mayor que cero.'
     : 'Ingresa un porcentaje mayor que cero y hasta 100 %.'
 })
 const discountCents = computed(() => {
-  if (!discountEnabled.value || !discountOption.value) return null
-  if (['senior', 'promotion'].includes(discountType.value)) return appliedCalculation.value?.amount ?? null
-  if (discountOption.value.rate != null) return Math.round(discountBase.value * discountOption.value.rate / 100)
-  const amount = paymentAmountCents(discountValue.value)
-  if (amount === null || amount <= 0 || amount > manualDiscountLimit.value) return null
-  return discountMode.value === 'amount' ? amount : Math.round(discountBase.value * amount / 10000)
+  if (!discountEnabled.value || !discountOption.value) {
+    return null
+  }
+  if (['senior', 'promotion'].includes(discountType.value)) {
+    return appliedCalculation.value?.amount ?? null
+  }
+
+  const porcentajeFijo = discountOption.value.rate
+  if (porcentajeFijo != null) {
+    return Math.round(discountBase.value * porcentajeFijo / escalaPorcentaje)
+  }
+
+  const importe = interpretarImporteEnCentavos(discountValue.value)
+  if (importe === null || importe <= 0 || importe > manualDiscountLimit.value) {
+    return null
+  }
+  if (discountMode.value === 'amount') {
+    return importe
+  }
+  return Math.round(discountBase.value * importe / escalaPorcentajeConDecimales)
 })
 const paymentPrincipal = computed(() => {
-  if (!discountEnabled.value) return paymentSubtotal.value
-  if (discountCents.value === null) return null
-  const taxReduction = (appliedCalculation.value?.tax15 ?? 0) + (appliedCalculation.value?.tax18 ?? 0)
-  return paymentSubtotal.value - discountCents.value - taxReduction
+  if (!discountEnabled.value) {
+    return paymentSubtotal.value
+  }
+  if (discountCents.value === null) {
+    return null
+  }
+
+  // El descuento reduce la base y, cuando existe un desglose, también el ISV.
+  const rebajaDeIsv = (appliedCalculation.value?.tax15 ?? 0) + (appliedCalculation.value?.tax18 ?? 0)
+  return paymentSubtotal.value - discountCents.value - rebajaDeIsv
 })
-const previewPaymentTotal = computed(() => paymentPrincipal.value === null || tipCents.value === null
-  ? null : paymentPrincipal.value + tipCents.value)
-function paymentAmountCents(value) {
-  return /^\d{1,7}(?:[.,]\d{1,2})?$/.test(value)
-    ? Math.round(Number(value.replace(',', '.')) * 100)
-    : null
+const previewPaymentTotal = computed(() => {
+  const principal = paymentPrincipal.value
+  if (principal === null) {
+    return null
+  }
+  const propina = tipCents.value
+  if (propina === null) {
+    return null
+  }
+  return principal + propina
+})
+
+function interpretarImporteEnCentavos(texto) {
+  if (!/^\d{1,7}(?:[.,]\d{1,2})?$/.test(texto)) {
+    return null
+  }
+
+  const importeEnLempiras = Number(texto.replace(',', '.'))
+  return Math.round(importeEnLempiras * centavosPorLempira)
 }
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const paymentError = ref('')
@@ -328,7 +398,7 @@ async function savePayment(event) {
   }
 }
 /* Convierte el efectivo escrito en centavos después de comprobar su formato. */
-const receivedCents = computed(() => paymentAmountCents(cashReceived.value))
+const receivedCents = computed(() => interpretarImporteEnCentavos(cashReceived.value))
 /* Resta el importe de la cuenta al efectivo recibido. Si falta dinero, el resultado es negativo. */
 const displayedChange = computed(() => receivedCents.value === null || previewPaymentTotal.value === null
   ? null : receivedCents.value - previewPaymentTotal.value)
@@ -340,7 +410,7 @@ const paymentBlockReason = computed(() => {
     return 'El descuento elegido todavía no admite cobros. Selecciona otro o desactívalo.'
   }
   if (previewPaymentTotal.value === null) return 'Revisa el importe de la propina.'
-  if (previewPaymentTotal.value > 999999999) return 'El total supera el límite admitido para el cobro.'
+  if (previewPaymentTotal.value > limiteCobroEnCentavos) return 'El total supera el límite admitido para el cobro.'
   if (paymentMethod.value === 'cash' && displayedChange.value === null) return 'Ingresa el monto recibido.'
   if (paymentMethod.value === 'cash' && displayedChange.value < 0) return 'El monto recibido debe cubrir el total a cobrar.'
   return ''
@@ -429,13 +499,16 @@ const rangeText = computed(() => {
   return ''
 })
 
-function matchesPeriod(account) {
-  const date = new Date(accountDate(account))
-  const { from, to } = dateRange.value
-  if (!from && !to) return true
-  if (!accountDate(account) || Number.isNaN(date.getTime())) return false
-  const day = localDay.value.format(date)
-  return (!from || day >= from) && (!to || day <= to)
+function coincideConPeriodo(account) {
+  const date = new Date(accountDate(account));
+  const {
+    from,
+    to
+  } = dateRange.value;
+  if (!from && !to) return true;
+  if (!accountDate(account) || Number.isNaN(date.getTime())) return false;
+  const day = localDay.value.format(date);
+  return (!from || day >= from) && (!to || day <= to);
 }
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const methodLabels = Object.fromEntries(paymentMethods.map(method => [method.id, method]))
@@ -461,7 +534,7 @@ const waiters = computed(() => [...new Set(accounts.value.map(account => account
 const filtered = computed(() => {
   const query = normalize(search.value.trim())
   return accounts.value.filter(account => (!waiter.value || account.mesero === waiter.value) &&
-    matchesPeriod(account) &&
+    coincideConPeriodo(account) &&
     (tab.value !== 'paid' || !paidMethod.value || account.metodo === paidMethod.value) &&
     normalize([code(account), account.codigo, ...(account.codigos_comandas ?? []), 'Mesa ' + account.mesa, clientName(account.cliente)].join(' ')).includes(query))
     .sort((a, b) => (descending.value ? -1 : 1) * (Date.parse(accountDate(a)) - Date.parse(accountDate(b))))
@@ -484,37 +557,41 @@ watch(rows, items => {
 }, { immediate: true })
 
 /* Abre el detalle de la fila pulsada. Si esa cuenta ya está abierta, vuelve a mostrar solo la tabla. */
-async function selectAccount(id) {
+async function seleccionarCuenta(id) {
   if (!detailInDialog.value) {
-    selectedId.value = selectedId.value === id ? '' : id
-    await nextTick()
-    if (selectedId.value === id) document.getElementById('cashier-account-detail')?.scrollIntoView({ block: 'nearest' })
-    return
+    selectedId.value = selectedId.value === id ? '' : id;
+    await nextTick();
+    if (selectedId.value === id) document.getElementById('cashier-account-detail')?.scrollIntoView({
+      block: 'nearest'
+    });
+    return;
   }
-  selectedId.value = id
-  await nextTick()
+  selectedId.value = id;
+  await nextTick();
   if (detailInDialog.value && selectedId.value === id && !recentPaymentDialog.value?.open) {
-    recentPaymentDialog.value?.showModal()
+    recentPaymentDialog.value?.showModal();
   }
 }
 
 /* Abre el detalle de un cobro reciente en una ventana encima de la pantalla. El panel de sesión queda debajo. */
-async function openRecentPayment(id) {
-  if (!id) return
-  selectedId.value = id
-  await nextTick()
-  if (viewingShifts.value && selectedId.value === id && !recentPaymentDialog.value?.open) recentPaymentDialog.value?.showModal()
+async function abrirCobroReciente(id) {
+  if (!id) return;
+  selectedId.value = id;
+  await nextTick();
+  if (viewingShifts.value && selectedId.value === id && !recentPaymentDialog.value?.open) recentPaymentDialog.value?.showModal();
 }
 
 /* Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. */
-async function closeAccountDetail() {
-  if (savingPayment.value) return
-  if (paymentAccount.value) return cancelPayment()
-  if (recentPaymentDialog.value?.open) recentPaymentDialog.value.close()
-  const id = selectedId.value
-  selectedId.value = ''
-  await nextTick()
-  document.getElementById(`cashier-account-${id}`)?.focus({ preventScroll: true })
+async function cerrarDetalleCuenta() {
+  if (savingPayment.value) return;
+  if (paymentAccount.value) return cancelPayment();
+  if (recentPaymentDialog.value?.open) recentPaymentDialog.value.close();
+  const id = selectedId.value;
+  selectedId.value = '';
+  await nextTick();
+  document.getElementById(`cashier-account-${id}`)?.focus({
+    preventScroll: true
+  });
 }
 
 /* Forma la dirección donde se consulta una cuenta por su identificador. */
@@ -523,11 +600,13 @@ function accountEndpoint(id) {
 }
 
 /* Pide al servidor la precuenta pendiente o el detalle de Cobradas, según la pestaña actual. */
-async function loadDetail(id, signal, paid) {
-  const endpoint = `/api/pedidos/caja/${paid ? 'cobradas' : 'pendientes'}/${encodeURIComponent(id)}`
-  const account = await $fetch(endpoint, { signal })
-  if (!account.servicio_terminado) throw Error('La cuenta todavía no está disponible para cobro.')
-  return account
+async function consultarDetalleCuenta(id, signal, paid) {
+  const endpoint = `/api/pedidos/caja/${paid ? 'cobradas' : 'pendientes'}/${encodeURIComponent(id)}`;
+  const account = await $fetch(endpoint, {
+    signal
+  });
+  if (!account.servicio_terminado) throw Error('La cuenta todavía no está disponible para cobro.');
+  return account;
 }
 
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
@@ -541,7 +620,7 @@ watch([selectedId, tab], async ([id, currentTab], _, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   try {
-    const account = await loadDetail(id, controller.signal, currentTab !== 'pending')
+    const account = await consultarDetalleCuenta(id, controller.signal, currentTab !== 'pending')
     if (!controller.signal.aborted) selected.value = account
   } catch (error) {
     if (!controller.signal.aborted) detailError.value = error.data?.message || error.message
@@ -728,7 +807,7 @@ onBeforeUnmount(() => {
 
       <p v-if="paymentSuccess" class="cashier-card payment-success" role="status">{{ paymentSuccess }}</p>
       <div class="cashier-layout" :class="{ 'cashier-list-only': detailInDialog || !selectedId }">
-        <div v-if="viewingShifts"><TurnosCaja ref="shiftPanel" :history-view="tab === 'shiftHistory'" @view-payment="openRecentPayment" @opened="goToPending" :pending-accounts="pendingAccounts" /></div>
+        <div v-if="viewingShifts"><TurnosCaja ref="shiftPanel" :history-view="tab === 'shiftHistory'" @view-payment="abrirCobroReciente" @opened="goToPending" :pending-accounts="pendingAccounts" /></div>
         <section v-else class="cashier-card cashier-list" aria-label="Listado de precuentas">
           <div class="cashier-filters paid-filters">
             <div class="paid-filter-top">
@@ -750,7 +829,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <dialog ref="periodDialog" class="cashier-period-dialog" aria-labelledby="cashier-period-title">
-            <form @submit.prevent="applyPeriod()">
+            <form @submit.prevent="aplicarPeriodo()">
               <header><h2 id="cashier-period-title">Buscar por periodo</h2>
                 <button type="button" class="icon-button" aria-label="Cerrar filtro de periodo" @click="periodDialog.close()"><IconoAplicacion name="close" /></button>
               </header>
@@ -764,7 +843,7 @@ onBeforeUnmount(() => {
               </div>
               <p v-if="invalidRange" role="alert">{{ invalidRange }}</p>
               <footer class="cashier-period-actions">
-                <button type="button" class="cashier-period-clear" @click="applyPeriod({ from: '', to: '' })"><IconoAplicacion name="refresh" aria-hidden="true" />Limpiar</button>
+                <button type="button" class="cashier-period-clear" @click="aplicarPeriodo({ from: '', to: '' })"><IconoAplicacion name="refresh" aria-hidden="true" />Limpiar</button>
                 <button type="submit" class="primary-button" :disabled="Boolean(invalidRange)">Aplicar filtro</button>
               </footer>
             </form>
@@ -788,8 +867,8 @@ onBeforeUnmount(() => {
               </tr></thead>
               <tbody v-preserve-table-scroll="page">
                 <!-- Repite esta fila una vez por cada registro disponible. -->
-                <tr v-for="account in rows" :key="account.id" :class="{ 'is-selected': selectedId === account.id }" @click="selectAccount(account.id)">
-                  <th scope="row"><button class="cashier-select" :id="`cashier-account-${account.id}`" type="button" :aria-pressed="selectedId === account.id" @click.stop="selectAccount(account.id)"><span><IconoAplicacion name="receipt" /></span>{{ code(account) }}</button></th>
+                <tr v-for="account in rows" :key="account.id" :class="{ 'is-selected': selectedId === account.id }" @click="seleccionarCuenta(account.id)">
+                  <th scope="row"><button class="cashier-select" :id="`cashier-account-${account.id}`" type="button" :aria-pressed="selectedId === account.id" @click.stop="seleccionarCuenta(account.id)"><span><IconoAplicacion name="receipt" /></span>{{ code(account) }}</button></th>
                   <td class="paid-datetime">{{ localDate.format(new Date(accountDate(account))) }}<small>{{ localTime.format(new Date(accountDate(account))) }}</small></td>
                   <td><strong>{{ account.mesa }}</strong></td><td>{{ clientName(account.cliente) }}</td><td v-if="tab === 'pending'">{{ account.mesero }}</td>
                   <td class="paid-money"><strong>{{ money.format(account.total) }}</strong></td>
@@ -804,7 +883,7 @@ onBeforeUnmount(() => {
                       :aria-haspopup="detailInDialog ? 'dialog' : undefined"
                       :aria-controls="selectedId === account.id ? 'cashier-account-detail' : undefined"
                       :aria-label="`${selectedId === account.id ? 'Cerrar' : 'Ver'} detalle de precuenta ${code(account)}`"
-                      title="Detalle de la precuenta" @click.stop="selectAccount(account.id)">
+                      title="Detalle de la precuenta" @click.stop="seleccionarCuenta(account.id)">
                       <IconoAplicacion name="eye" />
                     </button>
                   </td>
@@ -831,7 +910,7 @@ onBeforeUnmount(() => {
           <header v-if="detailInDialog && !selected" class="cashier-detail-heading">
             <h2>{{ tab === 'pending' ? 'Detalle de precuenta' : 'Detalle del cobro' }}</h2>
             <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
-            <button class="icon-button cashier-detail-close" :disabled="savingPayment" type="button" autofocus aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
+            <button class="icon-button cashier-detail-close" :disabled="savingPayment" type="button" autofocus aria-label="Cerrar detalle de precuenta" @click="cerrarDetalleCuenta"><IconoAplicacion name="close" /></button>
           </header>
           <p v-if="detailError" class="cashier-empty" role="alert">{{ detailError }}</p>
           <p v-else-if="!selected" class="cashier-empty" role="status">{{ selectedId ? 'Consultando la precuenta…' : 'Selecciona una precuenta.' }}</p>
@@ -844,7 +923,7 @@ onBeforeUnmount(() => {
                 <span v-else class="cashier-pending">Pendiente de cobro</span>
               </div>
               <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
-              <button v-if="!paymentAccount" type="button" class="icon-button cashier-detail-close" aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
+              <button v-if="!paymentAccount" type="button" class="icon-button cashier-detail-close" aria-label="Cerrar detalle de precuenta" @click="cerrarDetalleCuenta"><IconoAplicacion name="close" /></button>
             </header>
             <dl class="cashier-facts paid-header-facts">
               <div class="cashier-table-fact"><IconoAplicacion v-if="selected.pagada" name="table" /><dt>Mesa</dt><dd>{{ selected.mesa }}</dd></div>
@@ -977,7 +1056,7 @@ onBeforeUnmount(() => {
                 </label>
                 <div class="payment-tip-options">
                   <button v-for="rate in [5, 10, 15, null]" :key="rate ?? 'other'" type="button"
-                    :aria-pressed="tipRate === rate" @click="chooseTipRate(rate)">{{ rate === null ? 'Otro' : rate + '%' }}</button>
+                    :aria-pressed="tipRate === rate" @click="elegirPorcentajePropina(rate)">{{ rate === null ? 'Otro' : rate + '%' }}</button>
                 </div>
               </section>
               <section class="payment-tip payment-discount-panel" aria-labelledby="payment-discount-title">
@@ -1031,7 +1110,7 @@ onBeforeUnmount(() => {
                         <label v-for="item in seniorItems" :key="item.detalle_id" class="payment-field">
                           <span>{{ item.producto }} · hasta {{ Number(item.cantidad) }} unidades</span>
                           <input type="number" min="0" :max="Math.floor(Number(item.cantidad))" step="1" :value="seniorPortions[item.detalle_id] ?? 0"
-                            @input="setSeniorPortion(item.detalle_id, $event.target.value)">
+                            @input="asignarPorcionesBeneficiario(item.detalle_id, $event.target.value)">
                         </label>
                       </div>
                       <label v-if="discountType === 'senior'" class="payment-field payment-discount-preview senior-consumption">
@@ -1184,147 +1263,444 @@ onBeforeUnmount(() => {
   --cash-border: #3a4255;
   --cash-tint: #432831;
 }
-.cashier-heading { margin: 0 0 14px; }
+.cashier-heading {
+  margin: 0 0 14px;
+}
 .cashier-heading h1, .cashier-detail-heading h2 {
-  display: flex; align-items: center; gap: 10px; margin: 0; overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.cashier-heading h1 { font-size: clamp(1.65rem, 3vw, 2.15rem); }
-.cashier-heading svg, .cashier-detail-heading svg { color: #e31028; flex: none; }
-.cashier-heading svg { width: 1.1em; height: 1.1em; }
-.cashier-heading p { margin: 3px 0 0; color: var(--cash-muted); }
+.cashier-heading h1 {
+  font-size: clamp(1.65rem, 3vw, 2.15rem);
+}
+.cashier-heading svg, .cashier-detail-heading svg {
+  color: #e31028;
+  flex: none;
+}
+.cashier-heading svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.cashier-heading p {
+  margin: 3px 0 0;
+  color: var(--cash-muted);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero · pestañas». */
-.cashier-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--cash-border); margin-bottom: 14px; }
+.cashier-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--cash-border);
+  margin-bottom: 14px;
+}
 .cashier-tabs button {
-  min-height: 44px; padding: 6px clamp(10px, 2vw, 24px); border: 0;
-  border-bottom: 2px solid transparent; background: transparent; color: var(--cash-muted); font-weight: 700;
+  min-height: 44px;
+  padding: 6px clamp(10px, 2vw, 24px);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--cash-muted);
+  font-weight: 700;
 }
-.cashier-tabs [aria-pressed="true"] { color: #e31028; border-bottom-color: currentColor; }
+.cashier-tabs [aria-pressed="true"] {
+  color: #e31028;
+  border-bottom-color: currentColor;
+}
 .cashier-tabs span, .cashier-pagination nav span, .cashier-select span {
-  display: inline-grid; place-items: center; background: var(--cash-tint); color: #d71329;
+  display: inline-grid;
+  place-items: center;
+  background: var(--cash-tint);
+  color: #d71329;
 }
-.cashier-tabs span { border-radius: 50%; min-width: 25px; min-height: 25px; margin-inline-start: 4px; }
+.cashier-tabs span {
+  border-radius: 50%;
+  min-width: 25px;
+  min-height: 25px;
+  margin-inline-start: 4px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero». */
-.cashier-layout { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 12px; }
+.cashier-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  gap: 12px;
+}
 .cashier-card {
-  min-width: 0; padding: clamp(10px, 1vw, 15px); border: 1px solid var(--cash-border);
-  border-radius: 12px; background: var(--cash-surface);
+  min-width: 0;
+  padding: clamp(10px, 1vw, 15px);
+  border: 1px solid var(--cash-border);
+  border-radius: 12px;
+  background: var(--cash-surface);
 }
-.cashier-filters { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
-.cashier-filters label { display: flex; align-items: center; padding-inline: 9px; min-width: 0; color: var(--cash-muted); }
+.cashier-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.cashier-filters label {
+  display: flex;
+  align-items: center;
+  padding-inline: 9px;
+  min-width: 0;
+  color: var(--cash-muted);
+}
 .cashier-filters label, .cashier-filters select, .cashier-pagination label {
-  border: 1px solid var(--cash-border); border-radius: 8px; min-height: 44px;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  min-height: 44px;
 }
-.cashier-filters input, .cashier-filters select, .cashier-pagination select { background: transparent; color: var(--cash-ink); }
-.cashier-filters input { width: 100%; min-width: 0; padding: 8px; border: 0; font: inherit; font-size: .875rem; }
-.cashier-filters select { width: 100%; padding-inline: 8px; font-size: .875rem; }
+.cashier-filters input, .cashier-filters select, .cashier-pagination select {
+  background: transparent;
+  color: var(--cash-ink);
+}
+.cashier-filters input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  font: inherit;
+  font-size: .875rem;
+}
+.cashier-filters select {
+  width: 100%;
+  padding-inline: 8px;
+  font-size: .875rem;
+}
 /* Ajusta el aspecto de «cajero · mesa». */
-.cashier-table-region { overflow-x: auto; }
-.cashier-table { width: 100%; color: inherit; font-size: .875rem; }
-.cashier-table :is(th, td) { padding: 8px; text-align: start; }
+.cashier-table-region {
+  overflow-x: auto;
+}
+.cashier-table {
+  width: 100%;
+  color: inherit;
+  font-size: .875rem;
+}
+.cashier-table :is(th, td) {
+  padding: 8px;
+  text-align: start;
+}
 /* Ajusta el tamaño y el espacio de «cajero · cuenta · mesa». */
-.cashier-account-table { border-collapse: separate; border-spacing: 0 4px; min-width: 460px; }
-.cashier-account-table thead { background: var(--cash-soft); }
-.cashier-account-table thead th { height: 44px; }
-.cashier-account-table tbody tr { cursor: pointer; }
-.cashier-account-table tbody :is(th, td) { border-block: 1px solid var(--cash-border); height: 44px; }
-.cashier-account-table tbody tr:is(.is-selected, :hover) { background: var(--cash-tint); }
-.cashier-account-table .is-selected > * { border-color: #e98591; }
-.cashier-account-table tr > :first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+.cashier-account-table {
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  min-width: 460px;
+}
+.cashier-account-table thead {
+  background: var(--cash-soft);
+}
+.cashier-account-table thead th {
+  height: 44px;
+}
+.cashier-account-table tbody tr {
+  cursor: pointer;
+}
+.cashier-account-table tbody :is(th, td) {
+  border-block: 1px solid var(--cash-border);
+  height: 44px;
+}
+.cashier-account-table tbody tr:is(.is-selected, :hover) {
+  background: var(--cash-tint);
+}
+.cashier-account-table .is-selected > * {
+  border-color: #e98591;
+}
+.cashier-account-table tr > :first-child {
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+}
 /* Ajusta el aspecto de «cajero · cuenta · mesa». */
-.cashier-account-table tr > :last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
-.cashier-account-table tbody tr > :first-child { border-inline-start: 1px solid var(--cash-border); }
-.cashier-account-table tbody tr > :last-child { border-inline-end: 1px solid var(--cash-border); }
-.cashier-account-table tbody tr.is-selected > :is(:first-child, :last-child) { border-inline-color: #e98591; }
-.cashier-account-table td:nth-last-child(-n + 2) { white-space: nowrap; }
-.cashier-account-table th:has(.cashier-select) { padding-block: 0; }
+.cashier-account-table tr > :last-child {
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+.cashier-account-table tbody tr > :first-child {
+  border-inline-start: 1px solid var(--cash-border);
+}
+.cashier-account-table tbody tr > :last-child {
+  border-inline-end: 1px solid var(--cash-border);
+}
+.cashier-account-table tbody tr.is-selected > :is(:first-child, :last-child) {
+  border-inline-color: #e98591;
+}
+.cashier-account-table td:nth-last-child(-n + 2) {
+  white-space: nowrap;
+}
+.cashier-account-table th:has(.cashier-select) {
+  padding-block: 0;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero». */
 .cashier-select, .cashier-sort {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0;
-  border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
 }
-.cashier-select span { width: 27px; height: 27px; border-radius: 7px; }
-.cashier-sort svg { width: 13px; height: 13px; color: #1766bf; transform: rotate(90deg); }
-.cashier-sort .ascending { transform: rotate(-90deg); }
+.cashier-select span {
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+}
+.cashier-sort svg {
+  width: 13px;
+  height: 13px;
+  color: #1766bf;
+  transform: rotate(90deg);
+}
+.cashier-sort .ascending {
+  transform: rotate(-90deg);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero · paginación». */
 .cashier-pagination, .cashier-pagination nav, .cashier-pagination label {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.cashier-pagination { justify-content: space-between; margin-top: 14px; color: var(--cash-muted); font-size: .78rem; }
-.cashier-pagination nav span { min-width: 34px; min-height: 34px; border-radius: 7px; }
-.cashier-pagination label { padding-inline: 6px; }
-.cashier-pagination select { min-height: 40px; border: 0; }
-.cashier-pagination .previous svg { transform: rotate(90deg); }
-.cashier-pagination .next svg { transform: rotate(-90deg); }
+.cashier-pagination {
+  justify-content: space-between;
+  margin-top: 14px;
+  color: var(--cash-muted);
+  font-size: .78rem;
+}
+.cashier-pagination nav span {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 7px;
+}
+.cashier-pagination label {
+  padding-inline: 6px;
+}
+.cashier-pagination select {
+  min-height: 40px;
+  border: 0;
+}
+.cashier-pagination .previous svg {
+  transform: rotate(90deg);
+}
+.cashier-pagination .next svg {
+  transform: rotate(-90deg);
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero · detalle». */
-.cashier-detail-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.cashier-detail-heading h2 { font-size: 1.13rem; }
-.cashier-detail-title { display: flex; flex: 1; flex-wrap: wrap; align-items: center; min-width: 0; gap: 8px; }
-.cashier-detail-close { width: 44px; height: 44px; flex: none; }
-.cashier-detail-close svg { color: var(--cash-muted); }
+.cashier-detail-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.cashier-detail-heading h2 {
+  font-size: 1.13rem;
+}
+.cashier-detail-title {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.cashier-detail-close {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.cashier-detail-close svg {
+  color: var(--cash-muted);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «cajero · pendiente». */
-.cashier-pending { border-radius: 20px; padding: 6px 9px; background: var(--cash-tint); color: #c91930; font-size: .8rem; font-weight: 600; }
-.cashier-pending::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-inline-end: 6px; background: currentColor; vertical-align: middle; }
+.cashier-pending {
+  border-radius: 20px;
+  padding: 6px 9px;
+  background: var(--cash-tint);
+  color: #c91930;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.cashier-pending::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-inline-end: 6px;
+  background: currentColor;
+  vertical-align: middle;
+}
 :global(html[data-theme="dark"] .cashier-pending), :global(html[data-theme="dark"] .cashier-tabs [aria-pressed="true"]),
-:global(html[data-theme="dark"] .cashier-select span), :global(html[data-theme="dark"] .cashier-pagination nav span) { color: #ff9cab; }
+:global(html[data-theme="dark"] .cashier-select span), :global(html[data-theme="dark"] .cashier-pagination nav span) {
+  color: #ff9cab;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero». */
 .cashier-facts {
-  display: grid; grid-template-columns: auto 1fr 1fr auto; margin: 0 0 14px; padding-block: 8px;
-  border: 1px solid var(--cash-border); border-radius: 8px; background: var(--cash-soft);
+  display: grid;
+  grid-template-columns: auto 1fr 1fr auto;
+  margin: 0 0 14px;
+  padding-block: 8px;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  background: var(--cash-soft);
 }
-.cashier-facts div { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 5px; padding-inline: 8px; min-width: 0; }
-.cashier-facts div + div { border-inline-start: 1px solid var(--cash-border); }
-.cashier-facts svg { grid-row: span 2; align-self: center; color: var(--cash-muted); }
-.cashier-facts dt { color: var(--cash-muted); font-size: .75rem; }
-.cashier-facts dd { margin: 2px 0 0; font-size: .79rem; font-weight: 700; overflow-wrap: anywhere; }
+.cashier-facts div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 5px;
+  padding-inline: 8px;
+  min-width: 0;
+}
+.cashier-facts div + div {
+  border-inline-start: 1px solid var(--cash-border);
+}
+.cashier-facts svg {
+  grid-row: span 2;
+  align-self: center;
+  color: var(--cash-muted);
+}
+.cashier-facts dt {
+  color: var(--cash-muted);
+  font-size: .75rem;
+}
+.cashier-facts dd {
+  margin: 2px 0 0;
+  font-size: .79rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 /* Ajusta el tamaño y el espacio de «cajero · detalle». */
-.cashier-detail h3 { margin: 0 0 10px; font-size: 1rem; }
-.cashier-tax-summary { margin: 10px 0 0; }
+.cashier-detail h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+.cashier-tax-summary {
+  margin: 10px 0 0;
+}
 .cashier-tax-summary div {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   padding: 4px 10px;
 }
-.cashier-tax-summary dd { margin: 0; font-weight: 600; }
+.cashier-tax-summary dd {
+  margin: 0;
+  font-weight: 600;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · total». */
 .cashier-total {
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 12px;
-  padding: 10px; border-radius: 8px; background: var(--cash-tint); font-size: 1.1rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--cash-tint);
+  font-size: 1.1rem;
 }
-.cashier-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--cash-border); }
-.cashier-actions button { flex: 1 0 auto; min-height: 44px; padding-inline: 7px; font-size: .78rem; }
-.cashier-actions svg, .cashier-facts svg, .cashier-select svg, .cashier-filters svg { width: 17px; height: 17px; flex: none; }
+.cashier-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cash-border);
+}
+.cashier-actions button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding-inline: 7px;
+  font-size: .78rem;
+}
+.cashier-actions svg, .cashier-facts svg, .cashier-select svg, .cashier-filters svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «cajero». */
-.cashier-empty { margin: 10px 0; color: var(--cash-muted); }
-.cashier-pdf-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.cashier-pdf-dialog header h2 { margin: 0; }
-.cashier-pdf-pages { margin-top: 12px; background: var(--cash-soft, #eef1f5); padding: 8px; }
-.cashier-pdf-pages img { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
-.cashier-pdf-pages img + img { margin-top: 8px; }
+.cashier-empty {
+  margin: 10px 0;
+  color: var(--cash-muted);
+}
+.cashier-pdf-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.cashier-pdf-dialog header h2 {
+  margin: 0;
+}
+.cashier-pdf-pages {
+  margin-top: 12px;
+  background: var(--cash-soft, #eef1f5);
+  padding: 8px;
+}
+.cashier-pdf-pages img {
+  display: block;
+  width: min(100%, 320px);
+  height: auto;
+  margin-inline: auto;
+}
+.cashier-pdf-pages img + img {
+  margin-top: 8px;
+}
 /* Ajusta el aspecto de «cajero · página». */
-.cashier-page :focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
-.cashier-page .cashier-select:focus { outline: none; }
-.cashier-page .cashier-select:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
-.cashier-page :is(input, select, textarea):focus-visible { outline-offset: 0; }
-.cashier-filters label:focus-within { border-color: var(--cash-muted); }
-.cashier-filters label :is(input, select):focus-visible { outline: none; }
+.cashier-page :focus-visible {
+  outline: 2px solid var(--cash-muted);
+  outline-offset: 2px;
+}
+.cashier-page .cashier-select:focus {
+  outline: none;
+}
+.cashier-page .cashier-select:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cashier-page :is(input, select, textarea):focus-visible {
+  outline-offset: 0;
+}
+.cashier-filters label:focus-within {
+  border-color: var(--cash-muted);
+}
+.cashier-filters label :is(input, select):focus-visible {
+  outline: none;
+}
 /* Ajusta la posición y la distribución de «cajero». */
-.cashier-layout.cashier-list-only { grid-template-columns: minmax(0, 1fr); }
+.cashier-layout.cashier-list-only {
+  grid-template-columns: minmax(0, 1fr);
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 1150px) {
   /* Ajusta la posición y la distribución de «cajero». */
-  .cashier-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }
-  .cashier-facts div:nth-child(3) { border: 0; }
+  .cashier-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+  .cashier-facts div:nth-child(3) {
+    border: 0;
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 975px) {
   /* Ajusta la posición y la distribución de «cajero». */
-  .cashier-layout { grid-template-columns: minmax(0, 1fr); }
+  .cashier-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 400px) {
   /* Ajusta la posición y la distribución de «cajero · filtros». */
-  .cashier-filters { grid-template-columns: minmax(0, 1fr); }
+  .cashier-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .cashier-checkout .cashier-payment {
   width: 100%;
@@ -1337,43 +1713,129 @@ onBeforeUnmount(() => {
   border-radius: 18px;
   overflow: auto;
 }
-.cashier-payment form { display: grid; gap: 10px; }
+.cashier-payment form {
+  display: grid;
+  gap: 10px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
 .payment-heading, .payment-heading h2, .payment-summary div, .payment-fields h3 {
-  display: flex; align-items: center; gap: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.payment-heading { justify-content: space-between; margin-bottom: 8px; }
-.cashier-payment .payment-heading h2 { margin: 0; }
-.payment-heading h2 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.85rem); }
-.payment-heading h2 svg { width: 32px; height: 32px; color: var(--cash-accent); }
+.payment-heading {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.cashier-payment .payment-heading h2 {
+  margin: 0;
+}
+.payment-heading h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+}
+.payment-heading h2 svg {
+  width: 32px;
+  height: 32px;
+  color: var(--cash-accent);
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pago». */
-.payment-close { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent; color: var(--cash-muted); }
-.payment-summary {
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin: 0;
-  padding: 12px; border-radius: 8px; background: var(--cash-soft); font-size: .875rem;
+.payment-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--cash-muted);
 }
-.payment-summary dd { margin: 0; font-weight: 750; font-size: 1.1rem; overflow-wrap: anywhere; }
-.payment-summary dt:first-of-type { white-space: nowrap; }
+.payment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--cash-soft);
+  font-size: .875rem;
+}
+.payment-summary dd {
+  margin: 0;
+  font-weight: 750;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.payment-summary dt:first-of-type {
+  white-space: nowrap;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · campo». */
-.payment-field { display: grid; align-content: start; gap: 5px; min-width: 0; }
-.cashier-payment b { color: var(--cash-accent); }
-.payment-methods { border: 0; margin: 0; min-inline-size: 0; padding: 0; }
-.payment-methods legend { padding: 0; margin-bottom: 6px; }
+.payment-field {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+.cashier-payment b {
+  color: var(--cash-accent);
+}
+.payment-methods {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+.payment-methods legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · opciones». */
-.payment-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.payment-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
 .payment-options label {
-  position: relative; display: grid; justify-items: center; gap: 5px; text-align: center; cursor: pointer;
-  padding: 10px 3px; border: 1px solid var(--cash-border); border-radius: 9px; font-weight: 650;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-align: center;
+  cursor: pointer;
+  padding: 10px 3px;
+  border: 1px solid var(--cash-border);
+  border-radius: 9px;
+  font-weight: 650;
   font-size: clamp(.74rem, 2vw, .94rem);
 }
-.payment-options input { position: absolute; opacity: 0; }
-.payment-options label:has(:focus-visible) { outline: 2px solid var(--cash-accent); outline-offset: 2px; }
-.payment-options label:has(:checked) { background: var(--cash-tint); border-color: var(--cash-accent); }
-.payment-options label:has(:checked) svg, .payment-fields h3 svg { color: var(--cash-accent); }
-.payment-options label > svg { width: 26px; height: 26px; }
+.payment-options input {
+  position: absolute;
+  opacity: 0;
+}
+.payment-options label:has(:focus-visible) {
+  outline: 2px solid var(--cash-accent);
+  outline-offset: 2px;
+}
+.payment-options label:has(:checked) {
+  background: var(--cash-tint);
+  border-color: var(--cash-accent);
+}
+.payment-options label:has(:checked) svg, .payment-fields h3 svg {
+  color: var(--cash-accent);
+}
+.payment-options label > svg {
+  width: 26px;
+  height: 26px;
+}
 .payment-options label:has(:checked) > .payment-check {
-  position: absolute; inset: 5px 5px auto auto; width: 15px; height: 15px;
-  padding: 2px; border-radius: 50%; color: #fff; background: var(--cash-accent);
+  position: absolute;
+  inset: 5px 5px auto auto;
+  width: 15px;
+  height: 15px;
+  padding: 2px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--cash-accent);
 }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pago · campos». */
 .payment-tip {
@@ -1393,39 +1855,107 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 1rem;
 }
-.payment-tip h3 svg { width: 24px; height: 24px; color: var(--cash-accent); }
-.payment-discount-panel { padding-block: 6px 10px; gap: 4px; }
-.payment-discount-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.payment-tip h3 svg {
+  width: 24px;
+  height: 24px;
+  color: var(--cash-accent);
+}
+.payment-discount-panel {
+  padding-block: 6px 10px;
+  gap: 4px;
+}
+.payment-discount-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
 .payment-discount-switch {
-  position: relative; width: 44px; min-height: 44px; border: 0; padding: 0; background: transparent;
+  position: relative;
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
 }
 .payment-discount-switch::before, .payment-discount-switch::after {
-  content: ''; position: absolute; border-radius: 20px;
+  content: '';
+  position: absolute;
+  border-radius: 20px;
 }
-.payment-discount-switch::before { inset: 11px 0; background: var(--cash-muted); }
-.payment-discount-switch::after { width: 16px; height: 16px; inset: 14px auto auto 3px; background: white; }
-.payment-discount-switch[aria-checked="true"]::before { background: var(--cash-accent); }
-.payment-discount-switch[aria-checked="true"]::after { inset-inline-start: 25px; }
-.payment-discount-collapse { display: grid; grid-template-rows: 0fr; }
-.payment-discount-collapse.is-expanded { grid-template-rows: 1fr; }
-.payment-discount-clip { min-height: 0; overflow: clip; overflow-clip-margin: 4px; opacity: 0; }
-.payment-discount-collapse.is-expanded > .payment-discount-clip { opacity: 1; }
+.payment-discount-switch::before {
+  inset: 11px 0;
+  background: var(--cash-muted);
+}
+.payment-discount-switch::after {
+  width: 16px;
+  height: 16px;
+  inset: 14px auto auto 3px;
+  background: white;
+}
+.payment-discount-switch[aria-checked="true"]::before {
+  background: var(--cash-accent);
+}
+.payment-discount-switch[aria-checked="true"]::after {
+  inset-inline-start: 25px;
+}
+.payment-discount-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.payment-discount-collapse.is-expanded {
+  grid-template-rows: 1fr;
+}
+.payment-discount-clip {
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  opacity: 0;
+}
+.payment-discount-collapse.is-expanded > .payment-discount-clip {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .payment-discount-collapse { transition: grid-template-rows 220ms cubic-bezier(.2, .7, .3, 1); }
-  .payment-discount-clip { transition: opacity 160ms ease; }
+  .payment-discount-collapse {
+    transition: grid-template-rows 220ms cubic-bezier(.2, .7, .3, 1);
+  }
+  .payment-discount-clip {
+    transition: opacity 160ms ease;
+  }
 }
-.payment-discount-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-.senior-consumption { width: 100%; }
-.payment-discount-preview { grid-column: 1 / -1; justify-self: start; }
-.payment-discount-total dd, .payment-field .senior-eligible { color: #12704d; }
-.payment-field #senior-birth-date-status .field-error { color: #b91c28; }
+.payment-discount-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.senior-consumption {
+  width: 100%;
+}
+.payment-discount-preview {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.payment-discount-total dd, .payment-field .senior-eligible {
+  color: #12704d;
+}
+.payment-field #senior-birth-date-status .field-error {
+  color: #b91c28;
+}
 html[data-theme="dark"] .payment-discount-total dd,
-html[data-theme="dark"] .payment-field .senior-eligible { color: #a1ebcb; }
-html[data-theme="dark"] .payment-field #senior-birth-date-status .field-error { color: #ff8d9d; }
-@media (max-width: 440px) {
-  .payment-discount-fields { grid-template-columns: minmax(0, 1fr); }
+html[data-theme="dark"] .payment-field .senior-eligible {
+  color: #a1ebcb;
 }
-.payment-tip .payment-with-icon { gap: 14px; }
+html[data-theme="dark"] .payment-field #senior-birth-date-status .field-error {
+  color: #ff8d9d;
+}
+@media (max-width: 440px) {
+  .payment-discount-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.payment-tip .payment-with-icon {
+  gap: 14px;
+}
 .payment-tip-transfer .payment-with-icon {
   width: clamp(min(100%, 160px), 40%, 100%);
 }
@@ -1448,40 +1978,101 @@ html[data-theme="dark"] .payment-field #senior-birth-date-status .field-error { 
   color: var(--cash-accent);
   font-weight: 700;
 }
-.payment-summary.payment-totals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.payment-summary.payment-totals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
 .payment-totals > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 4px 8px;
 }
-.payment-totals dd { text-align: end; }
-.payment-totals > div:last-child { background: var(--cash-tint); border-radius: 6px; font-weight: 700; }
-.payment-fields {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
-  align-content: start;
-  padding: 12px; border: 1px solid var(--cash-border); border-radius: 9px; background: var(--cash-soft);
+.payment-totals dd {
+  text-align: end;
 }
-.payment-fields h3 { margin: 0; font-size: 1rem; }
-.payment-card-fields { container-type: inline-size; }
-.payment-card-fields > .payment-field { align-self: end; }
-.payment-authorization-label { font-size: clamp(.68rem, 4.4cqi, .85rem); }
-.payment-fields h3, .payment-wide { grid-column: 1 / -1; }
+.payment-totals > div:last-child {
+  background: var(--cash-tint);
+  border-radius: 6px;
+  font-weight: 700;
+}
+.payment-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--cash-border);
+  border-radius: 9px;
+  background: var(--cash-soft);
+}
+.payment-fields h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.payment-card-fields {
+  container-type: inline-size;
+}
+.payment-card-fields > .payment-field {
+  align-self: end;
+}
+.payment-authorization-label {
+  font-size: clamp(.68rem, 4.4cqi, .85rem);
+}
+.payment-fields h3, .payment-wide {
+  grid-column: 1 / -1;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
 .cashier-payment :is(input:not([type="radio"]), select, textarea, output), .payment-with-icon {
-  box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
-  border: 1px solid var(--cash-border); border-radius: 8px;
-  background: var(--cash-surface); color: var(--cash-ink); font: inherit;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  background: var(--cash-surface);
+  color: var(--cash-ink);
+  font: inherit;
 }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago». */
-.payment-with-icon { display: flex; gap: 8px; align-items: center; padding-block: 0; }
-.payment-with-icon svg { flex: none; color: var(--cash-muted); }
-.payment-with-icon input:not([type="radio"]) { border: 0; padding: 0; min-height: 42px; }
+.payment-with-icon {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-block: 0;
+}
+.payment-with-icon svg {
+  flex: none;
+  color: var(--cash-muted);
+}
+.payment-with-icon input:not([type="radio"]) {
+  border: 0;
+  padding: 0;
+  min-height: 42px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · pago». */
-.cashier-payment output { display: flex; align-items: center; font-weight: 700; background: var(--cash-border); }
-.cashier-payment .payment-field select { height: 44px; min-height: 44px; }
-.cashier-payment .payment-notes textarea { resize: vertical; min-height: 104px; }
-.cashier-payment :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
-.cashier-payment .payment-with-icon:focus-within { border-color: var(--cash-muted); }
+.cashier-payment output {
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  background: var(--cash-border);
+}
+.cashier-payment .payment-field select {
+  height: 44px;
+  min-height: 44px;
+}
+.cashier-payment .payment-notes textarea {
+  resize: vertical;
+  min-height: 104px;
+}
+.cashier-payment :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--cash-muted);
+  outline-offset: 2px;
+}
+.cashier-payment .payment-with-icon:focus-within {
+  border-color: var(--cash-muted);
+}
 .cashier-payment .manual-discount-invalid .payment-with-icon {
   border-color: #b91c28;
   box-shadow: 0 0 0 1px #b91c28;
@@ -1503,49 +2094,142 @@ html[data-theme="dark"] .cashier-payment .manual-discount-invalid .payment-with-
   border-color: #ff8d9d;
   box-shadow: 0 0 0 1px #ff8d9d;
 }
-.cashier-payment .payment-with-icon input:focus-visible { outline: none; }
-.cashier-payment .payment-with-icon input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
+.cashier-payment .payment-with-icon input:focus-visible {
+  outline: none;
+}
+.cashier-payment .payment-with-icon input[type="time"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
 /* Ajusta el aspecto de «pago · notas». */
-.payment-notes small { justify-self: end; }
-.payment-field small { color: var(--cash-muted); }
+.payment-notes small {
+  justify-self: end;
+}
+.payment-field small {
+  color: var(--cash-muted);
+}
 .payment-field ::file-selector-button {
-  margin-inline-end: 8px; padding: 5px 8px; border: 1px solid currentColor; border-radius: 5px;
-  background: transparent; color: #2464b6; font: inherit; cursor: pointer;
+  margin-inline-end: 8px;
+  padding: 5px 8px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: #2464b6;
+  font: inherit;
+  cursor: pointer;
 }
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pago · notas». */
-.payment-notes > span { display: flex; gap: 6px; align-items: center; }
-.cashier-payment p { margin: 0; }
-.cashier-payment footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 8px; }
-.cashier-payment footer button { min-height: 44px; min-width: 0; padding-inline: 8px; }
-.cashier-payment footer .secondary-button { background: var(--cash-border); color: var(--cash-ink); }
-.payment-heading .payment-close { flex: 0 0 44px; border: 1px solid var(--cash-border); border-radius: 50%; }
-.cashier-payment > form > .payment-summary:not(.payment-totals) { padding: 5px 10px; }
-.cashier-payment .payment-summary:not(.payment-totals) svg { width: 18px; height: 18px; }
-.cashier-payment .payment-summary:not(.payment-totals) dd { font-size: 1rem; }
-.cashier-payment .payment-totals { padding: 6px; gap: 0; }
-.cashier-payment .payment-totals > div { padding-block: 2px; }
-.cashier-payment .payment-totals > div:last-child { margin-top: 3px; padding-block: 5px; }
-.cashier-payment .payment-change-positive { background: #d9f4e6; border-color: #a1d9bd; }
-html[data-theme="dark"] .cashier-payment .payment-change-positive { background: #183e32; border-color: #346956; }
-.payment-extras { font-size: .875rem; color: var(--cash-muted); }
-.payment-extras summary { cursor: pointer; padding-block: 5px; }
-.payment-extras > label { margin-top: 8px; }
+.payment-notes > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cashier-payment p {
+  margin: 0;
+}
+.cashier-payment footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 8px;
+}
+.cashier-payment footer button {
+  min-height: 44px;
+  min-width: 0;
+  padding-inline: 8px;
+}
+.cashier-payment footer .secondary-button {
+  background: var(--cash-border);
+  color: var(--cash-ink);
+}
+.payment-heading .payment-close {
+  flex: 0 0 44px;
+  border: 1px solid var(--cash-border);
+  border-radius: 50%;
+}
+.cashier-payment > form > .payment-summary:not(.payment-totals) {
+  padding: 5px 10px;
+}
+.cashier-payment .payment-summary:not(.payment-totals) svg {
+  width: 18px;
+  height: 18px;
+}
+.cashier-payment .payment-summary:not(.payment-totals) dd {
+  font-size: 1rem;
+}
+.cashier-payment .payment-totals {
+  padding: 6px;
+  gap: 0;
+}
+.cashier-payment .payment-totals > div {
+  padding-block: 2px;
+}
+.cashier-payment .payment-totals > div:last-child {
+  margin-top: 3px;
+  padding-block: 5px;
+}
+.cashier-payment .payment-change-positive {
+  background: #d9f4e6;
+  border-color: #a1d9bd;
+}
+html[data-theme="dark"] .cashier-payment .payment-change-positive {
+  background: #183e32;
+  border-color: #346956;
+}
+.payment-extras {
+  font-size: .875rem;
+  color: var(--cash-muted);
+}
+.payment-extras summary {
+  cursor: pointer;
+  padding-block: 5px;
+}
+.payment-extras > label {
+  margin-top: 8px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 480px) {
   /* Ajusta la posición y la distribución de «pago · campos». */
-  .payment-fields { grid-template-columns: minmax(0, 1fr); }
-  .cashier-payment footer .primary-button svg { width: 18px; height: 18px; }
+  .payment-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cashier-payment footer .primary-button svg {
+    width: 18px;
+    height: 18px;
+  }
 }
 /* Cobradas */
-.cashier-paid .cashier-card { padding: clamp(12px, 1.4vw, 20px); }
-.paid-filters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 14px; }
+.cashier-paid .cashier-card {
+  padding: clamp(12px, 1.4vw, 20px);
+}
+.paid-filters {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «pagado · filtro». */
-.paid-filter-top, .paid-filter-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.paid-filter-top label, .paid-filter-bottom select { box-sizing: border-box; height: 44px; }
-.paid-filter-top select { border: 0; min-width: 0; min-height: 42px; }
+.paid-filter-top, .paid-filter-bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.paid-filter-top label, .paid-filter-bottom select {
+  box-sizing: border-box;
+  height: 44px;
+}
+.paid-filter-top select {
+  border: 0;
+  min-width: 0;
+  min-height: 42px;
+}
 /* Ajusta el aspecto de «cajero · detalle». */
-.cashier-detail { container-type: inline-size; }
-.cashier-recent-dialog { width: min(650px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: var(--cash-ink); }
+.cashier-detail {
+  container-type: inline-size;
+}
+.cashier-recent-dialog {
+  width: min(650px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  color: var(--cash-ink);
+}
 :global(.cashier-voucher-paper) {
   --ticket-edge: 8px;
   mask:
@@ -1563,7 +2247,9 @@ html[data-theme="dark"] .cashier-payment .payment-change-positive { background: 
   overscroll-behavior: contain;
   padding: calc(10px + var(--ticket-edge)) clamp(10px, 3vw, 20px);
 }
-.cashier-ticket:focus { outline: none; }
+.cashier-ticket:focus {
+  outline: none;
+}
 .cashier-checkout {
   --checkout-gutter: clamp(12px, 2vw, 24px);
   width: min(38rem, calc(100% - 2 * var(--checkout-gutter)));
@@ -1577,10 +2263,20 @@ html[data-theme="dark"] .cashier-payment .payment-change-positive { background: 
   background: transparent;
   color: var(--cash-ink);
 }
-.cashier-checkout::backdrop { background: #17243d55; }
-.cashier-checkout.is-processing-payment { display: grid; gap: 12px; }
-.payment-success { margin-block: 0 12px; color: #12704d; }
-html[data-theme="dark"] .payment-success { color: #a1ebcb; }
+.cashier-checkout::backdrop {
+  background: #17243d55;
+}
+.cashier-checkout.is-processing-payment {
+  display: grid;
+  gap: 12px;
+}
+.payment-success {
+  margin-block: 0 12px;
+  color: #12704d;
+}
+html[data-theme="dark"] .payment-success {
+  color: #a1ebcb;
+}
 @media (min-width: 65rem) {
   .cashier-checkout[open] {
     --checkout-gap: 12px;
@@ -1591,31 +2287,58 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
   }
-  .cashier-checkout.is-processing-payment { height: calc(100dvh - 2 * var(--checkout-gutter)); }
-  .cashier-checkout .cashier-ticket { transform: translateX(calc(50% + var(--checkout-gap) / 2)); }
-  .cashier-checkout.is-processing-payment .cashier-ticket { transform: translateX(0); }
+  .cashier-checkout.is-processing-payment {
+    height: calc(100dvh - 2 * var(--checkout-gutter));
+  }
+  .cashier-checkout .cashier-ticket {
+    transform: translateX(calc(50% + var(--checkout-gap) / 2));
+  }
+  .cashier-checkout.is-processing-payment .cashier-ticket {
+    transform: translateX(0);
+  }
 }
 @container (min-width: 390px) {
   .payment-tip:has(.payment-tip-options) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
     align-items: end;
   }
-  .payment-tip:has(.payment-tip-options) h3 { grid-column: 1 / -1; }
-  .payment-tip-transfer .payment-with-icon { width: 100%; }
+  .payment-tip:has(.payment-tip-options) h3 {
+    grid-column: 1 / -1;
+  }
+  .payment-tip-transfer .payment-with-icon {
+    width: 100%;
+  }
 }
 @media (max-width: 64.999rem) {
-  .cashier-checkout.is-processing-payment { overflow: auto; }
+  .cashier-checkout.is-processing-payment {
+    overflow: auto;
+  }
   .cashier-checkout.is-processing-payment > :is(.cashier-ticket, .cashier-payment) {
     max-height: none;
     overflow: visible;
   }
 }
-.cashier-ticket .cashier-detail-heading { padding-bottom: 8px; border-bottom: 1px dashed var(--cash-border); }
-.cashier-ticket .cashier-detail-heading h2 { font-size: clamp(1.25rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
-.cashier-ticket .cashier-pending::before { content: none; }
-.cashier-ticket .paid-header-facts > div { grid-template-columns: minmax(0, 1fr); }
-.cashier-ticket .paid-header-facts :is(dt, dd) { grid-column: 1; }
-.cashier-ticket .cashier-items { max-height: min(18rem, 40dvh); overflow: auto; }
+.cashier-ticket .cashier-detail-heading {
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--cash-border);
+}
+.cashier-ticket .cashier-detail-heading h2 {
+  font-size: clamp(1.25rem, 4vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+.cashier-ticket .cashier-pending::before {
+  content: none;
+}
+.cashier-ticket .paid-header-facts > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cashier-ticket .paid-header-facts :is(dt, dd) {
+  grid-column: 1;
+}
+.cashier-ticket .cashier-items {
+  max-height: min(18rem, 40dvh);
+  overflow: auto;
+}
 .cashier-ticket .cashier-tax-summary {
   margin-top: 16px;
   padding-top: 9px;
@@ -1625,8 +2348,14 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   justify-content: center;
   border-top-style: dashed;
 }
-.cashier-preview-action { --action-ink: #23479a; --action-bg: #e9efff; }
-.cashier-print-action { --action-ink: #85400c; --action-bg: #fff4e5; }
+.cashier-preview-action {
+  --action-ink: #23479a;
+  --action-bg: #e9efff;
+}
+.cashier-print-action {
+  --action-ink: #85400c;
+  --action-bg: #fff4e5;
+}
 .cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action) {
   flex: 0 1 12.5rem;
   min-width: 0;
@@ -1641,130 +2370,369 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   filter: brightness(.94);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cashier-checkout[open] { animation: cashier-ticket-in 230ms ease-out; }
+  .cashier-checkout[open] {
+    animation: cashier-ticket-in 230ms ease-out;
+  }
   @media (min-width: 65rem) {
-    .cashier-checkout .cashier-ticket { transition: transform 240ms ease-out; }
-    .cashier-checkout .cashier-payment { animation: cashier-payment-reveal 240ms ease-out; }
+    .cashier-checkout .cashier-ticket {
+      transition: transform 240ms ease-out;
+    }
+    .cashier-checkout .cashier-payment {
+      animation: cashier-payment-reveal 240ms ease-out;
+    }
     @keyframes cashier-payment-reveal {
-      from { clip-path: inset(0 0 0 calc(50% - var(--checkout-gap) / 2)); }
-      to { clip-path: inset(0); }
+      from {
+        clip-path: inset(0 0 0 calc(50% - var(--checkout-gap) / 2));
+      }
+      to {
+        clip-path: inset(0);
+      }
     }
   }
   @keyframes cashier-ticket-in {
-    from { opacity: 0; transform: translateY(-12px); }
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
   }
 }
-.cashier-facts.paid-header-facts { grid-template-columns: auto minmax(128px, 1.2fr) minmax(0, 1.1fr) minmax(0, 1fr); }
+.cashier-facts.paid-header-facts {
+  grid-template-columns: auto minmax(128px, 1.2fr) minmax(0, 1.1fr) minmax(0, 1fr);
+}
 /* Ajusta el aspecto de «pagado». */
-.paid-header-facts div { grid-template-rows: auto 1fr; row-gap: 3px; }
-.paid-header-facts dt, .paid-header-facts dd { grid-column: 2; margin: 0; }
-.paid-header-facts svg { grid-row: 2; align-self: start; }
-.paid-header-facts .cashier-waiter-fact dd { text-wrap: balance; overflow-wrap: break-word; }
-.paid-header-facts .cashier-table-fact :is(dt, dd) { text-align: center; }
-.paid-header-facts .cashier-final-consumer { white-space: nowrap; }
+.paid-header-facts div {
+  grid-template-rows: auto 1fr;
+  row-gap: 3px;
+}
+.paid-header-facts dt, .paid-header-facts dd {
+  grid-column: 2;
+  margin: 0;
+}
+.paid-header-facts svg {
+  grid-row: 2;
+  align-self: start;
+}
+.paid-header-facts .cashier-waiter-fact dd {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+.paid-header-facts .cashier-table-fact :is(dt, dd) {
+  text-align: center;
+}
+.paid-header-facts .cashier-final-consumer {
+  white-space: nowrap;
+}
 /* Ajusta la posición y la distribución de «cajero · fecha · línea». */
-.cashier-date-line { display: block; white-space: nowrap; }
+.cashier-date-line {
+  display: block;
+  white-space: nowrap;
+}
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container (max-width: 420px) {
-  .cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action) { flex: 1 1 8.5rem; }
-  .cashier-ticket .cashier-actions .primary-button { flex-basis: 100%; }
-  .cashier-payment footer button { white-space: normal; }
-  .payment-options label { overflow-wrap: anywhere; }
+  .cashier-ticket .cashier-actions :is(.cashier-preview-action, .cashier-print-action) {
+    flex: 1 1 8.5rem;
+  }
+  .cashier-ticket .cashier-actions .primary-button {
+    flex-basis: 100%;
+  }
+  .cashier-payment footer button {
+    white-space: normal;
+  }
+  .payment-options label {
+    overflow-wrap: anywhere;
+  }
   /* Ajusta la posición y la distribución de «cajero». */
-  .cashier-facts.paid-header-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .paid-header-facts div:nth-child(3) { border-inline-start: 0; }
+  .cashier-facts.paid-header-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .paid-header-facts div:nth-child(3) {
+    border-inline-start: 0;
+  }
 }
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */
 @container (max-width: 285px) {
   /* Ajusta la posición y la distribución de «cajero». */
-  .cashier-facts.paid-header-facts { grid-template-columns: minmax(0, 1fr); }
-  .paid-header-facts div + div { border-inline-start: 0; }
-  .paid-header-facts .cashier-table-fact { grid-template-columns: auto max-content; }
+  .cashier-facts.paid-header-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paid-header-facts div + div {
+    border-inline-start: 0;
+  }
+  .paid-header-facts .cashier-table-fact {
+    grid-template-columns: auto max-content;
+  }
 }
-.cashier-account-table { min-width: 510px; }
-.cashier-paid .cashier-account-table { min-width: 610px; }
+.cashier-account-table {
+  min-width: 510px;
+}
+.cashier-paid .cashier-account-table {
+  min-width: 610px;
+}
 /* Ajusta el tamaño y el espacio de «cajero · mesa». */
-.cashier-table .cashier-row-action { width: 1%; text-align: center; white-space: nowrap; }
-.cashier-view-detail { display: inline-grid; place-items: center; width: 44px; height: 44px; }
-.cashier-view-detail[aria-expanded="true"] { background: var(--cash-tint); color: var(--cash-ink); }
+.cashier-table .cashier-row-action {
+  width: 1%;
+  text-align: center;
+  white-space: nowrap;
+}
+.cashier-view-detail {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.cashier-view-detail[aria-expanded="true"] {
+  background: var(--cash-tint);
+  color: var(--cash-ink);
+}
 /* Ajusta el aspecto de «cajero · pagado». */
-.cashier-paid .cashier-account-table tbody td { white-space: normal; }
-.cashier-paid .cashier-account-table :is(.paid-datetime, .paid-money) { white-space: nowrap; }
-.paid-datetime small { display: block; color: var(--cash-muted); margin-top: 3px; }
+.cashier-paid .cashier-account-table tbody td {
+  white-space: normal;
+}
+.cashier-paid .cashier-account-table :is(.paid-datetime, .paid-money) {
+  white-space: nowrap;
+}
+.paid-datetime small {
+  display: block;
+  color: var(--cash-muted);
+  margin-top: 3px;
+}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «cajero · método». */
 .cashier-method, .cashier-paid-badge {
-  display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; padding: 5px 8px;
-  white-space: nowrap; font-size: .78rem; font-weight: 650; background: var(--cash-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 20px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  font-size: .78rem;
+  font-weight: 650;
+  background: var(--cash-soft);
 }
-.cashier-method svg, .cashier-paid-badge svg { width: 16px; height: 16px; flex: none; }
-.cashier-method[data-method="cash"], .cashier-paid-badge { color: #137347; background: #e5f6ec; }
-.cashier-method[data-method="card"] { color: #244ca3; background: #e9efff; }
-.cashier-method[data-method="transfer"] { color: #692bad; background: #f1e9fa; }
+.cashier-method svg, .cashier-paid-badge svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.cashier-method[data-method="cash"], .cashier-paid-badge {
+  color: #137347;
+  background: #e5f6ec;
+}
+.cashier-method[data-method="card"] {
+  color: #244ca3;
+  background: #e9efff;
+}
+.cashier-method[data-method="transfer"] {
+  color: #692bad;
+  background: #f1e9fa;
+}
 /* Ajusta el tamaño y el espacio de «cajero · pagado». */
-.cashier-paid-badge { padding: 8px 12px; }
-.cashier-paid-badge svg { color: inherit; }
-.cashier-paid .cashier-list { display: flex; flex-direction: column; }
-.cashier-paid .cashier-pagination { margin-top: auto; padding-top: 22px; }
+.cashier-paid-badge {
+  padding: 8px 12px;
+}
+.cashier-paid-badge svg {
+  color: inherit;
+}
+.cashier-paid .cashier-list {
+  display: flex;
+  flex-direction: column;
+}
+.cashier-paid .cashier-pagination {
+  margin-top: auto;
+  padding-top: 22px;
+}
 /* Ajusta los colores y bordes de «cajero · paginación». */
-.cashier-pagination [aria-current="page"] { color: var(--cash-accent); background: var(--cash-tint); border-color: transparent; }
-.cashier-paid .cashier-pagination nav button { min-width: 33px; min-height: 36px; }
-.paid-command-heading, .paid-command-detail { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.paid-command-heading { margin-bottom: 8px; }
-.paid-command-heading h3 { margin: 0; }
-.paid-command-heading button, .paid-command-detail button { min-height: 40px; font-size: .8rem; }
-.paid-command-heading svg, .paid-command-detail svg { width: 16px; height: 16px; }
+.cashier-pagination [aria-current="page"] {
+  color: var(--cash-accent);
+  background: var(--cash-tint);
+  border-color: transparent;
+}
+.cashier-paid .cashier-pagination nav button {
+  min-width: 33px;
+  min-height: 36px;
+}
+.paid-command-heading, .paid-command-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.paid-command-heading {
+  margin-bottom: 8px;
+}
+.paid-command-heading h3 {
+  margin: 0;
+}
+.paid-command-heading button, .paid-command-detail button {
+  min-height: 40px;
+  font-size: .8rem;
+}
+.paid-command-heading svg, .paid-command-detail svg {
+  width: 16px;
+  height: 16px;
+}
 /* Ajusta el tamaño y el espacio de «pagado». */
-.cashier-command-list { margin-block: 10px; }
-.cashier-command-toggle { padding: 8px 10px; color: var(--cash-ink); background: var(--cash-soft); border-radius: 8px; cursor: pointer; font-weight: 650; }
-.cashier-command-list[open] > .cashier-command-toggle { margin-bottom: 6px; }
-.cashier-ticket .paid-command-button { color: #0f694e; background: #e1f5ec; border: 1px solid #a9dbca; }
-.paid-commands.cashier-command-scroll { max-height: min(225px, 34dvh); overflow-y: auto; }
-.paid-commands { display: grid; gap: 5px; list-style: none; margin: 0; padding: 0; }
-.paid-commands li { border: 1px solid var(--cash-border); border-radius: 8px; }
+.cashier-command-list {
+  margin-block: 10px;
+}
+.cashier-command-toggle {
+  padding: 8px 10px;
+  color: var(--cash-ink);
+  background: var(--cash-soft);
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.cashier-command-list[open] > .cashier-command-toggle {
+  margin-bottom: 6px;
+}
+.cashier-ticket .paid-command-button {
+  color: #0f694e;
+  background: #e1f5ec;
+  border: 1px solid #a9dbca;
+}
+.paid-commands.cashier-command-scroll {
+  max-height: min(225px, 34dvh);
+  overflow-y: auto;
+}
+.paid-commands {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.paid-commands li {
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+}
 .paid-command-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
-  width: 100%; min-height: 44px; padding: 7px 10px; border: 0; border-radius: 7px; cursor: pointer; list-style: none;
-  background: var(--cash-soft); color: inherit; text-align: left; font: inherit; font-size: .85rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  list-style: none;
+  background: var(--cash-soft);
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  font-size: .85rem;
 }
-.cashier-command-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
-.cashier-command-caption time { color: var(--cash-muted); }
-.paid-command-row strong:first-of-type { overflow-wrap: anywhere; }
-.paid-command-row::-webkit-details-marker { display: none; }
-.paid-command-row:hover { background: var(--cash-tint); }
-.paid-command-row svg { width: 15px; height: 15px; transform: rotate(-90deg); color: var(--cash-muted); }
+.cashier-command-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+}
+.cashier-command-caption time {
+  color: var(--cash-muted);
+}
+.paid-command-row strong:first-of-type {
+  overflow-wrap: anywhere;
+}
+.paid-command-row::-webkit-details-marker {
+  display: none;
+}
+.paid-command-row:hover {
+  background: var(--cash-tint);
+}
+.paid-command-row svg {
+  width: 15px;
+  height: 15px;
+  transform: rotate(-90deg);
+  color: var(--cash-muted);
+}
 /* Ajusta el aspecto de «pagado». */
-.paid-commands details[open] > .paid-command-row svg { transform: none; }
-.paid-command-detail { padding: 8px 10px; border-top: 1px solid var(--cash-border); font-size: .8rem; color: var(--cash-muted); }
-.cashier-command-facts {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  flex: 1 1 16rem; min-width: 0; gap: 8px; margin: 0; overflow-wrap: anywhere;
+.paid-commands details[open] > .paid-command-row svg {
+  transform: none;
 }
-.cashier-command-facts dd { margin: 2px 0 0; color: var(--cash-ink); font-weight: 700; }
-.cashier-command-number { text-align: center; }
-.paid-command-detail .paid-command-button { margin-inline-start: auto; min-height: 44px; }
-.paid-info-heading { margin-top: 16px !important; }
+.paid-command-detail {
+  padding: 8px 10px;
+  border-top: 1px solid var(--cash-border);
+  font-size: .8rem;
+  color: var(--cash-muted);
+}
+.cashier-command-facts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  flex: 1 1 16rem;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cashier-command-facts dd {
+  margin: 2px 0 0;
+  color: var(--cash-ink);
+  font-weight: 700;
+}
+.cashier-command-number {
+  text-align: center;
+}
+.paid-command-detail .paid-command-button {
+  margin-inline-start: auto;
+  min-height: 44px;
+}
+.paid-info-heading {
+  margin-top: 16px !important;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «cajero». */
-.cashier-facts.paid-info { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding-block: 11px; }
-.paid-info div:nth-child(3) { border-inline-start: 1px solid var(--cash-border); }
+.cashier-facts.paid-info {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding-block: 11px;
+}
+.paid-info div:nth-child(3) {
+  border-inline-start: 1px solid var(--cash-border);
+}
 .paid-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   border-top: 0;
 }
-.paid-actions button { justify-content: center; }
+.paid-actions button {
+  justify-content: center;
+}
 /* Ajusta el aspecto de «cajero · pagado». */
-.cashier-paid .paid-prebill-button { --action-ink: #23479a; --action-bg: #e9efff; --action-border: #b6c9f4; }
-.cashier-paid .paid-command-button { --action-ink: #0f694e; --action-bg: #e1f5ec; --action-border: #a9dbca; }
+.cashier-paid .paid-prebill-button {
+  --action-ink: #23479a;
+  --action-bg: #e9efff;
+  --action-border: #b6c9f4;
+}
+.cashier-paid .paid-command-button {
+  --action-ink: #0f694e;
+  --action-bg: #e1f5ec;
+  --action-border: #a9dbca;
+}
 .cashier-paid :is(.paid-prebill-button, .paid-command-button) {
-  min-height: 44px; background: var(--action-bg); color: var(--action-ink); border-color: var(--action-border);
+  min-height: 44px;
+  background: var(--action-bg);
+  color: var(--action-ink);
+  border-color: var(--action-border);
 }
 .cashier-paid :is(.paid-prebill-button, .paid-command-button):hover:not(:disabled) {
   background: var(--action-border);
 }
 /* Ajusta el tamaño y el espacio de «pagado · documento». */
-.paid-document-actions { margin-top: 12px; flex-wrap: wrap; }
-.paid-document-actions :is(a, button) { min-height: 44px; text-decoration: none; }
-.paid-document-actions svg { width: 16px; height: 16px; }
+.paid-document-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.paid-document-actions :is(a, button) {
+  min-height: 44px;
+  text-decoration: none;
+}
+.paid-document-actions svg {
+  width: 16px;
+  height: 16px;
+}
 .cashier-pdf-dialog .cashier-preview-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
@@ -1781,9 +2749,16 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 480px) {
   /* Ajusta la posición y la distribución de «pagado · filtro». */
-  .paid-filter-top, .paid-filter-bottom { grid-template-columns: minmax(0, 1fr); }
-  .cashier-facts.paid-info { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .paid-info div + div, .paid-info div:nth-child(3) { border: 0; }
+  .paid-filter-top, .paid-filter-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cashier-facts.paid-info {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .paid-info div + div, .paid-info div:nth-child(3) {
+    border: 0;
+  }
 }
 .cashier-shift-strip {
   display: flex;
@@ -1822,19 +2797,39 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   padding-inline: 10px;
   white-space: nowrap;
 }
-.compact-android-app .cashier-tabs button:focus-visible { outline-offset: -3px; }
-.compact-android-app .cashier-tabs span { min-width: 20px; min-height: 20px; }
-.compact-android-app .cashier-account-table thead th { padding-block: 0; }
+.compact-android-app .cashier-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.compact-android-app .cashier-tabs span {
+  min-width: 20px;
+  min-height: 20px;
+}
+.compact-android-app .cashier-account-table thead th {
+  padding-block: 0;
+}
 .cashier-android .paid-filters {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   reading-flow: grid-rows;
 }
-.cashier-android :is(.paid-filter-top, .paid-filter-bottom) { display: contents; }
-.cashier-android .cashier-filter-period { grid-area: 1 / 1; padding-inline: 7px 2px; }
-.cashier-android .cashier-filter-period select { padding-inline-start: 4px; }
-.cashier-android .paid-filter-bottom > select:first-child { grid-area: 1 / 2; }
-.cashier-android .cashier-filter-search { grid-area: 2 / 1 / 3 / -1; }
-.cashier-android .paid-filter-bottom > select:nth-child(2) { grid-column: 1 / -1; }
+.cashier-android :is(.paid-filter-top, .paid-filter-bottom) {
+  display: contents;
+}
+.cashier-android .cashier-filter-period {
+  grid-area: 1 / 1;
+  padding-inline: 7px 2px;
+}
+.cashier-android .cashier-filter-period select {
+  padding-inline-start: 4px;
+}
+.cashier-android .paid-filter-bottom > select:first-child {
+  grid-area: 1 / 2;
+}
+.cashier-android .cashier-filter-search {
+  grid-area: 2 / 1 / 3 / -1;
+}
+.cashier-android .paid-filter-bottom > select:nth-child(2) {
+  grid-column: 1 / -1;
+}
 .cashier-page .cashier-period-trigger {
   display: flex;
   align-items: center;
@@ -1851,8 +2846,17 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   font-size: .875rem;
   text-align: start;
 }
-.cashier-period-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cashier-period-trigger svg { width: 13px; height: 13px; flex: none; }
+.cashier-period-trigger span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cashier-period-trigger svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
 .cashier-active-period {
   grid-column: 1 / -1;
   display: flex;
@@ -1862,7 +2866,9 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   color: var(--cash-muted);
   font-size: .8125rem;
 }
-.cashier-active-period button { min-height: 44px; }
+.cashier-active-period button {
+  min-height: 44px;
+}
 .cashier-period-dialog {
   width: min(390px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
@@ -1873,17 +2879,32 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   color: var(--cash-ink);
   overflow: auto;
 }
-.cashier-period-dialog::backdrop { background: #17243b75; }
-.cashier-period-dialog form { display: grid; gap: 12px; }
+.cashier-period-dialog::backdrop {
+  background: #17243b75;
+}
+.cashier-period-dialog form {
+  display: grid;
+  gap: 12px;
+}
 .cashier-period-dialog :is(header, .cashier-period-actions) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.cashier-period-dialog header { justify-content: space-between; }
-.cashier-period-dialog h2 { margin: 0; font-size: 1.125rem; }
-.cashier-period-dialog .icon-button { width: 44px; height: 44px; }
-.cashier-period-dialog :is(.secondary-button, .primary-button) { min-height: 44px; }
+.cashier-period-dialog header {
+  justify-content: space-between;
+}
+.cashier-period-dialog h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.cashier-period-dialog .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.cashier-period-dialog :is(.secondary-button, .primary-button) {
+  min-height: 44px;
+}
 .cashier-period-presets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1909,11 +2930,15 @@ html[data-theme="dark"] .payment-success { color: #a1ebcb; }
   flex: none;
   color: var(--cash-accent);
 }
-html[data-theme="dark"] .cashier-period-presets button svg { color: #ff9cab; }
+html[data-theme="dark"] .cashier-period-presets button svg {
+  color: #ff9cab;
+}
 .cashier-period-presets button:active {
   background: color-mix(in srgb, var(--cash-accent) 18%, var(--cash-tint));
 }
-.cashier-period-dialog footer { justify-content: flex-end; }
+.cashier-period-dialog footer {
+  justify-content: flex-end;
+}
 .cashier-period-clear {
   display: inline-flex;
   align-items: center;
@@ -1929,11 +2954,28 @@ html[data-theme="dark"] .cashier-period-presets button svg { color: #ff9cab; }
   font-size: .875rem;
   font-weight: 700;
 }
-.cashier-period-clear svg { width: 16px; height: 16px; flex: none; color: var(--cash-accent); }
-html[data-theme="dark"] .cashier-period-clear svg { color: #ff9cab; }
-.cashier-period-clear:active { background: var(--cash-soft); box-shadow: none; }
-.cashier-period-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.cashier-period-dialog p { margin: 0; color: inherit; }
+.cashier-period-clear svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--cash-accent);
+}
+html[data-theme="dark"] .cashier-period-clear svg {
+  color: #ff9cab;
+}
+.cashier-period-clear:active {
+  background: var(--cash-soft);
+  box-shadow: none;
+}
+.cashier-period-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cashier-period-dialog p {
+  margin: 0;
+  color: inherit;
+}
 .cashier-phone :deep(.system-pagination) {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
@@ -1947,11 +2989,20 @@ html[data-theme="dark"] .cashier-period-clear svg { color: #ff9cab; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.cashier-phone :deep(.system-pagination-controls) { gap: 4px; }
-.cashier-phone :deep(.system-pagination-controls button:is(:first-child, :last-child)) { display: none; }
-.cashier-phone :deep(.system-pagination-controls button) { min-width: 44px; min-height: 44px; }
+.cashier-phone :deep(.system-pagination-controls) {
+  gap: 4px;
+}
+.cashier-phone :deep(.system-pagination-controls button:is(:first-child, :last-child)) {
+  display: none;
+}
+.cashier-phone :deep(.system-pagination-controls button) {
+  min-width: 44px;
+  min-height: 44px;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .compact-android-app .cashier-tabs button { transition: color 180ms ease, border-color 180ms ease; }
+  .compact-android-app .cashier-tabs button {
+    transition: color 180ms ease, border-color 180ms ease;
+  }
 }
 .compact-android-app .cashier-shift-strip {
   display: grid;
@@ -1963,9 +3014,15 @@ html[data-theme="dark"] .cashier-period-clear svg { color: #ff9cab; }
   border-radius: 10px;
   background: var(--cash-soft);
 }
-.compact-android-app .cashier-shift-details { gap: 2px; }
-.compact-android-app .cashier-shift-details h2 { font-size: 1rem; }
-.compact-android-app .cashier-shift-details p { font-size: .8125rem; }
+.compact-android-app .cashier-shift-details {
+  gap: 2px;
+}
+.compact-android-app .cashier-shift-details h2 {
+  font-size: 1rem;
+}
+.compact-android-app .cashier-shift-details p {
+  font-size: .8125rem;
+}
 .compact-android-app .cashier-shift-strip .cashier-shift-action {
   min-height: 44px;
   padding: 6px 10px;

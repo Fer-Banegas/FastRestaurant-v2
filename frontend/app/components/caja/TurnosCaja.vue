@@ -58,10 +58,10 @@ const active = computed(() => shifts.value.find(row => row.id === shiftId.value)
 const recent = computed(() => (data.value?.recent ?? []).filter(row => row.turno_id === active.value?.id))
 /* Recupera el cierre elegido para mostrar su efectivo contado y ofrecer su PDF. */
 const selectedHistory = computed(() => history.value.find(row => row.id === historyId.value))
-function showHistory(id) {
-  historyId.value = id
-  historyError.value = ''
-  if (selectedHistory.value && !historyDialog.value.open) historyDialog.value.showModal()
+function mostrarCierreDelHistorial(id) {
+  historyId.value = id;
+  historyError.value = '';
+  if (selectedHistory.value && !historyDialog.value.open) historyDialog.value.showModal();
 }
 const recordedMoney = value => value == null ? 'Sin registro' : money.format(value)
 /* Conserva los cierres que coinciden con el mes y el cajero elegidos. */
@@ -73,13 +73,32 @@ const rows = computed(() => filtered.value.slice((page.value - 1) * 5, page.valu
 /* Muestra únicamente las cajas asignadas que pueden abrir un turno. */
 const boxes = computed(() => (data.value?.boxes ?? []).filter(box => box.disponible))
 const now = ref('')
-const cents = value => Math.round(Number(value || 0) * 100)
-/* Multiplica cada denominación por su cantidad y suma los resultados para calcular el total contado. */
-const countTotal = computed(() => counts.value.reduce((sum, value, i) => sum + Number(value || 0) * cents(cashDenominations[i]), 0) / 100)
-/* Compara el efectivo contado con el que el sistema espera encontrar en la caja. */
-const difference = computed(() => (cents(counted.value) - cents(active.value?.saldo)) / 100)
-/* Resta el fondo que se deja dentro de la caja para obtener el efectivo a entregar. */
-const delivery = computed(() => (cents(counted.value) - cents(retained.value)) / 100)
+// Las denominaciones se expresan en lempiras. El arqueo suma centavos para evitar
+// acumular fracciones de moneda al sumar billetes y monedas de distinta denominación.
+const centavosPorLempira = 100
+function convertirACentavos(importe) {
+  return Math.round(Number(importe || 0) * centavosPorLempira)
+}
+
+const countTotal = computed(() => {
+  const totalEnCentavos = counts.value.reduce((acumulado, cantidad, indice) => {
+    const valorDenominacion = convertirACentavos(cashDenominations[indice])
+    return acumulado + Number(cantidad || 0) * valorDenominacion
+  }, 0)
+  return totalEnCentavos / centavosPorLempira
+})
+
+const difference = computed(() => {
+  const efectivoContado = convertirACentavos(counted.value)
+  const saldoEsperado = convertirACentavos(active.value?.saldo)
+  return (efectivoContado - saldoEsperado) / centavosPorLempira
+})
+
+const delivery = computed(() => {
+  const efectivoContado = convertirACentavos(counted.value)
+  const fondoRetenido = convertirACentavos(retained.value)
+  return (efectivoContado - fondoRetenido) / centavosPorLempira
+})
 const summaryRows = [
   ['Total de cobros','total','coins'], ['Efectivo','efectivo','banknote'], ['Tarjeta','tarjeta','payment-card'],
   ['Transferencia','transferencia','transfer'], ['Retiros (egresos)','retiros','minus'], ['Fondo inicial','fondo_inicial','coins'],
@@ -200,14 +219,14 @@ const {page:recentPage,pages:recentPages,visible:recentRows}=usePagedList(recent
             <thead><tr><th># Sesión</th><th>Apertura</th><th>Cierre</th><th>Cajero</th><th>Total cobrado</th><th scope="col">Acciones</th></tr></thead>
             <tbody v-preserve-table-scroll="page">
               <!-- Repite esta fila una vez por cada registro disponible. -->
-              <tr v-for="row in rows" :key="row.id" :class="{ chosen: historyId === row.id }" @click="showHistory(row.id)">
-                <th scope="row"><button type="button" class="shift-link" aria-haspopup="dialog" @click.stop="showHistory(row.id)">{{ row.id.slice(0, 8).toUpperCase() }}</button></th>
+              <tr v-for="row in rows" :key="row.id" :class="{ chosen: historyId === row.id }" @click="mostrarCierreDelHistorial(row.id)">
+                <th scope="row"><button type="button" class="shift-link" aria-haspopup="dialog" @click.stop="mostrarCierreDelHistorial(row.id)">{{ row.id.slice(0, 8).toUpperCase() }}</button></th>
                 <td>{{ date(row.abierto_en) }}<br>{{ time(row.abierto_en) }}</td>
                 <td>{{ date(row.cerrado_en) }}<br>{{ time(row.cerrado_en) }}</td>
                 <td>{{ row.cajero }}</td><td><strong>{{ money.format(row.total) }}</strong></td>
                 <td>
                   <button type="button" class="secondary-button shift-history-action shift-voucher-view" aria-haspopup="dialog"
-                    :aria-label="'Ver detalles del cierre ' + row.id.slice(0, 8).toUpperCase()" @click.stop="showHistory(row.id)">
+                    :aria-label="'Ver detalles del cierre ' + row.id.slice(0, 8).toUpperCase()" @click.stop="mostrarCierreDelHistorial(row.id)">
                     <IconoAplicacion name="eye" />Ver detalles
                   </button>
                 </td>
@@ -411,40 +430,123 @@ const {page:recentPage,pages:recentPages,visible:recentRows}=usePagedList(recent
 
 <style scoped>
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «turno». */
-.shift-layout, .shift-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.shift-layout { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-.shift-empty {
-  display: grid; align-content: center; justify-items: center; gap: 14px;
-  min-height: 200px; padding: 24px 16px; text-align: center;
+.shift-layout, .shift-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
-.shift-empty h2 { margin: 0; }
-.shift-empty .primary-button { min-height: 44px; }
-.shift-layout.shift-history-only { grid-template-columns: minmax(0, 1fr); }
+.shift-layout {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.shift-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  min-height: 200px;
+  padding: 24px 16px;
+  text-align: center;
+}
+.shift-empty h2 {
+  margin: 0;
+}
+.shift-empty .primary-button {
+  min-height: 44px;
+}
+.shift-layout.shift-history-only {
+  grid-template-columns: minmax(0, 1fr);
+}
 /* Ajusta el aspecto de «turno · reciente». */
-.shift-recent table { table-layout: fixed; }
-.shift-recent :is(th, td) { overflow-wrap: anywhere; }
-.shift-recent .shift-recent-total { text-align: end; }
-.shift-recent .shift-recent-action { width: 72px; padding-inline: 2px; text-align: center; white-space: normal; }
-.shift-recent-action button { display: inline-grid; place-items: center; width: 44px; height: 44px; }
-.shift-recent :is(th, td):first-child { width: 31%; }
-.shift-recent small { display: block; color: var(--cash-muted); }
+.shift-recent table {
+  table-layout: fixed;
+}
+.shift-recent :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.shift-recent .shift-recent-total {
+  text-align: end;
+}
+.shift-recent .shift-recent-action {
+  width: 72px;
+  padding-inline: 2px;
+  text-align: center;
+  white-space: normal;
+}
+.shift-recent-action button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.shift-recent :is(th, td):first-child {
+  width: 31%;
+}
+.shift-recent small {
+  display: block;
+  color: var(--cash-muted);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «turno». */
-.shift-card { min-width: 0; padding: 16px; border: 1px solid var(--cash-border); border-radius: 12px; background: var(--cash-surface); }
-h2, h3 { margin: 0 0 10px; }
-h2 { font-size: 1.12rem; }
-h3 { font-size: 1rem; }
+.shift-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--cash-border);
+  border-radius: 12px;
+  background: var(--cash-surface);
+}
+h2, h3 {
+  margin: 0 0 10px;
+}
+h2 {
+  font-size: 1.12rem;
+}
+h3 {
+  font-size: 1rem;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «turno». */
-.shift-heading, .shift-heading h2, .shift-actions, .shift-total { display: flex; align-items: center; gap: 8px; }
-.shift-heading, .shift-total { justify-content: space-between; }
-.shift-heading svg { color: var(--cash-accent); }
+.shift-heading, .shift-heading h2, .shift-actions, .shift-total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shift-heading, .shift-total {
+  justify-content: space-between;
+}
+.shift-heading svg {
+  color: var(--cash-accent);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «turno». */
-.shift-badge { padding: 5px 9px; border-radius: 20px; background: #e5f6ec; color: #137347; font-size: .8rem; font-weight: 700; }
-.shift-table-region { overflow: auto; margin-top: 10px; }
-.shift-table-region table { width: 100%; border-spacing: 0; font-size: .85rem; }
-.shift-table-region :is(th, td) { padding: 8px; text-align: start; border-bottom: 1px solid var(--cash-border); }
-.shift-table-region thead { background: #c91930; color: white; }
-.shift-table-region td:last-child { white-space: nowrap; }
-.shift-history-action { min-height: 44px; }
+.shift-badge {
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: #e5f6ec;
+  color: #137347;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.shift-table-region {
+  overflow: auto;
+  margin-top: 10px;
+}
+.shift-table-region table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: .85rem;
+}
+.shift-table-region :is(th, td) {
+  padding: 8px;
+  text-align: start;
+  border-bottom: 1px solid var(--cash-border);
+}
+.shift-table-region thead {
+  background: #c91930;
+  color: white;
+}
+.shift-table-region td:last-child {
+  white-space: nowrap;
+}
+.shift-history-action {
+  min-height: 44px;
+}
 .shift-voucher-view.secondary-button {
   --view-ink: #23479a;
   --view-bg: #e9efff;
@@ -458,7 +560,9 @@ h3 { font-size: 1rem; }
   color: var(--view-ink);
   font-weight: 650;
 }
-.shift-voucher-view.secondary-button:hover { filter: brightness(.94); }
+.shift-voucher-view.secondary-button:hover {
+  filter: brightness(.94);
+}
 html[data-theme="dark"] .shift-voucher-view.secondary-button {
   --view-ink: #c6d5ff;
   --view-bg: #25375c;
@@ -474,7 +578,9 @@ html[data-theme="dark"] .shift-voucher-view.secondary-button {
   color: var(--cash-ink);
   overflow: hidden;
 }
-.shift-voucher-dialog::backdrop { background: #17243d55; }
+.shift-voucher-dialog::backdrop {
+  background: #17243d55;
+}
 .shift-voucher {
   box-sizing: border-box;
   max-height: inherit;
@@ -483,9 +589,17 @@ html[data-theme="dark"] .shift-voucher-view.secondary-button {
   padding: calc(12px + var(--ticket-edge, 8px)) clamp(12px, 3vw, 20px);
   background: var(--cash-surface);
 }
-.shift-voucher-heading, .shift-voucher-reconciliation { border-bottom: 1px dashed var(--cash-border); }
-.shift-voucher-heading { padding-bottom: 8px; }
-.shift-voucher-heading h2 { margin: 0; font-size: clamp(1.25rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
+.shift-voucher-heading, .shift-voucher-reconciliation {
+  border-bottom: 1px dashed var(--cash-border);
+}
+.shift-voucher-heading {
+  padding-bottom: 8px;
+}
+.shift-voucher-heading h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 4vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
 .shift-voucher-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -495,8 +609,15 @@ html[data-theme="dark"] .shift-voucher-view.secondary-button {
   border: 1px solid var(--cash-border);
   border-radius: 8px;
 }
-.shift-voucher-facts dt { color: var(--cash-muted); font-size: .82rem; }
-.shift-voucher dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.shift-voucher-facts dt {
+  color: var(--cash-muted);
+  font-size: .82rem;
+}
+.shift-voucher dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 .shift-voucher-amounts {
   width: 100%;
   margin-bottom: 14px;
@@ -505,46 +626,171 @@ html[data-theme="dark"] .shift-voucher-view.secondary-button {
   border-radius: 8px;
   overflow: hidden;
 }
-.shift-voucher-amounts thead { background: #c91930; color: #fff; }
-.shift-voucher-amounts :is(th, td) { text-align: start; padding: 8px; }
-.shift-voucher-amounts tbody tr + tr > * { border-top: 1px solid var(--cash-border); }
-.shift-voucher-amounts tr > :last-child { text-align: end; }
-.shift-voucher-reconciliation { display: grid; gap: 6px; padding: 0 8px 10px; }
-.shift-voucher-reconciliation > div, .shift-voucher-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-.shift-voucher-pending { background: var(--cash-soft); padding: 8px 10px; border-radius: 8px; }
-.shift-voucher-pending summary { font-weight: 650; cursor: pointer; }
-.shift-voucher-total { padding: 10px; background: var(--cash-tint); border-radius: 8px; font-weight: 750; }
-.shift-voucher-footer { border-top: 1px dashed var(--cash-border); padding-top: 12px; }
-@media (max-width: 540px) {
-  .shift-voucher-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.shift-voucher-amounts thead {
+  background: #c91930;
+  color: #fff;
 }
-.shift-history-action svg { width: 16px; height: 16px; }
-.shift-table-region .chosen { background: var(--cash-tint); }
+.shift-voucher-amounts :is(th, td) {
+  text-align: start;
+  padding: 8px;
+}
+.shift-voucher-amounts tbody tr + tr > * {
+  border-top: 1px solid var(--cash-border);
+}
+.shift-voucher-amounts tr > :last-child {
+  text-align: end;
+}
+.shift-voucher-reconciliation {
+  display: grid;
+  gap: 6px;
+  padding: 0 8px 10px;
+}
+.shift-voucher-reconciliation > div, .shift-voucher-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.shift-voucher-pending {
+  background: var(--cash-soft);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.shift-voucher-pending summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.shift-voucher-total {
+  padding: 10px;
+  background: var(--cash-tint);
+  border-radius: 8px;
+  font-weight: 750;
+}
+.shift-voucher-footer {
+  border-top: 1px dashed var(--cash-border);
+  padding-top: 12px;
+}
+@media (max-width: 540px) {
+  .shift-voucher-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.shift-history-action svg {
+  width: 16px;
+  height: 16px;
+}
+.shift-table-region .chosen {
+  background: var(--cash-tint);
+}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «turno». */
-.shift-link { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; min-height: 44px; }
-.shift-summary { display: grid; gap: 6px; margin: 10px 0; padding: 8px; border: 1px solid var(--cash-border); border-radius: 8px; background: var(--cash-soft); }
-.shift-summary div { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; padding: 4px; }
-.shift-summary dt { display: inline-flex; align-items: center; gap: 6px; }
-.shift-summary svg, .shift-actions svg { width: 16px; height: 16px; flex: none; }
-.shift-summary dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
-.shift-summary .total, .shift-total { padding: 8px; border-radius: 7px; background: var(--cash-tint); }
+.shift-link {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  min-height: 44px;
+}
+.shift-summary {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  background: var(--cash-soft);
+}
+.shift-summary div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: space-between;
+  padding: 4px;
+}
+.shift-summary dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.shift-summary svg, .shift-actions svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.shift-summary dd {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.shift-summary .total, .shift-total {
+  padding: 8px;
+  border-radius: 7px;
+  background: var(--cash-tint);
+}
 /* Ajusta los colores y bordes de «turno · total». */
-.shift-total.balanced { color: #137347; background: #e5f6ec; }
-.shift-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 12px; }
-.shift-actions button { min-height: 44px; }
+.shift-total.balanced {
+  color: #137347;
+  background: #e5f6ec;
+}
+.shift-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.shift-actions button {
+  min-height: 44px;
+}
 /* Ajusta el aspecto de «turno». */
-.shift-wide { grid-column: 1 / -1; }
-label { display: grid; gap: 5px; text-align: start; }
-:is(input, select, textarea) { box-sizing: border-box; width: 100%; min-height: 44px; color: inherit; background: var(--cash-surface); border: 1px solid var(--cash-border); border-radius: 7px; padding: 8px; font: inherit; }
-:is(input, select, textarea):focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 0; }
-select { height: 44px; min-height: 44px; }
-textarea { resize: vertical; }
+.shift-wide {
+  grid-column: 1 / -1;
+}
+label {
+  display: grid;
+  gap: 5px;
+  text-align: start;
+}
+:is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  color: inherit;
+  background: var(--cash-surface);
+  border: 1px solid var(--cash-border);
+  border-radius: 7px;
+  padding: 8px;
+  font: inherit;
+}
+:is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--cash-muted);
+  outline-offset: 0;
+}
+select {
+  height: 44px;
+  min-height: 44px;
+}
+textarea {
+  resize: vertical;
+}
 /* Ajusta el tamaño y el espacio de «turno · ventana». */
-.shift-dialog { width: min(740px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
-.shift-dialog p { margin-bottom: 12px; }
-.shift-reconcile { display: grid; align-content: start; gap: 8px; }
+.shift-dialog {
+  width: min(740px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.shift-dialog p {
+  margin-bottom: 12px;
+}
+.shift-reconcile {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (max-width: 900px) { /* Ajusta la posición y la distribución de «turno». */ .shift-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { /* Ajusta la posición y la distribución de «turno». */ .shift-layout {
+    grid-template-columns: minmax(0, 1fr);
+  } }
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (max-width: 540px) { /* Ajusta la posición y la distribución de «turno · cuadrícula». */ .shift-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 540px) { /* Ajusta la posición y la distribución de «turno · cuadrícula». */ .shift-grid {
+    grid-template-columns: minmax(0, 1fr);
+  } }
 </style>

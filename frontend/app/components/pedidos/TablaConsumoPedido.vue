@@ -53,22 +53,79 @@ const { page: consumptionPage, pages: consumptionPages, visible: consumptionRows
 </template>
 
 <style scoped>
-.consumption-table-region { max-width: 100%; overflow: auto; border: 1px solid var(--border, #dfe5ef); border-radius: 8px; }
-table { width: 100%; min-width: 19rem; border-collapse: collapse; font-size: .875rem; }
-th, td { padding: 8px; text-align: start; }
-thead { background: var(--cash-accent, #ca1632); color: white; }
-tbody th { font-weight: 600; overflow-wrap: anywhere; }
-tbody tr + tr { border-top: 1px solid var(--border, #dfe5ef); }
-tr > :not(:first-child) { text-align: end; white-space: nowrap; }
-.line-details { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 4px; color: var(--muted); font-weight: 400; }
-.itemized-consumption { min-width:0; font-size:.875rem; }
-.itemized-consumption thead { background:var(--account-header,#f5f8fd); color:inherit; }
-.itemized-consumption :is(th,td) { padding:3px 6px; }
-.itemized-consumption tbody tr + tr { border-top:0; }
-.itemized-consumption .itemized-product > * { padding-top:6px; }
-.itemized-product small { display:block; margin-top:3px; color:var(--muted); font-size:.75rem; }
-.itemized-amount { font-variant-numeric:tabular-nums; }
-.itemized-tax-row :is(th,td) { color:var(--muted); font-weight:400; }
-.itemized-total { font-weight:700; }
-.itemized-consumption .itemized-total > * { padding-bottom:6px; }
+.consumption-table-region {
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--border, #dfe5ef);
+  border-radius: 8px;
+}
+table {
+  width: 100%;
+  min-width: 19rem;
+  border-collapse: collapse;
+  font-size: .875rem;
+}
+th, td {
+  padding: 8px;
+  text-align: start;
+}
+thead {
+  background: var(--cash-accent, #ca1632);
+  color: white;
+}
+tbody th {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+tbody tr + tr {
+  border-top: 1px solid var(--border, #dfe5ef);
+}
+tr > :not(:first-child) {
+  text-align: end;
+  white-space: nowrap;
+}
+.line-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.itemized-consumption {
+  min-width: 0;
+  font-size: .875rem;
+}
+.itemized-consumption thead {
+  background: var(--account-header,#f5f8fd);
+  color: inherit;
+}
+.itemized-consumption :is(th,td) {
+  padding: 3px 6px;
+}
+.itemized-consumption tbody tr + tr {
+  border-top: 0;
+}
+.itemized-consumption .itemized-product > * {
+  padding-top: 6px;
+}
+.itemized-product small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.itemized-amount {
+  font-variant-numeric: tabular-nums;
+}
+.itemized-tax-row :is(th,td) {
+  color: var(--muted);
+  font-weight: 400;
+}
+.itemized-total {
+  font-weight: 700;
+}
+.itemized-consumption .itemized-total > * {
+  padding-bottom: 6px;
+}
 </style>

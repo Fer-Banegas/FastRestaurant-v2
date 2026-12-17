@@ -14,6 +14,7 @@ export async function receiveInventory(session,input,connection){
  try{
   if(!connection)await c.query('BEGIN');
   const identity=(await c.query('SELECT current_database() AS db,current_user AS usuario')).rows[0];if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado');
+  // Coordina la recepción con las operaciones de inventario que toman la misma llave transaccional.
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+empresa]);
   const permission=await c.query(`SELECT 1 FROM usuarios_sucursales_roles a JOIN usuarios u ON u.id=a.usuario_id AND u.empresa_id=a.empresa_id AND u.activo JOIN roles r ON r.id=a.rol_id AND r.empresa_id=a.empresa_id AND r.activo JOIN roles_permisos rp ON rp.rol_id=r.id AND rp.empresa_id=a.empresa_id JOIN permisos p ON p.id=rp.permiso_id AND p.empresa_id=a.empresa_id WHERE a.empresa_id=$1 AND a.sucursal_id=$2 AND a.usuario_id=$3 AND a.activo AND p.codigo='inventario.recibir'`,[empresa,sucursal,actor]);
   if(!permission.rowCount)throw new ReceiptError(403,'No tienes permiso para registrar recepciones.');

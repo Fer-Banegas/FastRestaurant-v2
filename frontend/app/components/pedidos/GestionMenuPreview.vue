@@ -18,7 +18,7 @@ const draft = ref(null)
 const recipeOpen = ref(false)
 const recipePanelId = useId()
 
-async function revealInvalidRecipeField(event) {
+async function mostrarCampoInvalido(event) {
   if (recipeOpen.value) return
   event.preventDefault()
   const field = event.target
@@ -41,11 +41,15 @@ const entryNamePattern = String.raw`[\p{L}\p{N} ]{1,50}`
 const validEntryName = new RegExp(`^${entryNamePattern}$`, 'u')
 const menuPricePattern = String.raw`(?:[0-9]{1,4}(?:[.,][0-9]{1,2})?|[0-9],[0-9]{3}\.[0-9]{1,2})`
 const validMenuPrice = new RegExp(`^${menuPricePattern}$`)
-function priceInCents(value) {
-  if (typeof value !== 'string' || !validMenuPrice.test(value)) return null
-  const amount = value.includes('.') ? value.replace(',', '') : value.replace(',', '.')
-  const cents = Math.round(Number(amount) * 100)
-  return cents <= 999900 ? cents : null
+function convertirPrecioACentavos(texto) {
+  if (typeof texto !== 'string' || !validMenuPrice.test(texto)) return null
+
+  // Con punto decimal, la coma separa miles. Sin punto, la coma separa decimales.
+  const importe = texto.includes('.') ? texto.replace(',', '') : texto.replace(',', '.')
+  const centavos = Math.round(Number(importe) * 100)
+  if (centavos <= 999900) return centavos
+
+  return null
 }
 /* Guarda valores que pueden cambiar mientras se usa la pantalla. */
 const photoBusy=ref(false)
@@ -59,7 +63,7 @@ const marginFormat = new Intl.NumberFormat('es-HN', {
   maximumFractionDigits: 2,
 })
 const grossProfit = computed(() => {
-  const price = priceInCents(draft.value?.price)
+  const price = convertirPrecioACentavos(draft.value?.price)
   const { cost, complete } = recipeCalculation.value
   if (price === null || !complete || !draft.value?.ingredients.length) return null
   const amount = price - cost
@@ -74,8 +78,13 @@ const ingredientCost=row=>calculateRecipeCost([row],suppliesById.value).cost
 const canAddIngredient = computed(() =>
   !draft.value?.ingredients.some(row => !row.supplyId) &&
   props.supplies.some(item => !draft.value?.ingredients.some(row => row.supplyId === item.id)))
-/* Quita los datos que corresponden a ingrediente. */
-function removeIngredient(key){const index=draft.value.ingredients.findIndex(row=>row.key===key);if(index>=0)draft.value.ingredients.splice(index,1)}
+function quitarIngrediente(clave) {
+  const ingredientes = draft.value.ingredients
+  const indice = ingredientes.findIndex(fila => fila.key === clave)
+  if (indice >= 0) {
+    ingredientes.splice(indice, 1)
+  }
+}
 let nextIngredientKey = 0
 
 /* Agrega los datos que corresponden a ingrediente. */
@@ -163,7 +172,7 @@ function open(id = '', category = 'alimentos') {
 async function save() {
   if(saving.value||photoBusy.value)return
   const { code, name, category, description, price, isvRate, recipe, ingredients, active } = draft.value
-  const cents = priceInCents(price)
+  const cents = convertirPrecioACentavos(price)
   if (!name.trim() || (category === 'entradas' && !validEntryName.test(name))) {
     error.value = category === 'entradas'
       ? 'El nombre de la entrada admite hasta 50 caracteres entre letras, números y espacios.'
@@ -284,7 +293,7 @@ defineExpose({ open })
         </button>
         <div :id="recipePanelId" class="recipe-disclosure-panel" :class="{ 'is-open': recipeOpen }" :inert="!recipeOpen">
           <div class="recipe-disclosure-content">
-            <fieldset class="recipe-ingredients" @invalid.capture="revealInvalidRecipeField">
+            <fieldset class="recipe-ingredients" @invalid.capture="mostrarCampoInvalido">
               <legend class="sr-only">Receta por {{ categoryDetails?.singular ?? 'platillo' }}</legend>
               <p>Selecciona los insumos porcionados del inventario e indica cuántas porciones lleva cada unidad.</p>
               <p v-if="pending && !supplies.length" role="status">Consultando inventario…</p>
@@ -317,7 +326,7 @@ defineExpose({ open })
                   <input v-model.number="row.portions" type="number" min="1" step="1" inputmode="numeric" required :aria-label="`Porciones del insumo ${index + 1}`">
                 </label>
                 <!-- Botón de esta sección. Quita los datos que corresponden a ingrediente. -->
-                <button type="button" class="secondary-button recipe-remove" :aria-label="`Quitar insumo ${index + 1}`" @click="removeIngredient(row.key)">
+                <button type="button" class="secondary-button recipe-remove" :aria-label="`Quitar insumo ${index + 1}`" @click="quitarIngrediente(row.key)">
                   <IconoAplicacion name="trash" />
                 </button>
                 <div v-if="row.supplyId" class="recipe-ingredient-notes">
@@ -369,6 +378,7 @@ defineExpose({ open })
 </template>
 
 <style scoped>
+/* Composición del editor de productos y su formulario de receta. */
 /* Ajusta el tamaño y el espacio de «menú». */
 .menu-admin {
   --menu-admin-max-width: 638.4px;
@@ -386,7 +396,9 @@ defineExpose({ open })
   gap: 12px;
   padding-inline-end: 44px;
 }
-.menu-admin-heading-copy { min-width: 0; }
+.menu-admin-heading-copy {
+  min-width: 0;
+}
 .menu-admin .menu-admin-heading p {
   margin: 3px 0 0;
   color: var(--menu-field-muted);
@@ -400,8 +412,14 @@ defineExpose({ open })
   gap: 5px;
   font-weight: 600;
 }
-.menu-admin-label svg { width: 18px; height: 18px; color: var(--menu-field-muted); }
-.menu-admin-label b { color: var(--menu-required-ink); }
+.menu-admin-label svg {
+  width: 18px;
+  height: 18px;
+  color: var(--menu-field-muted);
+}
+.menu-admin-label b {
+  color: var(--menu-required-ink);
+}
 
 
 .menu-admin-heading .dialog-close {
@@ -512,7 +530,9 @@ html[data-theme="dark"] .recipe-disclosure {
   height: 16px;
   transition: transform 200ms ease;
 }
-.recipe-disclosure-toggle[aria-expanded='true'] .recipe-disclosure-action svg { transform: rotate(180deg); }
+.recipe-disclosure-toggle[aria-expanded='true'] .recipe-disclosure-action svg {
+  transform: rotate(180deg);
+}
 .recipe-disclosure-panel {
   display: grid;
   grid-template-rows: 0fr;
@@ -529,7 +549,9 @@ html[data-theme="dark"] .recipe-disclosure {
   overflow: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
-  .recipe-disclosure-panel, .recipe-disclosure-action svg { transition: none; }
+  .recipe-disclosure-panel, .recipe-disclosure-action svg {
+    transition: none;
+  }
 }
 
 .recipe-ingredients {
@@ -540,8 +562,13 @@ html[data-theme="dark"] .recipe-disclosure {
   padding: 12px;
   border: 0;
 }
-.recipe-ingredients p { margin: 0; }
-.recipe-ingredients > p { color: var(--menu-field-muted); font-size: 14px; }
+.recipe-ingredients p {
+  margin: 0;
+}
+.recipe-ingredients > p {
+  color: var(--menu-field-muted);
+  font-size: 14px;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «receta · total». */
 .recipe-total {
   display: flex;
@@ -551,8 +578,13 @@ html[data-theme="dark"] .recipe-disclosure {
   padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 }
-.recipe-total output { font-weight: 700; }
-.recipe-total.recipe-margin { padding-top: 0; border-top: 0; }
+.recipe-total output {
+  font-weight: 700;
+}
+.recipe-total.recipe-margin {
+  padding-top: 0;
+  border-top: 0;
+}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «receta · ingrediente». */
 .recipe-ingredient {
   display: grid;
@@ -561,9 +593,19 @@ html[data-theme="dark"] .recipe-disclosure {
   align-items: end;
 }
 
-.recipe-remove { min-width: 44px; min-height: 44px; padding: 0; }
-.recipe-picker-field { display: grid; gap: 6px; min-width: 0; }
-.recipe-picker-field small { color: var(--recipe-picker-muted, #546680); }
+.recipe-remove {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.recipe-picker-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.recipe-picker-field small {
+  color: var(--recipe-picker-muted, #546680);
+}
 .recipe-picker {
   --recipe-picker-surface: #fff;
   --recipe-picker-border: #d8e1ee;
@@ -589,9 +631,13 @@ html[data-theme=dark] .recipe-picker {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.recipe-picker summary::-webkit-details-marker { display: none; }
+.recipe-picker summary::-webkit-details-marker {
+  display: none;
+}
 /* Ajusta el aspecto de «receta». */
-.recipe-picker[open] summary { border-color: #ed142c; }
+.recipe-picker[open] summary {
+  border-color: #ed142c;
+}
 .recipe-picker-options {
   display: grid;
   gap: 6px;
@@ -602,8 +648,16 @@ html[data-theme=dark] .recipe-picker {
   background: var(--recipe-picker-surface);
   box-shadow: 0 5px 16px #0002;
 }
-.recipe-picker-options input { width: 100%; min-width: 0; min-height: 44px; }
-.recipe-picker-results { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.recipe-picker-options input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.recipe-picker-results {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .recipe-picker-results button {
   display: grid;
   gap: 3px;
@@ -619,10 +673,17 @@ html[data-theme=dark] .recipe-picker {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.recipe-picker-results button:is(:hover, :focus-visible, .is-selected) { background: #ed142c14; }
-.recipe-picker-results small { color: var(--recipe-picker-muted); }
+.recipe-picker-results button:is(:hover, :focus-visible, .is-selected) {
+  background: #ed142c14;
+}
+.recipe-picker-results small {
+  color: var(--recipe-picker-muted);
+}
 /* Ajusta el tamaño y el espacio de «receta». */
-.recipe-add { justify-self: start; min-height: 44px; }
+.recipe-add {
+  justify-self: start;
+  min-height: 44px;
+}
 .recipe-ingredients .recipe-add:not(:disabled) {
   background:var(--recipe-action-surface);
   border:1px solid color-mix(in srgb, var(--recipe-toggle-ink) 34%, transparent);
@@ -639,13 +700,20 @@ html[data-theme=dark] .recipe-picker {
   outline-offset:3px;
 }
 
-.recipe-ingredients button svg { width: 16px; height: 16px; }
+.recipe-ingredients button svg {
+  width: 16px;
+  height: 16px;
+}
 
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media (max-width: 420px) {
   /* Ajusta la posición y la distribución de «receta · ingrediente». */
-  .recipe-ingredient { grid-template-columns: minmax(0, 1fr) 44px; }
-  .recipe-picker-field { grid-column: 1 / -1; }
+  .recipe-ingredient {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .recipe-picker-field {
+    grid-column: 1 / -1;
+  }
 }
 
 .menu-admin footer {
@@ -657,44 +725,168 @@ html[data-theme=dark] .recipe-picker {
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(min-width:600px) and (min-height:500px) and (pointer:coarse){
  /* Ajusta el tamaño y el espacio de «menú». */
- .menu-admin{box-sizing:border-box;width:min(var(--menu-admin-max-width),calc(100vw - 32px));max-height:calc(100dvh - 24px);padding:18px 20px;border-radius:14px;--menu-field-bg:#fff;--menu-field-border:#bfc9da;--menu-field-ink:#24344b;--menu-field-muted:#6b7890}
- .menu-admin>header{margin:0 0 14px}
- .menu-admin-heading h2{font-size:22px;line-height:1.2;margin:0;padding-inline-end:44px}
- .menu-admin header h3{font-size:17px;line-height:1.3;margin:5px 0}
- .menu-admin header p{font-size:14px;line-height:1.4;margin:0}
- .menu-admin form{grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
- .menu-admin-fields{grid-column:auto;grid-row:auto;grid-template-columns:minmax(0,1fr);gap:12px}
- .menu-admin .menu-admin-active{grid-column:1/-1;font-size:15px;min-height:28px}
+ .menu-admin {
+    box-sizing: border-box;
+    width: min(var(--menu-admin-max-width),calc(100vw - 32px));
+    max-height: calc(100dvh - 24px);
+    padding: 18px 20px;
+    border-radius: 14px;
+    --menu-field-bg: #fff;
+    --menu-field-border: #bfc9da;
+    --menu-field-ink: #24344b;
+    --menu-field-muted: #6b7890;
+  }
+ .menu-admin>header {
+    margin: 0 0 14px;
+  }
+ .menu-admin-heading h2 {
+    font-size: 22px;
+    line-height: 1.2;
+    margin: 0;
+    padding-inline-end: 44px;
+  }
+ .menu-admin header h3 {
+    font-size: 17px;
+    line-height: 1.3;
+    margin: 5px 0;
+  }
+ .menu-admin header p {
+    font-size: 14px;
+    line-height: 1.4;
+    margin: 0;
+  }
+ .menu-admin form {
+    grid-template-columns: minmax(0,1fr);
+    gap: 14px;
+    align-items: start;
+  }
+ .menu-admin-fields {
+    grid-column: auto;
+    grid-row: auto;
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px;
+  }
+ .menu-admin .menu-admin-active {
+    grid-column: 1/-1;
+    font-size: 15px;
+    min-height: 28px;
+  }
  /* Ajusta el aspecto de «menú». */
- .menu-admin .menu-admin-description{grid-column:auto;grid-row:auto}
- .menu-admin .menu-admin-notes{grid-column:auto;grid-row:auto}
- .menu-admin .recipe-ingredients{grid-column:auto;grid-row:auto;gap:10px;padding:12px;font-size:15px}
- .menu-admin .recipe-ingredients>p{font-size:14px;line-height:1.4}
- .menu-admin label,.menu-admin .recipe-picker-field>span{font-size:15px;line-height:1.3}
- .menu-admin label> :is(input,select,textarea):not([type=checkbox]),.menu-admin .recipe-picker-options>input{box-sizing:border-box;background:var(--menu-field-bg);border:1px solid var(--menu-field-border);color:var(--menu-field-ink);border-radius:8px;font:inherit;font-size:16px;min-height:44px;padding:8px 10px}
- .menu-admin label>input[readonly]{background:color-mix(in srgb,var(--menu-field-bg) 87%,#87909f);color:var(--menu-field-muted)}
- .menu-admin label>textarea{height:64px;min-height:64px;resize:vertical}
+ .menu-admin .menu-admin-description {
+    grid-column: auto;
+    grid-row: auto;
+  }
+ .menu-admin .menu-admin-notes {
+    grid-column: auto;
+    grid-row: auto;
+  }
+ .menu-admin .recipe-ingredients {
+    grid-column: auto;
+    grid-row: auto;
+    gap: 10px;
+    padding: 12px;
+    font-size: 15px;
+  }
+ .menu-admin .recipe-ingredients>p {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+ .menu-admin label,.menu-admin .recipe-picker-field>span {
+    font-size: 15px;
+    line-height: 1.3;
+  }
+ .menu-admin label> :is(input,select,textarea):not([type=checkbox]),.menu-admin .recipe-picker-options>input {
+    box-sizing: border-box;
+    background: var(--menu-field-bg);
+    border: 1px solid var(--menu-field-border);
+    color: var(--menu-field-ink);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 16px;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+ .menu-admin label>input[readonly] {
+    background: color-mix(in srgb,var(--menu-field-bg) 87%,#87909f);
+    color: var(--menu-field-muted);
+  }
+ .menu-admin label>textarea {
+    height: 64px;
+    min-height: 64px;
+    resize: vertical;
+  }
  /* Ajusta el aspecto de «menú». */
- .menu-admin label> :is(input,textarea):focus-visible{outline:2px solid #2864b8;outline-offset:1px}
- .menu-admin .recipe-add{font-size:16px;min-height:44px;padding:9px 12px;line-height:1.3}
- .menu-admin .recipe-ingredient{grid-template-columns:minmax(0,1fr) 64px 44px;gap:7px}
- .menu-admin .recipe-picker summary{padding:8px;font-size:15px;line-height:1.3;min-height:44px}
- .menu-admin .recipe-total{font-size:15px;padding-top:8px;gap:6px}
- .menu-admin form>p[role=alert],.menu-admin footer{grid-column:1/-1;margin:0}
- .menu-admin footer{gap:10px}
- .menu-admin footer button{font-size:16px;min-height:44px;margin:0}
+ .menu-admin label> :is(input,textarea):focus-visible {
+    outline: 2px solid #2864b8;
+    outline-offset: 1px;
+  }
+ .menu-admin .recipe-add {
+    font-size: 16px;
+    min-height: 44px;
+    padding: 9px 12px;
+    line-height: 1.3;
+  }
+ .menu-admin .recipe-ingredient {
+    grid-template-columns: minmax(0,1fr) 64px 44px;
+    gap: 7px;
+  }
+ .menu-admin .recipe-picker summary {
+    padding: 8px;
+    font-size: 15px;
+    line-height: 1.3;
+    min-height: 44px;
+  }
+ .menu-admin .recipe-total {
+    font-size: 15px;
+    padding-top: 8px;
+    gap: 6px;
+  }
+ .menu-admin form>p[role=alert],.menu-admin footer {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+ .menu-admin footer {
+    gap: 10px;
+  }
+ .menu-admin footer button {
+    font-size: 16px;
+    min-height: 44px;
+    margin: 0;
+  }
 }
 </style>
 <style>
  /* Ajusta el aspecto de «menú». */
- html[data-theme="dark"] .menu-admin{--menu-required-ink:#ff8590;--menu-field-bg:#252b39;--menu-field-border:#4b5870;--menu-field-ink:#edf1f9;--menu-field-muted:#b1bfd4;--recipe-picker-surface:#252b39;--recipe-picker-border:#4b5870;--recipe-picker-muted:#b1bfd4}
- html[data-theme="dark"] .menu-admin .recipe-picker{--recipe-picker-surface:#252b39;--recipe-picker-border:#4b5870;--recipe-picker-muted:#b1bfd4}
- html[data-theme="dark"] .menu-admin :is(input,textarea)::placeholder{color:#aebbd0;opacity:1}
+ html[data-theme="dark"] .menu-admin {
+  --menu-required-ink: #ff8590;
+  --menu-field-bg: #252b39;
+  --menu-field-border: #4b5870;
+  --menu-field-ink: #edf1f9;
+  --menu-field-muted: #b1bfd4;
+  --recipe-picker-surface: #252b39;
+  --recipe-picker-border: #4b5870;
+  --recipe-picker-muted: #b1bfd4;
+}
+ html[data-theme="dark"] .menu-admin .recipe-picker {
+  --recipe-picker-surface: #252b39;
+  --recipe-picker-border: #4b5870;
+  --recipe-picker-muted: #b1bfd4;
+}
+ html[data-theme="dark"] .menu-admin :is(input,textarea)::placeholder {
+  color: #aebbd0;
+  opacity: 1;
+}
 </style>
 
 <style scoped>
 /* Ajusta el aspecto de «menú». */
-.menu-admin{--menu-required-ink:#c9182d;--menu-field-bg:#fff;--menu-field-border:#bfc9da;--menu-field-ink:#24344b;--menu-field-muted:#6b7890}
+.menu-admin {
+  --menu-required-ink: #c9182d;
+  --menu-field-bg: #fff;
+  --menu-field-border: #bfc9da;
+  --menu-field-ink: #24344b;
+  --menu-field-muted: #6b7890;
+}
 .menu-admin label> :is(input,select,textarea):not([type=checkbox]),
 .menu-admin .recipe-picker-options>input{
  box-sizing:border-box;
@@ -703,64 +895,158 @@ html[data-theme=dark] .recipe-picker {
  color:var(--menu-field-ink);
  border-radius:8px;
 }
-.menu-admin label>input[readonly]{background:color-mix(in srgb,var(--menu-field-bg) 87%,#87909f);color:var(--menu-field-muted)}
-.menu-admin label> :is(input,textarea):focus-visible{outline:2px solid #2864b8;outline-offset:1px}
+.menu-admin label>input[readonly] {
+  background: color-mix(in srgb,var(--menu-field-bg) 87%,#87909f);
+  color: var(--menu-field-muted);
+}
+.menu-admin label> :is(input,textarea):focus-visible {
+  outline: 2px solid #2864b8;
+  outline-offset: 1px;
+}
 </style>
 
 <style scoped>
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «receta · línea · costo». */
-.recipe-line-cost{display:block;font-size:13px;line-height:1.4;font-weight:400}
-.recipe-ingredients .recipe-cost-note{font-size:13px;line-height:1.45;color:var(--menu-field-muted,#6b7890);overflow-wrap:anywhere}
+.recipe-line-cost {
+  display: block;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.recipe-ingredients .recipe-cost-note {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--menu-field-muted,#6b7890);
+  overflow-wrap: anywhere;
+}
 </style>
 
 <style scoped>
 /* Ajusta el tamaño y el espacio de «receta · ingrediente · notas». */
-.recipe-ingredient-notes{grid-column:1/-1;min-width:0}
-.recipe-ingredient-notes small{color:var(--menu-field-muted,#6b7890)}
-.recipe-picker summary>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.recipe-picker summary>span:last-child{flex:none}
+.recipe-ingredient-notes {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.recipe-ingredient-notes small {
+  color: var(--menu-field-muted,#6b7890);
+}
+.recipe-picker summary>span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recipe-picker summary>span:last-child {
+  flex: none;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:420px){
  /* Ajusta la posición y la distribución, el tamaño y el espacio de «receta · ingrediente». */
- .recipe-ingredient{grid-template-columns:minmax(0,1fr) 76px 44px;gap:8px}
- .recipe-ingredient .recipe-picker-field{grid-column:auto}
- .recipe-ingredient>label{white-space:nowrap}
+ .recipe-ingredient {
+    grid-template-columns: minmax(0,1fr) 76px 44px;
+    gap: 8px;
+  }
+ .recipe-ingredient .recipe-picker-field {
+    grid-column: auto;
+  }
+ .recipe-ingredient>label {
+    white-space: nowrap;
+  }
 }
 </style>
 
 <style scoped>
 /* Etiquetas, controles y avisos tienen filas independientes en todos los tamaños. */
 /* Ajusta la posición y la distribución de «menú». */
-.menu-admin .recipe-ingredient{grid-template-rows:auto auto auto;align-items:start}
-.menu-admin .recipe-picker-field,.menu-admin .recipe-portions-field{display:contents}
-.menu-admin .recipe-picker-field>span{grid-column:1;grid-row:1;align-self:end}
-.menu-admin .recipe-portions-field>span{grid-column:2;grid-row:1;align-self:end;white-space:nowrap}
-.menu-admin .recipe-picker{grid-column:1;grid-row:2}
-.menu-admin .recipe-picker summary,.menu-admin .recipe-portions-field>input,.menu-admin .recipe-remove{box-sizing:border-box;height:44px;min-height:44px;margin:0}
-.menu-admin .recipe-picker summary>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.menu-admin .recipe-portions-field>input{grid-column:2;grid-row:2;width:100%;min-width:0}
+.menu-admin .recipe-ingredient {
+  grid-template-rows: auto auto auto;
+  align-items: start;
+}
+.menu-admin .recipe-picker-field,.menu-admin .recipe-portions-field {
+  display: contents;
+}
+.menu-admin .recipe-picker-field>span {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+}
+.menu-admin .recipe-portions-field>span {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  white-space: nowrap;
+}
+.menu-admin .recipe-picker {
+  grid-column: 1;
+  grid-row: 2;
+}
+.menu-admin .recipe-picker summary,.menu-admin .recipe-portions-field>input,.menu-admin .recipe-remove {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+.menu-admin .recipe-picker summary>span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.menu-admin .recipe-portions-field>input {
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+}
 /* Ajusta el aspecto de «menú». */
-.menu-admin .recipe-remove{grid-column:3;grid-row:2;align-self:start}
-.menu-admin .recipe-ingredient-notes{grid-column:1/-1;grid-row:3}
+.menu-admin .recipe-remove {
+  grid-column: 3;
+  grid-row: 2;
+  align-self: start;
+}
+.menu-admin .recipe-ingredient-notes {
+  grid-column: 1/-1;
+  grid-row: 3;
+}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(max-width:420px){/* Ajusta la posición y la distribución de «menú». */ .menu-admin .recipe-ingredient{grid-template-columns:minmax(0,1fr) 76px 44px}}
+@media(max-width:420px){/* Ajusta la posición y la distribución de «menú». */ .menu-admin .recipe-ingredient {
+    grid-template-columns: minmax(0,1fr) 76px 44px;
+  }}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media(min-width:600px) and (min-height:500px) and (pointer:coarse){/* Ajusta la posición y la distribución de «menú». */ .menu-admin .recipe-ingredient{grid-template-columns:minmax(0,1fr) 76px 44px}}
+@media(min-width:600px) and (min-height:500px) and (pointer:coarse){/* Ajusta la posición y la distribución de «menú». */ .menu-admin .recipe-ingredient {
+    grid-template-columns: minmax(0,1fr) 76px 44px;
+  }}
 </style>
 
 <style scoped>
 /* Ajusta el tamaño y el espacio de «menú». */
-.menu-admin .menu-admin-heading h2{font-size:clamp(20px,3vw,26px);line-height:1.2;margin:0;padding:0;font-weight:700;overflow-wrap:anywhere}
-.menu-admin>header{margin-bottom:18px}
+.menu-admin .menu-admin-heading h2 {
+  font-size: clamp(20px,3vw,26px);
+  line-height: 1.2;
+  margin: 0;
+  padding: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.menu-admin>header {
+  margin-bottom: 18px;
+}
 .menu-admin footer .primary-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
 }
-.menu-admin footer .primary-button svg { width: 18px; height: 18px; }
+.menu-admin footer .primary-button svg {
+  width: 18px;
+  height: 18px;
+}
 @media (min-width: 600px) {
-  .menu-admin .menu-admin-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .menu-admin .menu-admin-active { grid-column: 1 / -1; }
+  .menu-admin .menu-admin-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .menu-admin .menu-admin-active {
+    grid-column: 1 / -1;
+  }
 }
 </style>

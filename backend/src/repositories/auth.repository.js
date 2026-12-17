@@ -6,6 +6,7 @@ export async function findUsers(identifier) {
     JOIN empresas e ON e.id=u.empresa_id AND e.activa
     WHERE u.activo AND (lower(u.nombre_usuario)=lower($1) OR lower(u.correo)=lower($1)) LIMIT 2`, [identifier])).rows;
 }
+// Un usuario puede acumular permisos de varios roles activos en la misma sucursal.
 export async function memberships(userId, companyId, client = pool) {
   return (await client.query(`SELECT s.id,s.nombre,s.zona_horaria,e.nombre AS empresa,e.moneda,
       array_agg(DISTINCT r.nombre ORDER BY r.nombre) AS roles,

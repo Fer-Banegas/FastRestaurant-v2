@@ -1,7 +1,8 @@
 import { pool } from '../config/database.js';
 
-export async function financialReport(session, from, to, client = pool) {
- const {rows:[report]} = await client.query(`
+// El rango usa días de la sucursal. El SQL incluye el día final hasta la medianoche siguiente, excluida.
+export async function financialReport(sesion, desde, hasta, cliente = pool) {
+ const { rows: [reporte] } = await cliente.query(`
   WITH cobros AS (
    SELECT pa.id,p.id AS pedido_id,p.codigo,p.tipo,pa.pagado_en,
     (pa.pagado_en AT TIME ZONE $5)::date AS dia,sum(i.importe) AS total
@@ -25,6 +26,6 @@ export async function financialReport(session, from, to, client = pool) {
    coalesce((SELECT jsonb_agg(canales ORDER BY tipo) FROM canales),'[]') AS canales,
    coalesce(jsonb_agg(jsonb_build_object('id',id,'codigo',codigo,'tipo',tipo,'fecha',dia,'pagadoEn',pagado_en,'total',total::text)
     ORDER BY pagado_en DESC,id),'[]') AS cobros
-  FROM cobros`,[session.empresa_id,session.sucursal_id,from,to,session.branch.zona_horaria]);
- return report;
+  FROM cobros`, [sesion.empresa_id, sesion.sucursal_id, desde, hasta, sesion.branch.zona_horaria]);
+ return reporte;
 }
