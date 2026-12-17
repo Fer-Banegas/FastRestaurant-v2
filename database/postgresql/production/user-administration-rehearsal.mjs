@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -21,6 +22,7 @@ const entorno = Object.fromEntries(Object.entries(process.env).filter(([nombre])
 let directorio;
 let controlar;
 let arranqueIntentado = false;
+let conexionesSesion;
 let escenario = 'preparación';
 const secretosDePrueba = [];
 const escenarioOk = nombre => console.log('OK ' + nombre);
@@ -98,13 +100,15 @@ async function esperarBloqueo(clienteControl, pidBloqueado, pidBloqueante) {
 
 try {
   const [confirmacion, carpetaBin, ...extra] = process.argv.slice(2);
-  if (confirmacion !== '--solo-cluster-temporal' || !carpetaBin || extra.length) {
+  const probarFaseDos = extra.length === 1 && extra[0] === '--fase-2';
+  if (confirmacion !== '--solo-cluster-temporal' || !carpetaBin || (extra.length && !probarFaseDos)) {
     throw new Error('Se requiere --solo-cluster-temporal y el directorio bin de PostgreSQL 18');
   }
   const bin = resolve(carpetaBin);
   const ejecutarPg = (nombre, argumentos) => ejecutar(join(bin, nombre), argumentos, { env: entorno });
   assert.match((await ejecutarPg('postgres', ['--version'])).stdout, /PostgreSQL\) 18\./);
-  const migraciones = await readMigrations();
+  const disponibles = await readMigrations();
+  const migraciones = disponibles.filter(migracion => migracion.version <= '036');
   assert.equal(migraciones.at(-1).version, '036');
   const candidata = migraciones.at(-1);
   const anteriores = migraciones.slice(0, 35);
@@ -404,6 +408,209 @@ try {
   })));
   escenarioOk('dos transacciones concurrentes reservan un solo identificador global');
 
+  if (probarFaseDos) {
+    const requerirBackend = createRequire(new URL('../../../backend/package.json', import.meta.url));
+    const express = requerirBackend('express');
+    // Se cargan las conexiones del backend solo después de verificar el destino temporal.
+    Object.assign(process.env, {
+      DB_HOST: perfilHabitual.host,
+      DB_PORT: String(perfilHabitual.port),
+      DB_NAME: perfilHabitual.database,
+      DB_USER: perfilHabitual.user,
+      DB_PASSWORD: perfilHabitual.password,
+    });
+    ({ pool: conexionesSesion } = await import('../../../backend/src/config/database.js'));
+    const { crearRutasGestionUsuarios } = await import('../../../backend/src/routes/gestion-usuarios.routes.js');
+    const { crearRepositorioGestionUsuarios } = await import('../../../backend/src/repositories/gestion-usuarios.repository.js');
+    const { verifyPassword } = await import('../../../backend/src/security/password.js');
+    escenario = 'migración 037 y privilegios efectivos';
+    let rolOperativo;
+    await conCliente(perfilMigrador, async cliente => {
+      const privilegiosAntes = await privilegiosDeObjetos(cliente);
+      assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, disponibles)).applied, ['037']);
+      assert.deepEqual((await runProduction(cliente, perfilMigrador, 'verify', paquete, disponibles)).pending, []);
+      const privilegiosDespues = await privilegiosDeObjetos(cliente);
+      assert.deepEqual(privilegiosDespues.filter(fila => fila.autorizado), privilegiosAntes.filter(fila => fila.autorizado));
+      const { rows: puertas } = await cliente.query(`
+        SELECT rutina.proname, rutina.prosecdef, rutina.proconfig,
+               pg_get_userbyid(rutina.proowner) AS propietario,
+               has_function_privilege($1,rutina.oid,'EXECUTE') AS acceso,
+               EXISTS (SELECT 1 FROM aclexplode(rutina.proacl) AS permiso
+                 WHERE permiso.grantee=0 AND permiso.privilege_type='EXECUTE') AS publica
+        FROM pg_proc AS rutina JOIN pg_namespace AS esquema ON esquema.oid=rutina.pronamespace
+        WHERE esquema.nspname='public' AND rutina.proname IN
+          ('usuarios_visibles_gestion','ficha_gestion_usuario','consultar_gestion_usuarios','guardar_gestion_usuario')
+        ORDER BY rutina.proname`, [rolAdministrativo]);
+      assert.equal(puertas.length, 4);
+      for (const puerta of puertas) {
+        const esEntrada = ['consultar_gestion_usuarios','guardar_gestion_usuario'].includes(puerta.proname);
+        assert.equal(puerta.propietario,owner);
+        assert.equal(puerta.prosecdef,esEntrada);
+        assert.equal(puerta.acceso,esEntrada);
+        assert.equal(puerta.publica,false);
+        assert.ok(puerta.proconfig.includes('search_path=pg_catalog, pg_temp'));
+      }
+      await comoPropietario(cliente, async c => {
+        await c.query(`INSERT INTO public.roles_permisos(empresa_id,rol_id,permiso_id)
+          SELECT $1,$2,id FROM public.permisos WHERE empresa_id=$1 AND codigo IN ('usuarios.crear','usuarios.editar')`, [empresa, rol]);
+        const { rows:[fila] } = await c.query(
+          "INSERT INTO public.roles(empresa_id,codigo,nombre) VALUES($1,'OPERATIVO','Operativo sintético') RETURNING id",
+          [empresa],
+        );
+        rolOperativo = fila.id;
+        await c.query(
+          'INSERT INTO public.usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)',
+          [empresa,sucursal,sinPermiso,rolOperativo],
+        );
+      });
+    });
+    const consultar = (cliente, token = tokens[0], sede = sucursal, tipo = 'lista', objetivo = null) =>
+      cliente.query('SELECT public.consultar_gestion_usuarios($1,$2,$3,$4,1) AS resultado', [token,sede,tipo,objetivo]);
+    const guardar = (cliente, nombreUsuario, correo = null) => cliente.query(
+      'SELECT public.guardar_gestion_usuario($1,$2,null,null,$3) AS resultado',
+      [tokens[0],sucursal,{nombre_usuario:nombreUsuario,nombre_completo:'Cuenta sintética',correo}],
+    );
+    for (const perfil of [perfilHabitual, perfilAjeno]) {
+      await conCliente(perfil, cliente => rechazar(() => consultar(cliente), '42501'));
+    }
+    await conCliente(perfilAdministrativo, async cliente => {
+      for (const sql of [
+        'SELECT * FROM public.usuarios_pendientes_alta',
+        'UPDATE public.usuarios SET activo=true',
+        'INSERT INTO public.usuarios_pendientes_alta VALUES(null,null,null)',
+        'SELECT * FROM public.usuarios_visibles_gestion(null,null)',
+      ]) {
+        await rechazar(() => cliente.query(sql), '42501');
+      }
+      for (const token of tokens.slice(1,4)) {
+        await rechazar(() => consultar(cliente,token), '42501');
+      }
+      await rechazar(() => consultar(cliente,tokens[0],sucursalAjena), '42501');
+    });
+    escenarioOk('037 aplicada sobre 036, permisos habituales idénticos y ejecución restringida');
+
+    escenario = 'API HTTP de gestión de usuarios';
+    let cuenta;
+    await conCliente(perfilAdministrativo, async cliente => {
+      const aplicacion = express();
+      aplicacion.use(express.json());
+      aplicacion.use('/api/administracion', crearRutasGestionUsuarios({
+        repositorio: crearRepositorioGestionUsuarios(cliente),
+      }));
+      const servidor = aplicacion.listen(0, localhost);
+      await new Promise((resolver, rechazar) => {
+        servidor.once('listening', resolver);
+        servidor.once('error', rechazar);
+      });
+      const raizApi = 'http://' + localhost + ':' + servidor.address().port + '/api/administracion';
+      async function pedir(ruta, estado, { token = tokens[0], metodo = 'GET', datos, intencion = true } = {}) {
+        const headers = {};
+        if (token) {
+          headers.Cookie = 'fr_session=' + token;
+        }
+        if (datos) {
+          headers['Content-Type'] = 'application/json';
+          if (intencion) {
+            headers['X-FastRestaurant-Request'] = '1';
+          }
+        }
+        const respuesta = await fetch(raizApi + ruta, {method:metodo, headers, body:JSON.stringify(datos)});
+        assert.equal(respuesta.status, estado, metodo + ' ' + ruta);
+        if (estado !== 401) {
+          const cuerpo = await respuesta.json();
+          assert.doesNotMatch(JSON.stringify(cuerpo), /hash_contrasena|hash_token|!{32}/);
+          return cuerpo;
+        }
+      }
+      try {
+        await pedir('/usuarios',401,{token:null});
+        await pedir('/usuarios',401,{token:tokens[1]});
+        await pedir('/usuarios',401,{token:tokens[2]});
+        await pedir('/usuarios',403,{token:tokens[3]});
+        const visibles = (await pedir('/usuarios',200)).usuarios.map(usuario => usuario.id);
+        assert.deepEqual(new Set(visibles),new Set([actor,sinPermiso]));
+        assert.deepEqual((await pedir('/sucursales',200)).map(sede => sede.id),[sucursal]);
+        assert.deepEqual((await pedir('/sucursales',200,{token:tokens[4]})).map(sede => sede.id),[otraSucursal]);
+        assert.deepEqual((await pedir('/roles',200)).map(fila => fila.id),[rol,rolOperativo]);
+        await pedir('/usuarios/' + datosPrueba.colision,404);
+        const alta = {nombre_usuario:' ALTA_SINTETICA ',nombre_completo:'Cuenta sintética'};
+        await pedir('/usuarios',403,{metodo:'POST',datos:alta,intencion:false});
+        await pedir('/usuarios',403,{metodo:'POST',datos:alta,token:tokens[3]});
+        cuenta = await pedir('/usuarios',201,{metodo:'POST',datos:alta});
+        assert.equal(cuenta.nombre_usuario,'alta_sintetica');
+        assert.equal(cuenta.correo,null);
+        assert.equal(cuenta.activo,false);
+        assert.equal(cuenta.pendiente_alta,true);
+        assert.deepEqual(await pedir('/usuarios/' + cuenta.id,200),cuenta);
+        await rechazar(() => consultar(cliente,tokens[4],otraSucursal,'detalle',cuenta.id),'P0002');
+        await pedir('/usuarios',409,{metodo:'POST',datos:alta});
+        await pedir('/usuarios',409,{metodo:'POST',datos:{
+          ...alta,nombre_usuario:'colision_sintetica',
+        }});
+        const edicion = {metodo:'PATCH',datos:{version:cuenta.version,correo:' ALTA@EJEMPLO.INVALID '}};
+        const actualizada = await pedir('/usuarios/' + cuenta.id,200,edicion);
+        assert.equal(actualizada.correo,'alta@ejemplo.invalid');
+        assert.notEqual(actualizada.version,cuenta.version);
+        await pedir('/usuarios/' + cuenta.id,409,edicion);
+        await pedir('/usuarios/' + cuenta.id,400,{metodo:'PATCH',datos:{version:actualizada.version,activo:true}});
+        await pedir('/usuarios/' + cuenta.id,409,{metodo:'PATCH',datos:{
+          version:actualizada.version,nombre_usuario:'actor_sintetico',
+        }});
+        assert.deepEqual(await pedir('/usuarios/' + cuenta.id,200),actualizada);
+        const fichaActor = await pedir('/usuarios/' + actor,200);
+        await pedir('/usuarios/' + actor,403,{metodo:'PATCH',datos:{version:fichaActor.version,nombre_completo:'Cambio sintético'}});
+      } finally {
+        await new Promise(resolver => servidor.close(resolver));
+      }
+    });
+    escenarioOk('seis endpoints HTTP, permisos, aislamiento, alta inactiva sin correo, edición y versión obsoleta');
+
+    escenario = 'atomicidad, concurrencia y auditoría de altas';
+    await conCliente(perfilAdministrativo, primero => conCliente(perfilAdministrativo, segundo => conCliente(perfilRaizProducto, async vigilar => {
+      await primero.query('BEGIN');
+      try {
+        const { rows:[{resultado:temporal}] } = await guardar(primero,'alta_concurrente');
+        const rechazo = rechazar(() => guardar(segundo,'ALTA_CONCURRENTE'),'23505');
+        rechazo.catch(() => {});
+        await esperarBloqueo(vigilar,segundo.processID,primero.processID);
+        await primero.query('COMMIT');
+        await rechazo;
+        await assert.rejects(() => transaction(primero, async () => {
+          await guardar(primero,'alta_revertida');
+          throw new Error('Rollback sintético');
+        }), /Rollback sintético/);
+        const { rows:[conteo] } = await vigilar.query(`SELECT
+          (SELECT count(*)::int FROM public.usuarios WHERE nombre_usuario='alta_concurrente') AS concurrentes,
+          (SELECT count(*)::int FROM public.usuarios_pendientes_alta WHERE usuario_id=$1) AS pendientes,
+          (SELECT count(*)::int FROM public.usuarios WHERE nombre_usuario='alta_revertida') AS revertidas,
+          (SELECT count(*)::int FROM public.auditoria_eventos WHERE datos_nuevos->>'nombre_usuario'='alta_revertida') AS auditoria_revertida`,
+        [temporal.id]);
+        assert.deepEqual(conteo,{concurrentes:1,pendientes:1,revertidas:0,auditoria_revertida:0});
+      } finally {
+        await primero.query('ROLLBACK');
+      }
+      const { rows:auditoria } = await vigilar.query(`
+        SELECT accion,usuario_id,sesion_id,motivo,datos_nuevos,datos_anteriores
+        FROM public.auditoria_eventos WHERE entidad='usuarios' AND registro_id=$1 ORDER BY ocurrido_en`, [cuenta.id]);
+      assert.deepEqual(auditoria.map(fila => fila.accion),['INSERT','UPDATE']);
+      for (const fila of auditoria) {
+        assert.equal(fila.usuario_id,actor);
+        assert.ok(fila.sesion_id);
+        assert.match(fila.motivo,/^usuarios\.(crear|editar)$/);
+        assert.doesNotMatch(JSON.stringify(fila),/hash_contrasena|hash_token|!{32}/);
+      }
+      const { rows:[credencial] } = await vigilar.query('SELECT activo, hash_contrasena FROM public.usuarios WHERE id=$1',[cuenta.id]);
+      assert.equal(credencial.activo,false);
+      assert.equal(credencial.hash_contrasena,'!'.repeat(32));
+      assert.equal(await verifyPassword(generarSecreto(),credencial.hash_contrasena),false);
+      const { rows:[{total:asignaciones}] } = await vigilar.query(
+        'SELECT count(*)::int AS total FROM public.usuarios_sucursales_roles WHERE usuario_id=$1',[cuenta.id],
+      );
+      assert.equal(asignaciones,0);
+    })));
+    escenarioOk('altas concurrentes, rollback completo y auditoría atribuida sin secretos');
+  }
+
   escenario = 'registro sin secretos';
   const registro = await readFile(bitacora, 'utf8');
   assert.ok(registro.includes('autorizar_gestion_usuarios'));
@@ -419,6 +626,9 @@ try {
   }
   process.exitCode = 1;
 } finally {
+  if (conexionesSesion) {
+    await conexionesSesion.end();
+  }
   if (arranqueIntentado) {
     try {
       await controlar(['-m','fast','-w','stop']);
