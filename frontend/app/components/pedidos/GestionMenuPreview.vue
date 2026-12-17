@@ -466,7 +466,7 @@ defineExpose({ open })
   border: 1px solid color-mix(in srgb, var(--recipe-toggle-ink) 30%, transparent);
   border-radius: 8px;
 }
-:global(html[data-theme="dark"]) .recipe-disclosure {
+html[data-theme="dark"] .recipe-disclosure {
   --recipe-toggle-bg: #203651;
   --recipe-toggle-hover: #29476c;
   --recipe-toggle-ink: #d2e6ff;
@@ -570,7 +570,7 @@ defineExpose({ open })
   --recipe-picker-muted: #546680;
   min-width: 0;
 }
-:global(html[data-theme=dark]) .recipe-picker {
+html[data-theme=dark] .recipe-picker {
   --recipe-picker-surface: #252b39;
   --recipe-picker-border: #ffffff38;
   --recipe-picker-muted: #c0cbde;

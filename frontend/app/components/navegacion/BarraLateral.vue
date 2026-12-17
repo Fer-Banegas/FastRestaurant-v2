@@ -9,7 +9,7 @@ const isRecipes=computed(()=>route.path==='/pedidos/recetas')
 const isOrder=computed(()=>route.path==='/pedidos/nuevo')
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
 const isTables=computed(()=>route.path==='/mesas')
-const {canManageMenu,canPreviewOrder,canPreviewInventory,canReadInventory,canViewCashier}=usePermissions()
+const {canManageMenu,canPreviewOrder,canReadInventory,canViewCashier}=usePermissions()
 const isSettings=computed(()=>route.path.startsWith('/configuracion'))
 const isReports=computed(()=>route.path.startsWith('/reportes'))
 /* Mantiene al día los datos de notificaciones cuando cambia la información de la que dependen. */
@@ -19,7 +19,7 @@ const isInventory=computed(()=>route.path.startsWith('/inventario'))
 const inventoryHomeActive=computed(()=>isInventory.value&&!['/inventario/insumos','/inventario/proveedores'].includes(route.path))
 const storageKey = 'fastrestaurant.sidebar-groups'
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
-const openGroups = useState('sidebar-groups', () => ({ orders: false, inventory: false, discounts: false, reports: false }))
+const openGroups = useState('sidebar-groups', () => ({ orders: false, inventory: false, reports: false }))
 /* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(() => {
   try {
@@ -73,15 +73,6 @@ function toggleGroup(group) {
         </div>
       </Transition>
       </template>
-      <!-- Botón «Descuentos». Permite usar esta acción con el ratón o el teclado. -->
-      <button class="nav-item nav-group" :aria-expanded="openGroups.discounts" @click="toggleGroup('discounts')"><IconoAplicacion name="tag" />Descuentos<IconoAplicacion name="chevron" :class="{rotated:openGroups.discounts}" /></button>
-      <Transition name="sidebar-submenu">
-        <div v-show="openGroups.discounts" class="sidebar-submenu" :inert="!openGroups.discounts">
-          <div class="nav-children">
-            <button disabled title="Descuentos pendientes de implementación"><IconoAplicacion name="tag" />Otorgar descuento</button>
-          </div>
-        </div>
-      </Transition>
       <!-- Muestra este bloque únicamente cuando se cumple la condición indicada. -->
       <template v-if="canViewCashier || canReadInventory"><button class="nav-item nav-group" :class="{selected:isReports}" :aria-expanded="openGroups.reports" @click="toggleGroup('reports')"><IconoAplicacion name="chart" />Reportes<IconoAplicacion name="chevron" :class="{rotated:openGroups.reports}" /></button>
         <Transition name="sidebar-submenu">
@@ -93,7 +84,7 @@ function toggleGroup(group) {
         </div>
       </Transition>
       </template>
-      <NuxtLink v-if="canReadInventory" to="/notificaciones" :class="['nav-item',{selected:isNotifications}]" :aria-current="isNotifications?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="bell" />Notificaciones<span v-if="unreadNotifications > 0" class="nav-count notification-nav-count" :aria-label="`${unreadNotifications} sin leer`">{{ unreadNotifications }}</span></NuxtLink><template v-if="canPreviewInventory"><NuxtLink to="/usuarios" :class="['nav-item',{selected:isUsers}]" :aria-current="isUsers?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="users" />Usuarios y roles</NuxtLink></template>
+      <NuxtLink v-if="canReadInventory" to="/notificaciones" :class="['nav-item',{selected:isNotifications}]" :aria-current="isNotifications?'page':undefined" @click="emit('navigate')"><IconoAplicacion name="bell" />Notificaciones<span v-if="unreadNotifications > 0" class="nav-count notification-nav-count" :aria-label="`${unreadNotifications} sin leer`">{{ unreadNotifications }}</span></NuxtLink>
     </nav>
     <div class="branch-status"><span class="status-dot" /><div><strong>{{ session.sucursal.nombre }}</strong><small>Sesión activa</small></div></div>
   </div>
@@ -204,17 +195,22 @@ html[data-theme="dark"] .dashboard-nav .nav-children > :is(a, button):not(.selec
   margin-inline-start: 0;
 }
 
-:global(html[data-theme="dark"]) .dashboard-nav .nav-count {
+html[data-theme="dark"] .dashboard-nav .nav-count {
   border-color: #794250;
   background: #422834;
   color: #ffc3ce;
 }
 
-.dashboard-nav .selected > .nav-count,
-:global(html[data-theme="dark"]) .dashboard-nav .selected > .nav-count {
+.dashboard-nav .selected > .nav-count {
   border-color: transparent;
   background: #fff;
   color: #a71a31;
+}
+
+html[data-theme="dark"] .dashboard-nav .selected > .nav-count {
+  border-color: #ec899a;
+  background: #591a2b;
+  color: #fff1f4;
 }
 
 .dashboard-nav .nav-children > :is(a, button) svg {

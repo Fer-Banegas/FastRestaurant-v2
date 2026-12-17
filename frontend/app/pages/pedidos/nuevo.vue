@@ -11,6 +11,10 @@ definePageMeta({middleware:['auth','order-preview']})
 useHead({title:'Nuevo pedido | FastRestaurant',htmlAttrs:{lang:'es'}})
 const {session}=useAuth()
 const route=useRoute()
+const androidTablet = useAndroidTablet()
+const phoneViewport = useAndroidPhone()
+const androidPhone = computed(() => phoneViewport.value && !androidTablet.value)
+const compactMenu = computed(() => androidPhone.value || androidTablet.value)
 const { hasPermission, canManageMenu } = usePermissions()
 
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
@@ -180,6 +184,7 @@ const orderDraft=useReceiptDraftSync({endpoint:'/api/pedidos/borradores',subject
 
 /* Guarda la última edición antes de cambiar de pantalla, incluso si acaba de agregarse un producto. */
 onBeforeRouteLeave(async ()=>{
+ await quickAddRequest
  await nextTick()
  if(orderDraft.blocked.value)return
  try{await orderDraft.flush()}
@@ -192,6 +197,7 @@ onBeforeRouteLeave(async ()=>{
 })
 /* Confirma las ediciones pendientes antes de que se revoque la sesión. */
 async function saveBeforeLogout(){
+ await quickAddRequest
  await nextTick()
  if(orderDraft.ended.value)return true
  if(orderDraft.blocked.value)return !lines.value.length
@@ -307,6 +313,11 @@ const pageTitle = computed(() => {
   return 'Nuevo Pedido'
 })
 const pageSubtitle=computed(()=>!showOrderFlow.value || step.value===1?'Selecciona los productos para agregar al pedido.':step.value===3?(usesHold.value?'Revisa los datos antes de enviar el pedido a cocina.':'Confirma todos los datos de tu vista previa.'):channel.value==='local'?'Agrega y confirma el pedido del cliente.':channel.value==='delivery'?'Completa los datos del pedido para entrega a domicilio.':'Completa los datos del pedido para retiro en el restaurante.')
+const cartChangePending = ref(false)
+const quickAddProductId = ref(null)
+const quickAddError = ref(null)
+let quickAddRequest
+const showMobileCartSummary = computed(() => compactMenu.value && showOrderFlow.value && step.value === 1 && count.value > 0 && !cartChangePending.value)
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(() => route.query.tipo, requestChannelChange)
 
@@ -606,6 +617,7 @@ async function saveCartChange(apply){
   if(orderDraft.blocked.value)return false
   const previous=draftData()
   if(!apply())return false
+  cartChangePending.value=true
   orderDraft.change()
   try{await orderDraft.flush();return true}
   catch(error){
@@ -623,19 +635,75 @@ async function saveCartChange(apply){
     await nextTick()
     restoringOrder=false
     throw error
+  } finally {
+    cartChangePending.value=false
   }
 }
 /* Guarda los datos que corresponden a selección. */
 async function saveSelection(selection) {
   const { productId, quantity, optionIds, notes, id, unitIndex, composition, extraPrices } = selection
   if (!await saveCartChange(() => configure(productId, quantity, optionIds, notes, id, unitIndex, composition, extraPrices))) return false
+  if (usesHold.value) void loadMenu()
   feedback.value = id === null ? 'Producto agregado al carrito.' : 'Producto actualizado.'
   if (id === null) void revealCartProduct(productId)
   return true
 }
+
+function openProductCard(product, event) {
+  if (quickAddProductId.value !== null) return
+  const trigger = event.currentTarget.querySelector('.product-photo-button')
+  optionsDialog.value?.open(product, null, null, null, trigger, false)
+}
+
+function productStockNotice(product) {
+  if (product.outOfStock || product.stockStatus === 'out_of_stock' || product.lowStockUnits === 0) return 'Sin stock'
+  if (product.stockStatus === 'incomplete') return 'Faltan ingredientes'
+  if (product.lowStockUnits === 1) return 'Queda 1 unidad'
+  if (product.lowStockUnits > 1 && product.lowStockUnits < 5) return `Quedan ${product.lowStockUnits} unidades`
+  return ''
+}
+
+function addFromMenu(product) {
+  if (quickAddRequest || orderDraft.blocked.value || cartChangePending.value) return
+  quickAddProductId.value = product.id
+  quickAddError.value = null
+  quickAddRequest = addDefaultUnit(product).finally(() => {
+    quickAddRequest = undefined
+    quickAddProductId.value = null
+  })
+}
+
+async function addDefaultUnit(product) {
+  let holdAttempted = false
+  try {
+    if (lines.value.length >= 100) throw new Error('El carrito ya alcanzó el límite de productos.')
+    if (product.active === false || product.outOfStock || product.stockStatus === 'out_of_stock') {
+      throw new Error('Este producto no está disponible.')
+    }
+    if (product.stockStatus === 'incomplete') {
+      throw new Error('Faltan ingredientes para la receta original. Toca la tarjeta para revisar las opciones.')
+    }
+    if (usesHold.value) {
+      holdAttempted = true
+      const hold = await reserveSelection(product.id, 1, null, null, null)
+      if (!hold.confirmed) throw new Error('No se pudo confirmar la disponibilidad del producto.')
+    }
+    const added = await saveSelection({
+      productId:product.id, quantity:1, optionIds:[], notes:'', id:null, unitIndex:null, composition:null,
+    })
+    if (!added) throw new Error('No se pudo agregar el producto. Revisa el pedido e inténtalo de nuevo.')
+  } catch (error) {
+    quickAddError.value = {
+      productId:product.id,
+      message:error.data?.message || error.message || 'No se pudo agregar el producto.',
+    }
+    if (holdAttempted) await restoreCartHold()
+  }
+}
 /* Guarda los datos que corresponden a lote. */
 async function saveDishBatch(selections) {
   if (!await saveCartChange(() => configureBatch(selections))) return false
+  if (usesHold.value) void loadMenu()
   feedback.value = selections.length === 1 ? 'Platillo agregado al carrito.' : `${selections.length} platillos agregados al carrito.`
   void revealCartProduct(selections[0].productId)
   return true
@@ -726,7 +794,7 @@ async function cancelOrder(returnToNewOrder = false){
   <!-- Usa el componente EstructuraSistema para la creación de un pedido, desde el menú hasta la revisión. -->
   <EstructuraSistema v-if="session" :show-search="false" view="nuevo" :before-logout="saveBeforeLogout">
     <p v-if="showOrderFlow && menuError" role="alert" class="inventory-validation-banner">{{ menuError }} <button type="button" @click="loadMenu">Reintentar</button></p>
-    <main class="new-order-main" :class="{ 'local-client-step': step === 2 && channel === 'local', 'new-order-scroll-step': step !== 1 }">
+    <main class="new-order-main" :class="{ 'local-client-step': step === 2 && channel === 'local', 'new-order-scroll-step': step !== 1, 'new-order-android-phone': androidPhone, 'new-order-android-tablet': androidTablet, 'new-order-compact-menu': compactMenu, 'has-mobile-cart-summary': showMobileCartSummary }">
       <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
       <header class="new-order-heading" :class="{ 'new-order-menu-heading': !showOrderFlow || step === 1, 'linked-order-heading': accountId && !accountLinkError && !attachingAccount }">
         <div class="order-heading-copy">
@@ -740,7 +808,7 @@ async function cancelOrder(returnToNewOrder = false){
               </Transition>
             </div>
           </div>
-          <p>{{ pageSubtitle }}</p>
+          <p v-if="!compactMenu || step !== 1">{{ pageSubtitle }}</p>
           <div v-if="accountId && !accountLinkError && !attachingAccount" class="linked-account-row">
             <div class="linked-account-heading" role="status">
               <IconoAplicacion name="table" />
@@ -757,8 +825,8 @@ async function cancelOrder(returnToNewOrder = false){
         <label v-if="(!showOrderFlow || step === 1) && !accountId && !attachingAccount" class="order-channel-select">
           <span>Tipo de pedido</span>
           <span class="order-channel-field">
-            <select :value="channelConfirmed ? channel : ''" :disabled="orderDraft.blocked.value" @change="selectOrderChannel">
-              <option value="" disabled>Selecciona el tipo de pedido</option>
+            <select :value="channelConfirmed ? channel : ''" :disabled="orderDraft.blocked.value || quickAddProductId !== null" @change="selectOrderChannel">
+              <option value="" disabled :hidden="compactMenu">Selecciona el tipo de pedido</option>
               <option v-for="item in orderChannels" :key="item.id" :value="item.id">{{ item.label }}</option>
             </select>
             <IconoAplicacion name="chevron" />
@@ -766,9 +834,9 @@ async function cancelOrder(returnToNewOrder = false){
         </label>
         <div v-if="showOrderFlow" class="order-heading-actions">
           <!-- Botón de esta sección. Prepara los datos de carrito, ventana que usa esta operación. -->
-          <button v-if="step === 1" type="button" class="secondary-button menu-settings-button order-cart-button" :disabled="orderDraft.blocked.value || attachingAccount" aria-haspopup="dialog" aria-controls="order-cart-dialog" @click="cartDialog.showModal()">
-            <IconoAplicacion name="cart" />
-            <span>Carrito<span v-if="count" class="cart-count">{{ count }}</span></span>
+          <button v-if="step === 1" type="button" class="secondary-button menu-settings-button order-cart-button" :disabled="orderDraft.blocked.value || attachingAccount || quickAddProductId !== null" :aria-label="compactMenu ? `Ver carrito, ${count} ${count === 1 ? 'producto' : 'productos'}` : undefined" aria-haspopup="dialog" aria-controls="order-cart-dialog" @click="cartDialog.showModal()">
+            <IconoAplicacion name="cart" aria-hidden="true" />
+            <span v-if="!compactMenu">Carrito<span v-if="count" class="cart-count">{{ count }}</span></span>
           </button>
           <!-- Botón «Cerrar y descartar pedido». Solicita los datos que corresponden a pedido. -->
           <button v-if="step !== 1 && !accountId" type="button" class="icon-button close-new-order" :disabled="orderDraft.blocked.value || kitchenSending" aria-label="Cerrar y descartar pedido" @click="requestOrderCancellation">
@@ -783,6 +851,7 @@ async function cancelOrder(returnToNewOrder = false){
       <div v-if="showOrderFlow" :inert="step === 1 && orderDraft.blocked.value" class="order-draft-content">
       <!-- Usa el componente PasosPedido para la creación de un pedido, desde el menú hasta la revisión. -->
       <PasosPedido
+        v-if="!androidPhone && !(androidTablet && step === 1)"
         :step="accountId && step === 2 ? 3 : step"
         :details-label="selectedChannel.details"
         :skip-details="Boolean(accountId || attachingAccount)"
@@ -797,8 +866,8 @@ async function cancelOrder(returnToNewOrder = false){
           <div class="menu-toolbar">
             <div class="menu-categories" role="group" aria-label="Categorías del menú">
               <!-- Botón de esta sección. Selecciona los datos que corresponden a categoría. -->
-              <button v-for="item in previewCategories" :key="item.id" type="button" :class="{active: highlightedCategories.has(item.id)}" :aria-pressed="highlightedCategories.has(item.id)" @click="selectCategory(item.id)">
-                <IconoAplicacion :name="item.icon" aria-hidden="true" />{{ item.name }}
+              <button v-for="item in previewCategories" :key="item.id" type="button" :class="{active: highlightedCategories.has(item.id), 'menu-category-extras': item.id === 'extras'}" :aria-pressed="highlightedCategories.has(item.id)" @click="selectCategory(item.id)">
+                <IconoAplicacion v-if="!compactMenu" :name="item.icon" aria-hidden="true" /><span>{{ item.name }}</span>
               </button>
             </div>
             <label class="menu-search">
@@ -809,14 +878,15 @@ async function cancelOrder(returnToNewOrder = false){
           </div>
           <div ref="menuProductsScroll" class="menu-products-scroll" role="region" aria-label="Productos del menú">
             <div v-if="products.length" class="product-grid">
-              <article v-for="product in products" :key="product.id" class="product-card">
+              <article v-for="product in products" :key="product.id" class="product-card" @click="openProductCard(product, $event)">
                 <!-- Botón de esta sección. Prepara los datos de opciones, ventana que usa esta operación. -->
-                <button class="product-photo-button" :aria-label="`Personalizar ${product.name}`"
-                  :aria-describedby="product.stockStatus === 'incomplete' ? `menu-stock-${product.id}` : undefined"
-                  @click="optionsDialog.open(product,null,null,null,$event.currentTarget,$event.detail === 0)">
+                <button class="product-photo-button" :aria-label="`Personalizar ${product.name}`" :disabled="quickAddProductId !== null"
+                  :aria-describedby="(compactMenu ? productStockNotice(product) : product.stockStatus === 'incomplete') ? `menu-stock-${product.id}` : undefined"
+                  @click.stop="optionsDialog.open(product,null,null,null,$event.currentTarget,$event.detail === 0)">
                   <!-- Usa el componente FotoProductoMenu para la creación de un pedido, desde el menú hasta la revisión. -->
                   <FotoProductoMenu :product="product" />
-                  <span v-if="product.stockStatus === 'incomplete'" :id="`menu-stock-${product.id}`" class="menu-stock-badge menu-stock-incomplete">
+                  <span v-if="compactMenu && productStockNotice(product)" :id="`menu-stock-${product.id}`" class="mobile-stock-notice">{{ productStockNotice(product) }}</span>
+                  <span v-else-if="!compactMenu && product.stockStatus === 'incomplete'" :id="`menu-stock-${product.id}`" class="menu-stock-badge menu-stock-incomplete">
                     <IconoAplicacion name="warning" aria-hidden="true" />
                     <span>Ingredientes incompletos</span>
                   </span>
@@ -824,16 +894,19 @@ async function cancelOrder(returnToNewOrder = false){
                 <div class="product-card-copy">
                   <h2>
                     <span class="product-card-name">{{ product.name }}</span>
-                    <span v-if="product.category === 'bebidas' && product.outOfStock" class="menu-stock-badge">Sin stock</span>
-                    <span v-else-if="product.stockStatus === 'out_of_stock'" class="menu-stock-badge">Sin stock</span>
+                    <span v-if="!compactMenu && product.stockStatus !== 'incomplete' && productStockNotice(product)" class="menu-stock-badge">{{ productStockNotice(product) }}</span>
                   </h2>
-                  <p>{{ product.description }}</p>
+                  <p v-if="!compactMenu">{{ product.description }}</p>
                   <strong class="product-price">{{ money(product.price) }}</strong>
                   <!-- Botón de esta sección. Prepara los datos de opciones, ventana que usa esta operación. -->
-                  <button class="add-product-button" aria-haspopup="dialog" :aria-label="`Personalizar y agregar ${product.name}`" @click="optionsDialog.open(product,null,null,null,$event.currentTarget,$event.detail === 0)">
+                  <button type="button" class="add-product-button"
+                    :aria-label="`Agregar una unidad de ${product.name}`"
+                    :aria-busy="quickAddProductId === product.id" :disabled="quickAddProductId !== null"
+                    @click.stop="addFromMenu(product)">
                     <IconoAplicacion name="plus" />
                   </button>
                 </div>
+                <p v-if="quickAddError?.productId === product.id" class="quick-add-error" role="alert">{{ quickAddError.message }}</p>
               </article>
             </div>
             <div v-else-if="menuPending" class="menu-empty" role="status"><p>Cargando menú…</p></div>
@@ -854,6 +927,17 @@ async function cancelOrder(returnToNewOrder = false){
             </div>
           </div>
         </section>
+        <Teleport v-if="compactMenu" to="body">
+          <Transition name="mobile-cart-summary">
+            <aside v-if="showMobileCartSummary" class="mobile-cart-summary" :class="{ 'tablet-cart-summary': androidTablet }" aria-label="Resumen del carrito">
+              <div role="status" aria-live="polite">
+                <span>{{ count }} {{ count === 1 ? 'producto' : 'productos' }}</span>
+                <strong>{{ money(total) }}</strong>
+              </div>
+              <button type="button" class="primary-button" :disabled="orderDraft.blocked.value || quickAddProductId !== null" aria-haspopup="dialog" aria-controls="order-cart-dialog" @click="cartDialog.showModal()">Ver carrito</button>
+            </aside>
+          </Transition>
+        </Teleport>
         <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
         <dialog id="order-cart-dialog" ref="cartDialog" class="current-order order-cart-dialog" aria-labelledby="current-order-title">
           <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
@@ -934,9 +1018,9 @@ async function cancelOrder(returnToNewOrder = false){
             </div>
             <div class="cart-actions">
               <button type="button" class="secondary-button cart-delete-order" :disabled="orderDraft.blocked.value || stepChecking || !lines.length" @click="cancelError = ''; clearDialog.showModal()">
-                <IconoAplicacion name="trash" />Eliminar pedido
+                <IconoAplicacion v-if="!androidPhone" name="trash" />{{ androidPhone ? 'Eliminar Pedido' : 'Eliminar pedido' }}
               </button>
-              <button class="primary-button" :disabled="orderDraft.blocked.value || stepChecking || !lines.length" @click="nextStep">Siguiente <IconoAplicacion name="arrow" /></button>
+              <button class="primary-button" :disabled="orderDraft.blocked.value || stepChecking || !lines.length" @click="nextStep">{{ androidPhone ? 'Continuar' : 'Siguiente' }} <IconoAplicacion name="arrow" /></button>
             </div>
           </div>
         </dialog>
@@ -1018,7 +1102,7 @@ async function cancelOrder(returnToNewOrder = false){
       <footer><button type="button" class="primary-button" autofocus @click="finishEndedOrder">Cerrar</button></footer>
     </dialog>
     <!-- Usa el componente DialogoOpcionesProducto para la creación de un pedido, desde el menú hasta la revisión. -->
-    <DialogoOpcionesProducto ref="optionsDialog" :max-units="Math.max(0, 100 - lines.length)" :add-dishes="saveDishBatch" :save-selection="saveSelection" :reserve="usesHold ? reserveSelection : undefined" @discard="restoreCartHold" @remove="removeSelection" />
+    <DialogoOpcionesProducto ref="optionsDialog" :compact-layout="compactMenu" :max-units="Math.max(0, 100 - lines.length)" :add-dishes="saveDishBatch" :save-selection="saveSelection" :reserve="usesHold ? reserveSelection : undefined" @discard="restoreCartHold" @remove="removeSelection" />
     <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
     <dialog ref="channelDialog" class="cart-confirm-dialog order-channel-dialog" aria-labelledby="change-channel-title" @close="pendingChannel = ''">
       <h2 id="change-channel-title">¿Cambiar la modalidad del pedido a {{ orderChannels.find(item => item.id === pendingChannel)?.label }}?</h2>
@@ -1114,12 +1198,12 @@ async function cancelOrder(returnToNewOrder = false){
   font-weight: 600;
 }
 .kitchen-confirm-dialog .kitchen-back-button:enabled:hover { background: #dfe8f5; }
-:global(html[data-theme="dark"]) .kitchen-confirm-dialog .kitchen-back-button:enabled {
+html[data-theme="dark"] .kitchen-confirm-dialog .kitchen-back-button:enabled {
   color: #e7efff;
   background: #293b54;
   border-color: #758dad;
 }
-:global(html[data-theme="dark"]) .kitchen-confirm-dialog .kitchen-back-button:enabled:hover { background: #354e70; }
+html[data-theme="dark"] .kitchen-confirm-dialog .kitchen-back-button:enabled:hover { background: #354e70; }
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «pedido». */
 .new-order-main .order-cart-dialog {
   position: fixed;
@@ -1305,8 +1389,80 @@ async function cancelOrder(returnToNewOrder = false){
 .cart-substitution { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
 .cart-substitution-arrow { font-size: 20px; line-height: 1; font-weight: 600; -webkit-text-stroke: 0.4px currentColor; }
 .cart-substitution strong { color: var(--cart-text, #253953); }
-:global(html[data-theme="dark"]) .cart-substitution strong { color: #e7efff; }
+html[data-theme="dark"] .cart-substitution strong { color: #e7efff; }
 .cart-unit .edit-line { min-height: 44px; font-size: 13px; }
+
+.new-order-android-phone .order-cart-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: 16px;
+}
+.new-order-android-phone .cart-heading {
+  flex: none;
+  margin-bottom: 4px;
+}
+.new-order-android-phone .cart-heading h2 { font-size: 21px; }
+.new-order-android-phone .order-cart-dialog .cart-lines {
+  flex: 0 1 auto;
+  min-height: 48px;
+  max-height: none;
+  padding-inline-end: 2px;
+  scrollbar-gutter: auto;
+}
+.new-order-android-phone .order-cart-dialog .empty-cart { min-height: 130px; }
+.new-order-android-phone .cart-line { padding-block: 6px; }
+.new-order-android-phone .cart-group {
+  grid-template-columns: 42px minmax(0, 1fr);
+  column-gap: 8px;
+}
+.new-order-android-phone .cart-item-header { align-items: center; gap: 2px 6px; }
+.new-order-android-phone .cart-group-heading { flex-basis: 105px; gap: 2px; }
+.new-order-android-phone .cart-group-name { font-size: 14px; line-height: 1.25; }
+.new-order-android-phone .cart-item-quantity {
+  min-height: 0;
+  padding-inline: 0;
+  gap: 1px;
+  border-radius: 8px;
+}
+.new-order-android-phone .cart-item-quantity button {
+  min-width: 34px;
+  min-height: 40px;
+}
+.new-order-android-phone .cart-unit-list { margin-top: 2px; }
+.new-order-android-phone .cart-unit + .cart-unit { margin-top: 4px; }
+.new-order-android-phone .cart-unit .edit-line { min-height: 36px; font-size: 12px; }
+.new-order-android-phone .cart-summary { flex: none; margin-top: 8px; }
+.new-order-android-phone .order-cart-dialog .cart-total {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding: 8px 10px;
+}
+.new-order-android-phone .order-cart-dialog .cart-total > :nth-child(2) {
+  grid-area: 1 / 1;
+  text-align: start;
+}
+.new-order-android-phone .order-cart-dialog .cart-product-count {
+  grid-area: 2 / 1;
+  font-size: 12px;
+  font-weight: 500;
+}
+.new-order-android-phone .cart-total strong {
+  grid-area: 1 / 2 / span 2;
+  font-variant-numeric: tabular-nums;
+}
+.new-order-android-phone .order-cart-dialog .cart-actions {
+  grid-template-columns: repeat(2, minmax(0, 140px));
+  justify-content: center;
+  margin-top: 8px;
+  gap: 8px;
+}
+.new-order-android-phone .cart-actions > button {
+  min-height: 40px;
+  padding: 4px 6px;
+  font-size: 14px;
+  white-space: nowrap;
+}
 /* Mantiene el encabezado arriba aunque todavía no haya productos visibles. */
 .new-order-main { container-type: inline-size; margin-block: 0; }
 
@@ -1523,6 +1679,68 @@ async function cancelOrder(returnToNewOrder = false){
 .new-order-main .menu-search { display: flex; width: min(100%, clamp(18rem, 46.5cqi, 36rem)); min-height: 44px; }
 /* Ajusta el tamaño y el espacio de «pedido». */
 .new-order-main .menu-search input { font-size: 16px; }
+.compact-android-app .new-order-menu-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title settings" "channels channels";
+  gap: 8px 10px;
+  margin-block-end: 10px;
+}
+.compact-android-app .new-order-menu-heading .order-heading-actions { justify-content: end; }
+.compact-android-app .new-order-menu-heading .order-cart-button {
+  min-height: 44px;
+  padding-inline: 9px;
+  gap: 5px;
+  font-size: 13px;
+}
+.compact-android-app .order-cart-button svg { width: 19px; height: 19px; }
+.compact-android-app .order-channel-select { gap: 4px; }
+.compact-android-app .order-channel-field select { min-height: 44px; padding-block: 6px; }
+.compact-android-app .new-order-main :deep(.flow-steps) { margin-block-end: 10px; }
+.compact-android-app .new-order-main :deep(.flow-steps li > button) {
+  flex-direction: row;
+  min-height: 44px;
+  padding: 3px;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+.compact-android-app .new-order-main :deep(.flow-steps li > button > span) { width: 18px; height: 18px; }
+.compact-android-app .new-order-main .menu-toolbar {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  gap: 5px;
+}
+.compact-android-app .new-order-main .menu-categories {
+  display: grid;
+  grid-area: 1 / 1 / 3 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+}
+.compact-android-app .new-order-main .menu-categories button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px 2px;
+  font-size: 11px;
+  line-height: 1.12;
+}
+.compact-android-app .menu-categories button svg { width: 14px; height: 14px; }
+.compact-android-app .new-order-main .menu-categories .menu-category-extras {
+  grid-area: 2 / 1;
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+.compact-android-app .new-order-main .menu-search {
+  grid-area: 2 / 2 / 3 / -1;
+  width: 100%;
+  min-height: 44px;
+  padding-block: 4px;
+}
 .new-order-main .product-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
@@ -1595,7 +1813,7 @@ async function cancelOrder(returnToNewOrder = false){
   color: #a31b34;
   font-size: 12px;
 }
-:global(html[data-theme="dark"]) .menu-stock-badge { background: #412835; color: #ff9aab; }
+html[data-theme="dark"] .menu-stock-badge { background: #412835; color: #ff9aab; }
 .new-order-main .product-photo-button { position: relative; }
 .menu-stock-badge.menu-stock-incomplete {
   position: absolute;
@@ -1630,6 +1848,172 @@ async function cancelOrder(returnToNewOrder = false){
   align-self: center;
   width: 44px;
   height: 44px;
+}
+.new-order-main.new-order-compact-menu .new-order-menu-heading h1 {
+  font-size:clamp(1.55rem,7vw,1.85rem);
+  line-height:1.15;
+}
+.new-order-compact-menu .new-order-menu-heading .order-heading-actions .order-cart-button {
+  width:46px;
+  min-height:46px;
+  height:46px;
+  padding:0;
+  border-radius:10px;
+  background:#cf152b;
+  border-color:#cf152b;
+  font-weight:700;
+}
+.new-order-compact-menu .new-order-menu-heading .order-heading-actions .order-cart-button:hover:enabled {
+  background:#b60f24;
+  border-color:#b60f24;
+}
+.new-order-compact-menu .order-heading-actions .order-cart-button svg { width:26px; height:26px; }
+.new-order-compact-menu .order-channel-select { width:min(100%,15rem); }
+.new-order-compact-menu .order-channel-field select {
+  -webkit-tap-highlight-color:transparent;
+}
+.new-order-compact-menu .order-channel-field select:hover:enabled {
+  border-color:var(--channel-border,var(--border));
+}
+.new-order-compact-menu .order-channel-field select:focus-visible {
+  outline:0;
+  border-color:var(--channel-border,var(--border));
+  box-shadow:inset 0 0 0 1px var(--channel-border,var(--muted));
+}
+.new-order-main.new-order-compact-menu .menu-toolbar {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto;
+  gap:7px;
+}
+.new-order-main.new-order-compact-menu .menu-categories {
+  display:grid;
+  grid-area:auto;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  grid-template-rows:auto;
+  gap:4px;
+}
+.new-order-main.new-order-compact-menu .menu-categories button,
+.new-order-main.new-order-compact-menu .menu-categories .menu-category-extras {
+  display:grid;
+  justify-items:center;
+  grid-area:auto;
+  grid-auto-flow:row;
+  grid-template-rows:auto;
+  align-content:center;
+  align-items:center;
+  gap:3px;
+  min-height:44px;
+  padding:5px 1px;
+  font-size:.75rem;
+  line-height:1.12;
+}
+.new-order-compact-menu .menu-categories {
+  --compact-category-background:#fff6f5;
+  --compact-category-border:#f0d6d9;
+  --compact-category-text:#723a47;
+}
+html[data-theme="dark"] .new-order-compact-menu .menu-categories {
+  --compact-category-background:#22222d;
+  --compact-category-border:#45556d;
+  --compact-category-text:#e6edf8;
+}
+.new-order-main.new-order-compact-menu .menu-categories button[aria-pressed="false"],
+.new-order-main.new-order-compact-menu .menu-categories button[aria-pressed="false"]:hover {
+  background:var(--compact-category-background);
+  border-color:var(--compact-category-border);
+  color:var(--compact-category-text);
+}
+.new-order-main.new-order-compact-menu .menu-categories button:is(:hover,:focus-visible) { background-image:none; }
+.new-order-main.new-order-compact-menu .menu-search {
+  grid-area:auto;
+  width:100%;
+  min-height:38px;
+  padding:3px 8px;
+}
+.new-order-compact-menu .menu-search input { min-height:30px; padding-block:2px; }
+.new-order-main.new-order-compact-menu .product-card { cursor:pointer; }
+.new-order-main.new-order-compact-menu .product-photo-button :deep(.menu-photo) { aspect-ratio:1.6 / 1; }
+.new-order-main.new-order-compact-menu .product-card-copy {
+  grid-template-rows:1fr auto;
+  gap:4px 0;
+  padding:8px 2px 5px 4px;
+}
+.new-order-main.new-order-compact-menu .product-card h2 { grid-column:1; }
+.new-order-compact-menu .product-price { grid-row:2; }
+.new-order-main.new-order-compact-menu .add-product-button {
+  position:relative;
+  grid-row:1 / 3;
+  isolation:isolate;
+  border-radius:50%;
+  border:0;
+  background:transparent;
+  color:#243653;
+}
+.new-order-main.new-order-compact-menu .add-product-button::before {
+  content:'';
+  position:absolute;
+  inset:5.5px;
+  z-index:-1;
+  border:1px solid #d7e1ef;
+  border-radius:50%;
+  background:#edf2fa;
+  box-shadow:0 2px 6px #10192826;
+}
+.new-order-main.new-order-compact-menu .add-product-button:hover { background:transparent; }
+.new-order-main.new-order-compact-menu .add-product-button svg { width:15px; height:15px; }
+html[data-theme="dark"] .new-order-main.new-order-compact-menu .add-product-button { color:#eef3fb; }
+html[data-theme="dark"] .new-order-main.new-order-compact-menu .add-product-button::before { background:#354052; border-color:#4e5d75; }
+.new-order-main.new-order-compact-menu .add-product-button[aria-busy="true"] { opacity:.65; }
+.quick-add-error { margin:4px; color:#aa2035; font-size:.8125rem; line-height:1.3; }
+html[data-theme="dark"] .quick-add-error { color:#ffa1af; }
+.mobile-stock-notice {
+  position:absolute;
+  inset-block-start:6px;
+  inset-inline-start:6px;
+  max-inline-size:calc(100% - 12px);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  padding:3px 6px;
+  border-radius:5px;
+  background:#fff4dc;
+  color:#674718;
+  font-size:.6875rem;
+  font-weight:700;
+}
+html[data-theme="dark"] .mobile-stock-notice { background:#392c1c; color:#ffdb97; }
+.new-order-compact-menu.has-mobile-cart-summary { padding-bottom:calc(90px + env(safe-area-inset-bottom)); }
+.mobile-cart-summary {
+  position:fixed;
+  z-index:15;
+  inset-inline:0;
+  inset-block-end:max(8px,env(safe-area-inset-bottom));
+  width:min(calc(100% - 24px),460px);
+  margin-inline:auto;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:7px 9px 7px 12px;
+  border:1px solid #dfe5ef;
+  border-radius:12px;
+  background:#fff;
+  color:#17243b;
+  box-shadow:0 5px 24px #10192830;
+}
+html[data-theme="dark"] .mobile-cart-summary { background:#222632; color:#eff3fb; border-color:#41495d; }
+.new-order-main.new-order-android-tablet .product-grid {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%, 155px),1fr));
+}
+.new-order-main.new-order-android-tablet .menu-categories button { font-size:.875rem; }
+.tablet-cart-summary { width:min(calc(100% - 32px),560px); }
+.mobile-cart-summary [role="status"] { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
+.mobile-cart-summary [role="status"] span { font-size:.8125rem; }
+.mobile-cart-summary [role="status"] strong { font-size:1rem; }
+.mobile-cart-summary button { flex:none; min-height:44px; padding:5px 10px; font-size:.875rem; font-weight:700; }
+@media (prefers-reduced-motion:no-preference) {
+  .mobile-cart-summary-enter-active, .mobile-cart-summary-leave-active { transition:opacity 180ms ease, transform 180ms ease; }
+  .mobile-cart-summary-enter-from, .mobile-cart-summary-leave-to { opacity:0; transform:translateY(10px); }
 }
 
 /* Adapta este bloque al ancho de su contenedor, aunque el resto de la pantalla tenga otro ancho. */

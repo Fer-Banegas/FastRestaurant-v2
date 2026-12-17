@@ -6,7 +6,7 @@ import { pool } from '../config/database.js';
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
 import { orderHistoryBounds } from '../services/order-history-period.js';
 import { draftUuid } from '../services/order-draft.validation.js';
-import { queuePrebill, queuePrebillStationTicket } from './kitchen-print.repository.js';
+import { queueHistoricalKitchenCopy, queuePrebill, queuePrebillStationTicket } from './kitchen-print.repository.js';
 
 const active = "('confirmado','en_preparacion','listo','servido')";
 const completedService = 'terminar_servicio_mesa';
@@ -308,7 +308,8 @@ export async function listOrderHistory(s,pageValue,filters) {
 /* Abre un pedido del historial y recupera sus documentos de consulta. */
 export async function getOrderHistoryDetail(s,id,view='history') {
   if (!draftUuid(id)) fail(404,'Pedido histórico no disponible.');
-  const orderScope = view === 'external-active' ? externalActiveOrder : view === 'external-document'
+  const dashboardScope = 'p.empresa_id=$1 AND p.sucursal_id=$2 AND ($4::boolean OR p.tomado_por=$3)';
+  const orderScope = view === 'dashboard' ? dashboardScope : view === 'external-active' ? externalActiveOrder : view === 'external-document'
     ? `(${externalActiveOrder} OR (p.tipo IN ('delivery','pickup') AND ${archivedOrder}))` : historicalOrder;
   const {rows:[order]} = await pool.query(`SELECT p.id,p.codigo,p.tipo,p.estado,p.cliente_nombre,p.confirmado_en,
     b.resultado->>'folio' AS folio,u.nombre_completo AS mesero,
@@ -387,6 +388,7 @@ export async function getOrderHistoryDetail(s,id,view='history') {
   const commands = archive?.comandas ?? await loadCashierCommands(pool,scope,order,{includeRelated:false});
   return {id:order.id,codigo:order.codigo,folio:order.folio,tipo:order.tipo,estado:order.estado,
     cliente_nombre:order.cliente_nombre,confirmado_en:order.confirmado_en,mesero:order.mesero,
+    mesa:order.mesa,numero_mesa:order.numero_mesa,ubicacion_mesa:order.ubicacion_mesa,
     items,precuenta,comprobante_interno,reimpresion,cobro,comandas:commands.map(({id,folio,codigo,estacion,revision,lineas,enviado_en}) =>
     ({id,folio,codigo,estacion,revision,lineas,enviado_en}))};
 }
@@ -615,6 +617,40 @@ export async function printInternalCashierReceipt(s,id,{retryJob}={}) {
   } finally {
     client.release();
   }
+}
+
+export async function printHistoricalCommand(s, id, commandId, { key } = {}) {
+  if (process.env.DB_NAME !== 'fastrestaurant_v2_test' || !s.branch.permisos.includes('pedidos.enviar_cocina')) {
+    fail(403, 'No tienes permiso para reenviar comandas a Cocina.');
+  }
+  if (!draftUuid(commandId) || !draftUuid(key)) fail(400, 'Solicitud de impresión inválida.');
+  const order = await getOrderHistoryDetail(s, id);
+  if (order.estado === 'cancelado') fail(409, 'El pedido está cancelado.');
+  const command = order.comandas.find(item => item.id === commandId);
+  if (!command?.lineas?.length) fail(404, 'La comanda no está disponible.');
+  return queueHistoricalKitchenCopy(s, order.id, command.id, key, command.lineas);
+}
+
+export async function getAccountCommandDocument(s, id, commandId, { paid = false, external = false } = {}) {
+  if (!draftUuid(commandId)) fail(400, 'Comanda inválida.');
+  const account = external ? await getOrderHistoryDetail(s,id,'external-document') : await getActiveAccount(s,id,pool,false,paid);
+  const reference = account.comandas.find(command => command.id === commandId);
+  if (!reference) fail(404, 'La comanda no pertenece a la cuenta.');
+  const command = external ? reference : (await loadCashierCommands(pool,[s.empresa_id,s.sucursal_id],account))
+    .find(document => document.id === commandId);
+  if (!command?.lineas?.length) fail(404, 'La comanda no está disponible.');
+  return { id:command.id, folio:command.folio, codigo:command.codigo, lineas:command.lineas,
+    orderId:reference.pedido ?? account.id, cancelled:account.estado === 'cancelado' };
+}
+
+export async function printAccountCommand(s, id, commandId, options = {}) {
+  if (process.env.DB_NAME !== 'fastrestaurant_v2_test' || !s.branch.permisos.includes('pedidos.enviar_cocina')) {
+    fail(403, 'No tienes permiso para reenviar comandas a Cocina.');
+  }
+  if (!draftUuid(options.key)) fail(400, 'Solicitud de impresión inválida.');
+  const command = await getAccountCommandDocument(s,id,commandId,options);
+  if (command.cancelled) fail(409, 'El pedido está cancelado.');
+  return queueHistoricalKitchenCopy(s,command.orderId,command.id,options.key,command.lineas);
 }
 
 export async function printExternalOrderDocument(s,id,{key,document='precuenta'}={}) {

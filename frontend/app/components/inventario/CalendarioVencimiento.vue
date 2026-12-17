@@ -11,6 +11,7 @@ const props = defineProps({
   hastaHoy: Boolean,
   zonaHoraria: { type: String, default: 'America/Tegucigalpa' },
   ocultarTextoVacio: Boolean,
+  textoVacio: String,
   invalid: Boolean,
   describedBy: String,
 })
@@ -43,7 +44,7 @@ function normalizarMinutos() {
 }
 
 const valorVisible = computed(() => {
-  if (!fecha.value) return incluyeHora.value ? 'Seleccionar fecha y hora' : 'Seleccionar fecha'
+  if (!fecha.value) return props.textoVacio || (incluyeHora.value ? 'Seleccionar fecha y hora' : 'Seleccionar fecha')
   const fechaVisible = fecha.value.split('-').reverse().join('/')
   return hora.value ? fechaVisible + ' · ' + hora.value : fechaVisible
 })
@@ -233,7 +234,7 @@ function aplicarFechaYHora() {
   box-shadow: 0 20px 55px #101f3d40;
   overflow: auto;
 }
-:global(html[data-theme="dark"]) .calendario-dialogo {
+html[data-theme="dark"] .calendario-dialogo {
   --calendario-fondo: #22222d;
   --calendario-texto: #e8eefb;
   --calendario-suave: #30394b;
@@ -288,7 +289,7 @@ function aplicarFechaYHora() {
   --hora-texto-foco:#332063;
   --hora-periodo:#efc5f1;
 }
-:global(html[data-theme="dark"]) .calendario-hora{
+html[data-theme="dark"] .calendario-hora{
   --hora-fondo:#332d44;
   --hora-texto:#f0eafa;
   --hora-foco:#50406e;

@@ -24,13 +24,19 @@ export async function dashboard(session,filters,transactionClient){
     const date=(await client.query(`SELECT clock_timestamp() AS now,
       (CURRENT_TIMESTAMP AT TIME ZONE $1)::date::text AS day,
       ((CURRENT_TIMESTAMP AT TIME ZONE $1)::date::timestamp AT TIME ZONE $1) AS start,
-      (((CURRENT_TIMESTAMP AT TIME ZONE $1)::date+1)::timestamp AT TIME ZONE $1) AS finish`,[session.branch.zona_horaria])).rows[0];
+      (((CURRENT_TIMESTAMP AT TIME ZONE $1)::date+1)::timestamp AT TIME ZONE $1) AS finish,
+      active_day::text AS "ordersDay",
+      (active_day::timestamp AT TIME ZONE $1) AS "ordersStart",
+      ((active_day+1)::timestamp AT TIME ZONE $1) AS "ordersFinish"
+      FROM (SELECT least($2::date,(CURRENT_TIMESTAMP AT TIME ZONE $1)::date) AS active_day) dates`,
+      [session.branch.zona_horaria,filters.fecha??null])).rows[0];
     const stats=(await client.query(`SELECT
       count(*) FILTER(WHERE (${active}))::integer AS activos,
       count(*) FILTER(WHERE p.estado='listo' AND workflow.servicio_terminado IS NULL)::integer AS listos,
       count(*) FILTER(WHERE coalesce(p.confirmado_en,p.creado_en) >= $5 AND coalesce(p.confirmado_en,p.creado_en) < $6)::integer AS pedidos_hoy,
+      count(*) FILTER(WHERE coalesce(p.confirmado_en,p.creado_en) >= $7 AND coalesce(p.confirmado_en,p.creado_en) < $8)::integer AS pedidos_dia,
       count(*) FILTER(WHERE p.estado='finalizado' AND workflow.finalizado_en >= $5 AND workflow.finalizado_en < $6)::integer AS completados
-      FROM pedidos p ${workflowJoin} WHERE ${scoped}`,[...scope,date.start,date.finish])).rows[0];
+      FROM pedidos p ${workflowJoin} WHERE ${scoped}`,[...scope,date.start,date.finish,date.ordersStart,date.ordersFinish])).rows[0];
     let finance=null;
     if(canSeeMoney){
       finance=(await client.query(`WITH principal AS (
@@ -41,7 +47,7 @@ export async function dashboard(session,filters,transactionClient){
         JOIN cuentas c ON (c.empresa_id,c.sucursal_id,c.id)=(pa.empresa_id,pa.sucursal_id,pa.cuenta_id)
         JOIN pedidos p ON (p.empresa_id,p.sucursal_id,p.id)=(c.empresa_id,c.sucursal_id,c.pedido_id)
         WHERE ($5::boolean OR p.tomado_por=$6) AND pa.empresa_id=$1 AND pa.sucursal_id=$2
-          AND pa.pagado_en >= (date_trunc('week',$3::timestamptz AT TIME ZONE $7) AT TIME ZONE $7)
+          AND pa.pagado_en >= ((date_trunc('week',$3::timestamptz AT TIME ZONE $7) - interval '1 day') AT TIME ZONE $7)
           AND pa.pagado_en < $4
         ), diario AS (
         SELECT dia, sum(importe)::numeric(18,2) AS ventas, count(DISTINCT id)::int AS cobros
@@ -54,7 +60,7 @@ export async function dashboard(session,filters,transactionClient){
         LEFT JOIN diario hoy USING (dia)`,
         [session.empresa_id,session.sucursal_id,date.start,date.finish,canSeeBranch,session.usuario_id,session.branch.zona_horaria])).rows[0];
     }
-    const params=[...scope,filters.search,filters.status,filters.type,date.start,date.finish];
+    const params=[...scope,filters.search,filters.status,filters.type,date.ordersStart,date.ordersFinish];
     const where=`${scoped}
       AND coalesce(p.confirmado_en,p.creado_en) >= $8 AND coalesce(p.confirmado_en,p.creado_en) < $9
       AND ($5='' OR p.codigo ILIKE '%' || $5 || '%' OR b.resultado->>'folio' ILIKE '%' || $5 || '%' OR coalesce(p.cliente_nombre,'') ILIKE '%' || $5 || '%'
@@ -83,6 +89,6 @@ export async function dashboard(session,filters,transactionClient){
       WHERE ${where} ORDER BY creado_en DESC,p.id DESC LIMIT 10 OFFSET $11`,
       [...params,canSeeMoney,(filters.page-1)*10])).rows;
     if(ownsTransaction)await client.query('COMMIT');
-    return {stats,finance,orders,total,page:filters.page,pageSize:10,fecha:date.day,actualizadoEn:date.now,alcance:canSeeBranch?'sucursal':'propios'};
+    return {stats,finance,orders,total,page:filters.page,pageSize:10,fecha:date.day,fechaPedidos:date.ordersDay,actualizadoEn:date.now,alcance:canSeeBranch?'sucursal':'propios'};
   }catch(error){if(ownsTransaction)await client.query('ROLLBACK');throw error;}finally{if(ownsTransaction)client.release();}
 }

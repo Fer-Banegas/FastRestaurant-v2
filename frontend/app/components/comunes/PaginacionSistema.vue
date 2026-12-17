@@ -1,5 +1,6 @@
 <script setup>
 const page = defineModel({ type: Number, required: true })
+const androidPhone = useAndroidPhone()
 const props = defineProps({
   pages: { type: Number, required: true },
   label: { type: String, default: 'Paginación' },
@@ -24,7 +25,7 @@ async function goTo(target, event) {
 </script>
 
 <template>
-  <nav class="system-pagination" :aria-label="label">
+  <nav v-if="!androidPhone || pages > 1" class="system-pagination" :class="{ 'system-pagination-compact': androidPhone }" :aria-label="label">
     <div class="system-pagination-summary" aria-live="polite"><slot /></div>
     <div class="system-pagination-controls">
       <button type="button" aria-label="Primera página" :aria-disabled="busy || page===1" @click="goTo(1,$event)">«</button>
@@ -56,4 +57,9 @@ async function goTo(target, event) {
   .system-pagination { grid-template-columns:minmax(0,1fr); text-align:center; }
   .system-pagination-options { justify-self:center; }
 }
+.system-pagination-compact { grid-template-columns:minmax(0,1fr); gap:4px; margin-block-start:8px; }
+.system-pagination-compact .system-pagination-summary:empty { display:none; }
+.system-pagination-compact .system-pagination-controls { gap:4px; }
+.system-pagination-compact .system-pagination-controls button { min-width:44px; min-height:44px; }
+.system-pagination-compact .system-pagination-controls button:is(:first-child,:last-child) { display:none; }
 </style>

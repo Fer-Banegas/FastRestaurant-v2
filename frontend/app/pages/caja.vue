@@ -31,14 +31,48 @@ const pendingAccounts = computed(() => data.value?.accounts ?? [])
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const search = ref('')
 const waiter = ref('')
-const period = ref('')
+const androidPhone = useAndroidPhone()
+const androidTablet = useAndroidTablet()
+const periodDialog = ref(null)
+const dateRange = ref({ from: '', to: '' })
+const draftRange = ref({ from: '', to: '' })
+function periodError({ from, to }) {
+  const today = localDay.value.format(new Date())
+  if (from > today || to > today) return 'El periodo no puede incluir fechas futuras.'
+  if (from && to && from > to) return 'La fecha final debe ser igual o posterior a la inicial.'
+  return ''
+}
+const invalidRange = computed(() => periodError(draftRange.value))
+
+function openPeriod() {
+  draftRange.value = { ...dateRange.value }
+  periodDialog.value.showModal()
+}
+
+function applyPeriod(range = draftRange.value) {
+  if (periodError(range)) return
+  dateRange.value = { ...range }
+  periodDialog.value.close()
+}
+
+function applyCurrentPeriod(unit) {
+  const today = localDay.value.format(new Date())
+  applyPeriod({ from: unit === 'month' ? today.slice(0, 7) + '-01' : today, to: today })
+}
 /* Guarda el método elegido para filtrar Cobradas. Vacío significa que se muestran todos. */
 const paidMethod = ref('')
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const attachmentDialog = ref(null)
 const tab = ref('pending')
+const cashierTabs = ref(null)
+watch(tab, () => {
+  const rail = cashierTabs.value
+  if (!rail?.closest('.compact-android-app') || rail.scrollWidth <= rail.clientWidth) return
+  rail.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
 /* Distingue las pestañas de turnos de las pestañas que muestran precuentas. */
 const viewingShifts = computed(() => tab.value === 'shifts' || tab.value === 'shiftHistory')
+const detailInDialog = computed(() => tab.value !== 'paid' || androidTablet.value)
 /* Conserva la ventana que se abre con el ojo de Últimos cobros. */
 const recentPaymentDialog = shallowRef(null)
 /* Guarda la referencia al detalle solo cuando se muestra como una ventana emergente. */
@@ -65,12 +99,14 @@ async function goToPending() {
   await Promise.all([refresh(), refreshShifts()])
 }
 const page = ref(1)
+const nativeApp = ref(false)
+onMounted(() => { nativeApp.value = Boolean(window.FastRestaurantAndroid) })
 /* Conserva los valores de esta parte de la pantalla. Si cambian, también se actualiza lo que se muestra. */
 const pendingPageSize = ref(10)
 /* Controla cuántas cuentas cobradas se ven en una página. Pendientes tiene su propio tamaño. */
 const paidPageSize = ref(5)
 const pageSize = computed({
-  get: () => tab.value === 'paid' ? paidPageSize.value : pendingPageSize.value,
+  get: () => nativeApp.value ? 10 : tab.value === 'paid' ? paidPageSize.value : pendingPageSize.value,
   set: value => { if (tab.value === 'paid') paidPageSize.value = value; else pendingPageSize.value = value },
 })
 const selectedId = ref('')
@@ -128,6 +164,7 @@ const discountEnabled = ref(false)
 const discountType = ref('')
 const discountMode = ref('percent')
 const discountValue = ref('')
+const discountComments = ref('')
 const discountIdentity = ref('')
 const seniorBirthDate = ref('')
 const birthDateTouched = ref(false)
@@ -153,14 +190,24 @@ const discountOptions = [
 ]
 const discountOption = computed(() => discountOptions.find(option => option.id === discountType.value))
 const discountBase = computed(() => Math.round(Number(paymentTaxSummary.value?.subtotal ?? paymentSubtotal.value / 100) * 100))
+const manualDiscountLimit = computed(() => discountMode.value === 'amount' ? discountBase.value : 10000)
+const manualDiscountError = computed(() => {
+  if (!discountValue.value) return ''
+  const amount = paymentAmountCents(discountValue.value.replace(/\.$/, ''))
+  if (discountMode.value === 'amount' && amount !== null && amount > manualDiscountLimit.value) {
+    return 'No puede colocar un valor superior al subtotal.'
+  }
+  if (amount !== null && amount > 0 && amount <= manualDiscountLimit.value) return ''
+  return discountMode.value === 'amount' ? 'Ingresa un monto mayor que cero.'
+    : 'Ingresa un porcentaje mayor que cero y hasta 100 %.'
+})
 const discountCents = computed(() => {
   if (!discountEnabled.value || !discountOption.value) return null
   if (['senior', 'promotion'].includes(discountType.value)) return appliedCalculation.value?.amount ?? null
   if (discountOption.value.rate != null) return Math.round(discountBase.value * discountOption.value.rate / 100)
   const amount = paymentAmountCents(discountValue.value)
-  if (amount === null || amount <= 0) return null
-  if (discountMode.value === 'amount') return amount <= discountBase.value ? amount : null
-  return amount <= 10000 ? Math.round(discountBase.value * amount / 10000) : null
+  if (amount === null || amount <= 0 || amount > manualDiscountLimit.value) return null
+  return discountMode.value === 'amount' ? amount : Math.round(discountBase.value * amount / 10000)
 })
 const paymentPrincipal = computed(() => {
   if (!discountEnabled.value) return paymentSubtotal.value
@@ -266,7 +313,7 @@ async function savePayment(event) {
     tab.value = 'paid'
     search.value = ''
     waiter.value = ''
-    period.value = ''
+    dateRange.value = { from: '', to: '' }
     paidMethod.value = ''
     await nextTick()
     if (result?.comprobante_interno?.length) {
@@ -314,6 +361,7 @@ async function openPayment() {
   discountType.value = ''
   discountMode.value = 'percent'
   discountValue.value = ''
+  discountComments.value = ''
   discountIdentity.value = ''
   seniorBirthDate.value = ''
   birthDateTouched.value = false
@@ -369,12 +417,27 @@ const localTime = computed(() => new Intl.DateTimeFormat('es-HN', {
 const localDate = computed(() => new Intl.DateTimeFormat('es-HN', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
 }))
-/* Obtiene el año local de una fecha para agrupar los periodos del filtro. */
-const localYear = computed(() => new Intl.DateTimeFormat('en', {
-  year: 'numeric', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
+const localDay = computed(() => new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: session.value?.sucursal?.zonaHoraria || 'America/Tegucigalpa',
 }))
+const rangeText = computed(() => {
+  const { from, to } = dateRange.value
+  const display = day => day.split('-').reverse().join('/')
+  if (from && to) return from === to ? display(from) : `${display(from)} – ${display(to)}`
+  if (from) return `Desde ${display(from)}`
+  if (to) return `Hasta ${display(to)}`
+  return ''
+})
+
+function matchesPeriod(account) {
+  const date = new Date(accountDate(account))
+  const { from, to } = dateRange.value
+  if (!from && !to) return true
+  if (!accountDate(account) || Number.isNaN(date.getTime())) return false
+  const day = localDay.value.format(date)
+  return (!from || day >= from) && (!to || day <= to)
+}
 /* Calcula este valor a partir de otros datos y lo mantiene actualizado. */
-const periods = computed(() => [...new Set(accounts.value.map(account => localYear.value.format(new Date(accountDate(account)))))].sort().reverse())
 const methodLabels = Object.fromEntries(paymentMethods.map(method => [method.id, method]))
 /* Une las comandas archivadas con sus importes para enseñar cada una en el detalle. */
 const commandRows = computed(() => (selected.value?.respaldo?.comandas ?? selected.value?.comandas_historicas ?? selected.value?.comandas_pendientes ?? []).map(command => ({
@@ -398,7 +461,7 @@ const waiters = computed(() => [...new Set(accounts.value.map(account => account
 const filtered = computed(() => {
   const query = normalize(search.value.trim())
   return accounts.value.filter(account => (!waiter.value || account.mesero === waiter.value) &&
-    (!period.value || localYear.value.format(new Date(accountDate(account))) === period.value) &&
+    matchesPeriod(account) &&
     (tab.value !== 'paid' || !paidMethod.value || account.metodo === paidMethod.value) &&
     normalize([code(account), account.codigo, ...(account.codigos_comandas ?? []), 'Mesa ' + account.mesa, clientName(account.cliente)].join(' ')).includes(query))
     .sort((a, b) => (descending.value ? -1 : 1) * (Date.parse(accountDate(a)) - Date.parse(accountDate(b))))
@@ -409,11 +472,11 @@ const offset = computed(() => (page.value - 1) * pageSize.value)
 /* Recorta la lista filtrada al tramo que corresponde a la página actual. */
 const rows = computed(() => filtered.value.slice(offset.value, offset.value + pageSize.value))
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
-watch([search, waiter, period, paidMethod, tab, pageSize, descending], () => { page.value = 1 })
+watch([search, waiter, dateRange, androidPhone, paidMethod, tab, pageSize, descending], () => { page.value = 1 })
 watch(pageCount, count => { page.value = Math.min(page.value, count) })
 watch(tab, () => {
   selectedId.value = ''
-  period.value = ''
+  dateRange.value = { from: '', to: '' }
 }, { flush: 'sync' })
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(rows, items => {
@@ -422,13 +485,15 @@ watch(rows, items => {
 
 /* Abre el detalle de la fila pulsada. Si esa cuenta ya está abierta, vuelve a mostrar solo la tabla. */
 async function selectAccount(id) {
-  if (tab.value !== 'pending') {
+  if (!detailInDialog.value) {
     selectedId.value = selectedId.value === id ? '' : id
+    await nextTick()
+    if (selectedId.value === id) document.getElementById('cashier-account-detail')?.scrollIntoView({ block: 'nearest' })
     return
   }
   selectedId.value = id
   await nextTick()
-  if (tab.value === 'pending' && selectedId.value === id && !recentPaymentDialog.value?.open) {
+  if (detailInDialog.value && selectedId.value === id && !recentPaymentDialog.value?.open) {
     recentPaymentDialog.value?.showModal()
   }
 }
@@ -507,7 +572,7 @@ async function downloadPaidPrebill() {
   downloadingPrebill.value = true
   printMessage.value = ''
   try {
-    const { pdf } = await ticketDocument(cashierPrebillLines(account), 215.43)
+    const { pdf } = await ticketDocument(cashierPrebillLines(account), 215.43, { archiveSection: 'precuentas' })
     if (selected.value !== account) return
     const url = URL.createObjectURL(pdf)
     const link = document.createElement('a')
@@ -539,7 +604,7 @@ async function viewDocument(title, lines, { receipt = false, paymentConfirmed = 
   pdfLoading.value = true
   if (!pdfDialog.value.open) pdfDialog.value.showModal()
   try {
-    const result = await ticketDocument(lines, 215.43, { a4: receipt })
+    const result = await ticketDocument(lines, 215.43, { a4: receipt, archiveSection: receipt ? 'comprobantes-internos-de-cobro' : 'precuentas' })
     if (request === pdfRequest) {
       pdfPages.value = result.previews.map(blob => URL.createObjectURL(blob))
       pdfDownload.value = URL.createObjectURL(result.pdf)
@@ -634,10 +699,10 @@ onBeforeUnmount(() => {
 <template>
   <!-- Usa el componente EstructuraSistema para las cuentas pendientes, las cobradas y los turnos de caja. -->
   <EstructuraSistema v-if="session" :show-search="false">
-    <main class="dashboard-main cashier-page" :class="{ 'cashier-paid': tab === 'paid' || viewingShifts }">
+    <main class="dashboard-main cashier-page" :class="{ 'cashier-paid': tab === 'paid' || viewingShifts, 'cashier-android': nativeApp, 'cashier-phone': androidPhone }">
       <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
       <header class="cashier-heading">
-        <h1><IconoAplicacion name="register" />Caja</h1>
+        <h1><IconoAplicacion v-if="!androidPhone" name="register" />Caja</h1>
         <p>Gestión de cobros y cuentas pendientes</p>
       </header>
       <section v-if="shiftData" class="cashier-shift-strip" aria-label="Estado del turno">
@@ -648,9 +713,9 @@ onBeforeUnmount(() => {
           <p>Desde {{ localDate.format(new Date(openShift.abierto_en)) }}, {{ localTime.format(new Date(openShift.abierto_en)) }}</p>
         </div>
         <div v-else><strong>Sin turno abierto</strong> · Abre caja para registrar cobros.</div>
-        <button type="button" class="secondary-button" @click="openShiftPanel">{{ openShift ? 'Ver turno' : 'Abrir caja' }}</button>
+        <button type="button" class="secondary-button cashier-shift-action" @click="openShiftPanel">{{ openShift ? 'Ver turno' : 'Abrir caja' }}</button>
       </section>
-      <div class="cashier-tabs" role="group" aria-label="Secciones de caja">
+      <div ref="cashierTabs" class="cashier-tabs" role="group" aria-label="Secciones de caja">
         <!-- Botón «Pendientes de cobro». Prepara los datos de pestaña que usa esta operación. -->
         <button type="button" :aria-pressed="tab === 'pending'" @click="tab = 'pending'">Pendientes de cobro <span v-if="pendingAccounts.length">{{ pendingAccounts.length }}</span></button>
         <!-- Botón «Cobradas». Prepara los datos de pestaña que usa esta operación. -->
@@ -662,24 +727,48 @@ onBeforeUnmount(() => {
       </div>
 
       <p v-if="paymentSuccess" class="cashier-card payment-success" role="status">{{ paymentSuccess }}</p>
-      <div class="cashier-layout" :class="{ 'cashier-list-only': tab !== 'paid' || !selectedId }">
+      <div class="cashier-layout" :class="{ 'cashier-list-only': detailInDialog || !selectedId }">
         <div v-if="viewingShifts"><TurnosCaja ref="shiftPanel" :history-view="tab === 'shiftHistory'" @view-payment="openRecentPayment" @opened="goToPending" :pending-accounts="pendingAccounts" /></div>
         <section v-else class="cashier-card cashier-list" aria-label="Listado de precuentas">
           <div class="cashier-filters paid-filters">
             <div class="paid-filter-top">
-              <label><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" placeholder="Buscar por cliente, precuenta o comanda…" aria-label="Buscar por cliente, precuenta o comanda"></label>
-              <label><IconoAplicacion name="calendar" /><select v-model="period" aria-label="Periodo de la cuenta">
-                <option value="">Todos los periodos</option>
-                <option v-for="year in periods" :key="year" :value="year">Ene {{ year }} – Dic {{ year }}</option>
-              </select></label>
+              <label class="cashier-filter-search"><IconoAplicacion name="search" /><input v-model="search" type="search" maxlength="100" placeholder="Buscar por cliente, precuenta o comanda…" aria-label="Buscar por cliente, precuenta o comanda"></label>
+              <button type="button" class="cashier-filter-period cashier-period-trigger" aria-haspopup="dialog"
+                :aria-label="rangeText ? 'Buscar por periodo, filtro activo: ' + rangeText : 'Buscar por periodo'" @click="openPeriod">
+                <span>{{ !androidPhone && rangeText ? rangeText : 'Buscar por periodo' }}</span><IconoAplicacion name="chevron" />
+              </button>
             </div>
             <div class="paid-filter-bottom">
               <!-- Selector «Filtrar por mesero». La opción elegida se usa en la lista o el formulario. -->
-              <select v-model="waiter" aria-label="Filtrar por mesero"><option value="">Todos los meseros</option><option v-for="name in waiters" :key="name">{{ name }}</option></select>
+              <select v-model="waiter" :aria-label="androidPhone ? 'Buscar por mesero' : 'Filtrar por mesero'"><option value="">{{ androidPhone ? 'Buscar por mesero' : 'Todos los meseros' }}</option><option v-for="name in waiters" :key="name">{{ name }}</option></select>
               <!-- Selector «Método de pago». La opción elegida se usa en la lista o el formulario. -->
               <select v-if="tab === 'paid'" v-model="paidMethod" aria-label="Método de pago"><option value="">Todos los métodos de pago</option><option v-for="method in paymentMethods" :key="method.id" :value="method.id">{{ method.label }}</option></select>
             </div>
+            <div v-if="androidPhone && rangeText" class="cashier-active-period">
+              <span>{{ rangeText }}</span>
+              <button type="button" class="text-button" @click="dateRange = { from: '', to: '' }">Quitar periodo</button>
+            </div>
           </div>
+          <dialog ref="periodDialog" class="cashier-period-dialog" aria-labelledby="cashier-period-title">
+            <form @submit.prevent="applyPeriod()">
+              <header><h2 id="cashier-period-title">Buscar por periodo</h2>
+                <button type="button" class="icon-button" aria-label="Cerrar filtro de periodo" @click="periodDialog.close()"><IconoAplicacion name="close" /></button>
+              </header>
+              <div class="cashier-period-presets" role="group" aria-label="Periodos rápidos">
+                <button type="button" @click="applyCurrentPeriod('day')"><IconoAplicacion name="clock" aria-hidden="true" />Hoy</button>
+                <button type="button" @click="applyCurrentPeriod('month')"><IconoAplicacion name="calendar" aria-hidden="true" />Este mes</button>
+              </div>
+              <div class="cashier-period-dates">
+                <CalendarioVencimiento v-model="draftRange.from" label="Desde" :max="draftRange.to" :zona-horaria="localDay.resolvedOptions().timeZone" permite-fechas-pasadas hasta-hoy />
+                <CalendarioVencimiento v-model="draftRange.to" label="Hasta" :min="draftRange.from" :zona-horaria="localDay.resolvedOptions().timeZone" permite-fechas-pasadas hasta-hoy />
+              </div>
+              <p v-if="invalidRange" role="alert">{{ invalidRange }}</p>
+              <footer class="cashier-period-actions">
+                <button type="button" class="cashier-period-clear" @click="applyPeriod({ from: '', to: '' })"><IconoAplicacion name="refresh" aria-hidden="true" />Limpiar</button>
+                <button type="submit" class="primary-button" :disabled="Boolean(invalidRange)">Aplicar filtro</button>
+              </footer>
+            </form>
+          </dialog>
           <p v-if="listError" class="cashier-empty" role="alert">No se pudieron consultar las precuentas. <button class="secondary-button" type="button" @click="tab === 'paid' ? refreshPaid() : refresh()">Reintentar</button></p>
           <p v-else-if="loadingList" class="cashier-empty" role="status">Consultando precuentas…</p>
           <p v-else-if="!rows.length" class="cashier-empty" role="status">{{ tab === 'paid' ? 'No hay precuentas cobradas que coincidan.' : 'No hay precuentas pendientes que coincidan.' }}</p>
@@ -712,6 +801,7 @@ onBeforeUnmount(() => {
                   <td class="cashier-row-action">
                     <!-- Botón del ojo en Caja, al final de cada fila de Pendientes y Cobradas. Abre o cierra el detalle de la misma precuenta. -->
                     <button type="button" class="icon-button cashier-view-detail" :aria-expanded="selectedId === account.id"
+                      :aria-haspopup="detailInDialog ? 'dialog' : undefined"
                       :aria-controls="selectedId === account.id ? 'cashier-account-detail' : undefined"
                       :aria-label="`${selectedId === account.id ? 'Cerrar' : 'Ver'} detalle de precuenta ${code(account)}`"
                       title="Detalle de la precuenta" @click.stop="selectAccount(account.id)">
@@ -723,23 +813,23 @@ onBeforeUnmount(() => {
             </table>
           </div>
           <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
-          <PaginacionSistema v-model="page" :pages="pageCount" :label="tab === 'paid' ? 'Paginación de cobros' : 'Paginación de precuentas'">
+          <PaginacionSistema v-if="!androidPhone || pageCount > 1" v-model="page" :pages="pageCount" :label="tab === 'paid' ? 'Paginación de cobros' : 'Paginación de precuentas'">
             Mostrando {{ offset + 1 }} a {{ offset + rows.length }} de {{ filtered.length }} {{ tab === 'paid' ? 'cobros' : 'precuentas' }}
-            <template #options>
+            <template v-if="!nativeApp" #options>
             <label>{{ tab === 'paid' ? 'Registros por página' : 'Pedidos por página' }} <select v-model.number="pageSize"><option v-if="tab === 'paid'" :value="5">5</option><option :value="10">10</option><option :value="20">20</option><option :value="50">50</option></select></label>
             </template>
           </PaginacionSistema>
         </section>
 
-        <component v-if="selectedId" :is="tab === 'paid' ? 'section' : 'dialog'" :ref="setAccountDetail"
+        <component v-if="selectedId" :is="detailInDialog ? 'dialog' : 'section'" :ref="setAccountDetail"
           id="cashier-account-detail" :class="tab === 'pending'
             ? ['cashier-checkout', { 'is-processing-payment': paymentAccount }]
-            : ['cashier-card cashier-detail', { 'cart-confirm-dialog cashier-recent-dialog': viewingShifts }]"
+            : ['cashier-card cashier-detail', { 'cart-confirm-dialog cashier-recent-dialog': detailInDialog }]"
           aria-label="Detalle de precuenta" @cancel="cancelAccountDialog" @close="selectedId = ''">
-          <div :class="{ 'cashier-card cashier-detail cashier-ticket': tab === 'pending' }">
+          <div :class="{ 'cashier-card cashier-detail cashier-ticket cashier-voucher-paper': tab === 'pending' }">
           <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-          <header v-if="tab !== 'paid' && !selected" class="cashier-detail-heading">
-            <h2>{{ viewingShifts ? 'Detalle del cobro' : 'Detalle de precuenta' }}</h2>
+          <header v-if="detailInDialog && !selected" class="cashier-detail-heading">
+            <h2>{{ tab === 'pending' ? 'Detalle de precuenta' : 'Detalle del cobro' }}</h2>
             <!-- Botón «Cerrar detalle de precuenta». Cierra el panel de precuenta y devuelve el foco al botón de la fila para seguir usando el teclado. -->
             <button class="icon-button cashier-detail-close" :disabled="savingPayment" type="button" autofocus aria-label="Cerrar detalle de precuenta" @click="closeAccountDetail"><IconoAplicacion name="close" /></button>
           </header>
@@ -920,14 +1010,19 @@ onBeforeUnmount(() => {
                         <input :value="discountIdentity" inputmode="numeric" maxlength="20" autocomplete="off"
                           @input="digitsOnly($event); discountIdentity = $event.target.value">
                       </label>
-                      <label v-else-if="discountOption" class="payment-field"><span>Valor del descuento</span>
+                      <label v-else-if="discountOption" class="payment-field manual-discount-field"
+                        :class="{ 'manual-discount-invalid': discountType === 'manual' && manualDiscountError }"><span>Valor del descuento</span>
                         <span class="payment-with-icon"><span>{{ discountMode === 'amount' ? 'L' : '%' }}</span>
                           <input v-if="discountType === 'manual'" :value="discountValue" inputmode="decimal" maxlength="10"
-                            :aria-invalid="Boolean(discountValue && discountCents === null)"
+                            :aria-invalid="Boolean(manualDiscountError)"
+                            :aria-describedby="manualDiscountError ? 'manual-discount-error' : 'manual-discount-limit'"
                             @input="discountValue = filterPaymentAmount($event)">
                           <input v-else :value="discountOption.rate.toFixed(2)" readonly>
                         </span>
-                        <small v-if="discountValue && discountCents === null" class="field-error">{{ discountMode === 'amount' ? 'Ingresa un monto mayor que cero y hasta el subtotal.' : 'Ingresa un porcentaje mayor que cero y hasta 100 %.' }}</small>
+                        <small v-if="discountType === 'manual'" id="manual-discount-limit">
+                          Máximo {{ discountMode === 'amount' ? money.format(discountBase / 100) : '100 %' }}
+                        </small>
+                        <small v-if="discountType === 'manual' && manualDiscountError" id="manual-discount-error" class="manual-discount-error" role="alert">{{ manualDiscountError }}</small>
                       </label>
                       <div v-if="discountType === 'senior'" class="payment-field payment-discount-preview senior-consumption">
                         <strong>Consumo de la persona beneficiaria</strong>
@@ -952,13 +1047,17 @@ onBeforeUnmount(() => {
                           <small v-else class="senior-eligible">Cumple el requisito de edad para el descuento de tercera edad.</small>
                         </span>
                       </label>
+                      <label v-if="discountOption" class="payment-field payment-wide">
+                        <span>Comentarios</span>
+                        <textarea v-model="discountComments" rows="2" maxlength="200"></textarea>
+                      </label>
                       <small v-if="discountType === 'promotion' && !promotionCalculation" class="field-error payment-discount-preview">La promoción requiere el desglose de ISV de los productos.</small>
                       <small v-if="['manual', 'business'].includes(discountType)" class="payment-discount-preview">Este descuento aún no está habilitado para cobros.</small>
                     </div>
                   </div>
                 </div>
               </section>
-              <dl class="payment-summary payment-totals">
+              <dl v-if="!(discountEnabled && discountType === 'manual' && manualDiscountError)" class="payment-summary payment-totals">
                 <div>
                   <dt>{{ paymentTaxSummary ? 'Subtotal sin ISV' : 'Subtotal' }}</dt>
                   <dd>{{ money.format(paymentTaxSummary?.subtotal ?? paymentSubtotal / 100) }}</dd>
@@ -1320,9 +1419,9 @@ onBeforeUnmount(() => {
 .payment-discount-preview { grid-column: 1 / -1; justify-self: start; }
 .payment-discount-total dd, .payment-field .senior-eligible { color: #12704d; }
 .payment-field #senior-birth-date-status .field-error { color: #b91c28; }
-:global(html[data-theme="dark"]) .payment-discount-total dd,
-:global(html[data-theme="dark"]) .payment-field .senior-eligible { color: #a1ebcb; }
-:global(html[data-theme="dark"]) .payment-field #senior-birth-date-status .field-error { color: #ff8d9d; }
+html[data-theme="dark"] .payment-discount-total dd,
+html[data-theme="dark"] .payment-field .senior-eligible { color: #a1ebcb; }
+html[data-theme="dark"] .payment-field #senior-birth-date-status .field-error { color: #ff8d9d; }
 @media (max-width: 440px) {
   .payment-discount-fields { grid-template-columns: minmax(0, 1fr); }
 }
@@ -1383,6 +1482,27 @@ onBeforeUnmount(() => {
 .cashier-payment .payment-notes textarea { resize: vertical; min-height: 104px; }
 .cashier-payment :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--cash-muted); outline-offset: 2px; }
 .cashier-payment .payment-with-icon:focus-within { border-color: var(--cash-muted); }
+.cashier-payment .manual-discount-invalid .payment-with-icon {
+  border-color: #b91c28;
+  box-shadow: 0 0 0 1px #b91c28;
+}
+.payment-field .manual-discount-error {
+  display: block;
+  padding: 8px 12px;
+  border-inline-start: 3px solid currentColor;
+  border-radius: 6px;
+  background: #fff0f1;
+  color: #a81426;
+  font-weight: 700;
+}
+html[data-theme="dark"] .payment-field .manual-discount-error {
+  background: #42202a;
+  color: #ffadb6;
+}
+html[data-theme="dark"] .cashier-payment .manual-discount-invalid .payment-with-icon {
+  border-color: #ff8d9d;
+  box-shadow: 0 0 0 1px #ff8d9d;
+}
 .cashier-payment .payment-with-icon input:focus-visible { outline: none; }
 .cashier-payment .payment-with-icon input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
 /* Ajusta el aspecto de «pago · notas». */
@@ -1406,7 +1526,7 @@ onBeforeUnmount(() => {
 .cashier-payment .payment-totals > div { padding-block: 2px; }
 .cashier-payment .payment-totals > div:last-child { margin-top: 3px; padding-block: 5px; }
 .cashier-payment .payment-change-positive { background: #d9f4e6; border-color: #a1d9bd; }
-:global(html[data-theme="dark"]) .cashier-payment .payment-change-positive { background: #183e32; border-color: #346956; }
+html[data-theme="dark"] .cashier-payment .payment-change-positive { background: #183e32; border-color: #346956; }
 .payment-extras { font-size: .875rem; color: var(--cash-muted); }
 .payment-extras summary { cursor: pointer; padding-block: 5px; }
 .payment-extras > label { margin-top: 8px; }
@@ -1426,8 +1546,14 @@ onBeforeUnmount(() => {
 /* Ajusta el aspecto de «cajero · detalle». */
 .cashier-detail { container-type: inline-size; }
 .cashier-recent-dialog { width: min(650px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: var(--cash-ink); }
-.cashier-ticket {
+:global(.cashier-voucher-paper) {
   --ticket-edge: 8px;
+  mask:
+    conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 16px var(--ticket-edge) repeat-x,
+    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--ticket-edge) + 2px) no-repeat,
+    conic-gradient(from 315deg at 50% 100%, #000 90deg, transparent 0) bottom / 16px var(--ticket-edge) repeat-x;
+}
+.cashier-ticket {
   min-width: 0;
   max-height: inherit;
   border: 0;
@@ -1435,10 +1561,6 @@ onBeforeUnmount(() => {
   color: var(--cash-ink);
   overflow: auto;
   overscroll-behavior: contain;
-  mask:
-    conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 16px var(--ticket-edge) repeat-x,
-    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--ticket-edge) + 2px) no-repeat,
-    conic-gradient(from 315deg at 50% 100%, #000 90deg, transparent 0) bottom / 16px var(--ticket-edge) repeat-x;
   padding: calc(10px + var(--ticket-edge)) clamp(10px, 3vw, 20px);
 }
 .cashier-ticket:focus { outline: none; }
@@ -1458,7 +1580,7 @@ onBeforeUnmount(() => {
 .cashier-checkout::backdrop { background: #17243d55; }
 .cashier-checkout.is-processing-payment { display: grid; gap: 12px; }
 .payment-success { margin-block: 0 12px; color: #12704d; }
-:global(html[data-theme="dark"]) .payment-success { color: #a1ebcb; }
+html[data-theme="dark"] .payment-success { color: #a1ebcb; }
 @media (min-width: 65rem) {
   .cashier-checkout[open] {
     --checkout-gap: 12px;
@@ -1686,5 +1808,171 @@ onBeforeUnmount(() => {
 }
 .cashier-shift-details p {
   font-size: 1.125rem;
+}
+.compact-android-app .cashier-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.compact-android-app .cashier-tabs button {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.compact-android-app .cashier-tabs button:focus-visible { outline-offset: -3px; }
+.compact-android-app .cashier-tabs span { min-width: 20px; min-height: 20px; }
+.compact-android-app .cashier-account-table thead th { padding-block: 0; }
+.cashier-android .paid-filters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  reading-flow: grid-rows;
+}
+.cashier-android :is(.paid-filter-top, .paid-filter-bottom) { display: contents; }
+.cashier-android .cashier-filter-period { grid-area: 1 / 1; padding-inline: 7px 2px; }
+.cashier-android .cashier-filter-period select { padding-inline-start: 4px; }
+.cashier-android .paid-filter-bottom > select:first-child { grid-area: 1 / 2; }
+.cashier-android .cashier-filter-search { grid-area: 2 / 1 / 3 / -1; }
+.cashier-android .paid-filter-bottom > select:nth-child(2) { grid-column: 1 / -1; }
+.cashier-page .cashier-period-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--cash-border);
+  border-radius: 8px;
+  background: var(--cash-surface);
+  color: var(--cash-ink);
+  font: inherit;
+  font-size: .875rem;
+  text-align: start;
+}
+.cashier-period-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cashier-period-trigger svg { width: 13px; height: 13px; flex: none; }
+.cashier-active-period {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  color: var(--cash-muted);
+  font-size: .8125rem;
+}
+.cashier-active-period button { min-height: 44px; }
+.cashier-period-dialog {
+  width: min(390px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 14px;
+  border: 1px solid var(--cash-border);
+  border-radius: 14px;
+  background: var(--cash-surface);
+  color: var(--cash-ink);
+  overflow: auto;
+}
+.cashier-period-dialog::backdrop { background: #17243b75; }
+.cashier-period-dialog form { display: grid; gap: 12px; }
+.cashier-period-dialog :is(header, .cashier-period-actions) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cashier-period-dialog header { justify-content: space-between; }
+.cashier-period-dialog h2 { margin: 0; font-size: 1.125rem; }
+.cashier-period-dialog .icon-button { width: 44px; height: 44px; }
+.cashier-period-dialog :is(.secondary-button, .primary-button) { min-height: 44px; }
+.cashier-period-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cashier-period-presets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--cash-accent) 25%, var(--cash-border));
+  border-radius: 9px;
+  background: var(--cash-tint);
+  color: var(--cash-ink);
+  font: inherit;
+  font-weight: 700;
+}
+.cashier-period-presets button svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--cash-accent);
+}
+html[data-theme="dark"] .cashier-period-presets button svg { color: #ff9cab; }
+.cashier-period-presets button:active {
+  background: color-mix(in srgb, var(--cash-accent) 18%, var(--cash-tint));
+}
+.cashier-period-dialog footer { justify-content: flex-end; }
+.cashier-period-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 11px;
+  border: 1px solid var(--cash-border);
+  border-radius: 9px;
+  background: linear-gradient(160deg, var(--cash-surface), var(--cash-soft));
+  box-shadow: 0 1px 2px #11182718;
+  color: var(--cash-ink);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 700;
+}
+.cashier-period-clear svg { width: 16px; height: 16px; flex: none; color: var(--cash-accent); }
+html[data-theme="dark"] .cashier-period-clear svg { color: #ff9cab; }
+.cashier-period-clear:active { background: var(--cash-soft); box-shadow: none; }
+.cashier-period-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cashier-period-dialog p { margin: 0; color: inherit; }
+.cashier-phone :deep(.system-pagination) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-block-start: 6px;
+}
+.cashier-phone :deep(.system-pagination-summary) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.cashier-phone :deep(.system-pagination-controls) { gap: 4px; }
+.cashier-phone :deep(.system-pagination-controls button:is(:first-child, :last-child)) { display: none; }
+.cashier-phone :deep(.system-pagination-controls button) { min-width: 44px; min-height: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .compact-android-app .cashier-tabs button { transition: color 180ms ease, border-color 180ms ease; }
+}
+.compact-android-app .cashier-shift-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-block: 12px;
+  padding: 10px;
+  border: 1px solid var(--cash-border);
+  border-radius: 10px;
+  background: var(--cash-soft);
+}
+.compact-android-app .cashier-shift-details { gap: 2px; }
+.compact-android-app .cashier-shift-details h2 { font-size: 1rem; }
+.compact-android-app .cashier-shift-details p { font-size: .8125rem; }
+.compact-android-app .cashier-shift-strip .cashier-shift-action {
+  min-height: 44px;
+  padding: 6px 10px;
+  border-color: var(--cash-border);
+  background: var(--cash-surface);
+  color: var(--cash-ink);
+  font-size: .8125rem;
+  font-weight: 700;
 }
 </style>

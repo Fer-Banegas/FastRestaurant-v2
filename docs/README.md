@@ -2,6 +2,7 @@
 
 Vigencia: decisiones expresas del propietario del 23 de octubre de 2026. Consultar primero `../AGENTS.md`.
 
+- [Guía de desarrollo y mantenimiento](guia_desarrollo_v2.md): recorrido por el código, cambios en pantallas y seguimiento de solicitudes.
 - [Reglas de negocio v2](reglas_negocio_v2.md): reglas consolidadas y garantías de base de datos frente a responsabilidades del backend futuro.
 - [Arquitectura de datos v2](arquitectura_datos_v2.md): stack, ámbito, inventario, transacciones, seguridad y decisiones pendientes.
 - [Modelo físico v2](modelo_fisico_v2.md): diccionario generado de la estructura realmente instalada y agrupación de tablas.

@@ -27,6 +27,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
   final _formulario = GlobalKey<FormState>();
   bool _visible = false;
   bool _ocupado = false;
+  bool _aperturaAutomaticaPendiente = false;
   bool _reintentarSesion = false;
   bool _recordar = false;
   bool _preferenciasListas = false;
@@ -36,13 +37,17 @@ class _PantallaLoginState extends State<PantallaLogin> {
 
   void _abrirInicioAlAutenticar() {
     if (!_usaNavegacionWeb) return;
+    setState(() => _aperturaAutomaticaPendiente = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_ocupado && _sesion != null) _abrirInicio();
     });
   }
 
   Future<void> _abrirInicio() => _ejecutar(() async {
-    setState(() => _mensaje = '');
+    setState(() {
+      _aperturaAutomaticaPendiente = false;
+      _mensaje = '';
+    });
     await VistaWebIntegrada().abrir(
       _api!,
       '/dashboard',
@@ -187,6 +192,24 @@ class _PantallaLoginState extends State<PantallaLogin> {
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final fondo = oscuro ? const Color(0xff272832) : const Color(0xfff5f5f7);
     final tarjeta = oscuro ? const Color(0xff22232d) : Colors.white;
+    if (_usaNavegacionWeb && (_ocupado || _aperturaAutomaticaPendiente)) {
+      return Scaffold(
+        backgroundColor: fondo,
+        body: const SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 32),
+              child: SizedBox(
+                width: 280,
+                child: LinearProgressIndicator(
+                  semanticsLabel: 'Cargando sesión',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     if (_sesion != null && _usaNavegacionWeb) {
       return Scaffold(
         body: SafeArea(
@@ -197,10 +220,9 @@ class _PantallaLoginState extends State<PantallaLogin> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Logotipo(),
-                  if (_ocupado) const LinearProgressIndicator(),
                   if (_mensaje.isNotEmpty) Text(_mensaje),
                   FilledButton(
-                    onPressed: _ocupado ? null : _abrirInicio,
+                    onPressed: _abrirInicio,
                     child: const Text('Abrir FastRestaurant'),
                   ),
                   TextButton(
@@ -240,20 +262,31 @@ class _PantallaLoginState extends State<PantallaLogin> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, espacio) {
-            final ancho = espacio.maxWidth >= 900;
             final formulario = Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(maxWidth: 440),
                 child: Container(
-                  margin: EdgeInsets.all(espacio.maxWidth < 360 ? 16 : 24),
-                  padding: EdgeInsets.all(espacio.maxWidth < 360 ? 20 : 28),
+                  margin: EdgeInsets.symmetric(
+                    horizontal: espacio.maxWidth < 360 ? 12 : 20,
+                  ),
+                  padding: EdgeInsets.all(espacio.maxWidth < 360 ? 18 : 24),
                   decoration: BoxDecoration(
                     color: tarjeta,
-                    borderRadius: BorderRadius.circular(28),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: oscuro
+                          ? const Color(0xff393b48)
+                          : const Color(0xffedeff4),
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x40000000),
+                        blurRadius: 36,
+                        offset: Offset(0, 12),
+                      ),
+                    ],
                   ),
-                  child: _sesion == null
-                      ? _crearFormulario(disponible)
-                      : _crearSesion(disponible),
+                  child: _crearFormulario(disponible),
                 ),
               ),
             );
@@ -277,53 +310,8 @@ class _PantallaLoginState extends State<PantallaLogin> {
                     child: ConstrainedBox(
                       constraints: BoxConstraints(minHeight: espacio.maxHeight),
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 64, bottom: 24),
-                        child: ancho
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(36),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Logotipo(),
-                                          const SizedBox(height: 36),
-                                          Text(
-                                            'Gestiona tu restaurante de forma simple y eficiente',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .headlineLarge
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          const Text(
-                                            'Pedidos, mesas, inventario, cocina, caja y reportes en un solo sistema.',
-                                          ),
-                                          const SizedBox(height: 28),
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              24,
-                                            ),
-                                            child: Image.asset(
-                                              'assets/imagenes/login_restaurante.webp',
-                                              height: 260,
-                                              width: double.infinity,
-                                              fit: BoxFit.cover,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(child: formulario),
-                                ],
-                              )
-                            : formulario,
+                        padding: const EdgeInsets.only(top: 62, bottom: 20),
+                        child: formulario,
                       ),
                     ),
                   ),
@@ -358,7 +346,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Center(child: Logotipo()),
-          const SizedBox(height: 32),
+          const SizedBox(height: 20),
           Text(
             'Bienvenido de nuevo',
             textAlign: TextAlign.center,
@@ -366,20 +354,12 @@ class _PantallaLoginState extends State<PantallaLogin> {
               context,
             ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Inicia sesión para continuar',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 22),
           const Text(
             'Usuario o correo electrónico',
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           TextFormField(
             controller: _usuario,
             enabled: !_ocupado,
@@ -402,16 +382,20 @@ class _PantallaLoginState extends State<PantallaLogin> {
               }
             },
             decoration: const InputDecoration(
-              hintText: 'Ingresa tu usuario o correo',
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 13,
+              ),
+              hintText: 'Usuario o correo',
               prefixIcon: Icon(Icons.person_outline),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
           const Text(
             'Contraseña',
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           TextFormField(
             controller: _clave,
             enabled: !_ocupado,
@@ -427,7 +411,11 @@ class _PantallaLoginState extends State<PantallaLogin> {
                 ? 'La contraseña es demasiado larga.'
                 : null,
             decoration: InputDecoration(
-              hintText: 'Ingresa tu contraseña',
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 13,
+              ),
+              hintText: 'Tu contraseña',
               prefixIcon: const Icon(Icons.lock_outline),
               suffixIcon: IconButton(
                 tooltip: _visible ? 'Ocultar contraseña' : 'Mostrar contraseña',
@@ -471,27 +459,6 @@ class _PantallaLoginState extends State<PantallaLogin> {
                     _guardarPreferencia();
                   },
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('Recuperar acceso'),
-                  content: const Text(
-                    'La recuperación de contraseña todavía no está disponible. Contacta al administrador del sistema.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Entendido'),
-                    ),
-                  ],
-                ),
-              ),
-              child: const Text('¿Olvidaste tu contraseña?'),
-            ),
-          ),
           if (_mensaje.isNotEmpty) ...[
             Semantics(
               liveRegion: true,
@@ -512,12 +479,13 @@ class _PantallaLoginState extends State<PantallaLogin> {
             const SizedBox(height: 16),
           ],
           const SizedBox(height: 8),
-          if (_reintentarSesion)
-            TextButton(
-              onPressed: disponible ? _restaurarSesion : null,
-              child: const Text('Reintentar sesión guardada'),
-            ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
             onPressed: disponible ? _entrar : null,
             child: _ocupado
                 ? const SizedBox(
@@ -531,7 +499,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
                 : const Wrap(
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 16,
+                    spacing: 8,
                     children: [
                       Text(
                         'Iniciar sesión',
@@ -540,61 +508,40 @@ class _PantallaLoginState extends State<PantallaLogin> {
                           fontSize: 17,
                         ),
                       ),
-                      Icon(Icons.arrow_forward),
+                      Icon(Icons.arrow_forward, size: 18),
                     ],
                   ),
+          ),
+          if (_reintentarSesion)
+            TextButton(
+              onPressed: disponible ? _restaurarSesion : null,
+              child: const Text('Reintentar sesión guardada'),
+            ),
+          Align(
+            alignment: Alignment.center,
+            child: TextButton(
+              onPressed: _ocupado
+                  ? null
+                  : () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Recuperar acceso'),
+                        content: const Text(
+                          'La recuperación de contraseña todavía no está disponible. Contacta al administrador del sistema.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Entendido'),
+                          ),
+                        ],
+                      ),
+                    ),
+              child: const Text('¿Olvidaste tu contraseña?'),
+            ),
           ),
         ],
       ),
     ),
-  );
-
-  Widget _crearSesion(bool disponible) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Center(child: Logotipo()),
-      const SizedBox(height: 32),
-      const Icon(
-        Icons.check_circle_outline,
-        color: Color(0xff75cfb5),
-        size: 52,
-      ),
-      const SizedBox(height: 16),
-      Text(
-        'Bienvenido, ${_sesion!['usuario']['nombre']}',
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
-      const SizedBox(height: 8),
-      Text(
-        'Sucursal: ${_sesion!['sucursal']['nombre']}',
-        textAlign: TextAlign.center,
-      ),
-      const SizedBox(height: 16),
-      const Text(
-        'Tu sesión está activa. La pantalla de inicio se incorporará en la siguiente entrega.',
-        textAlign: TextAlign.center,
-      ),
-      if (_mensaje.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: Text(_mensaje, textAlign: TextAlign.center),
-        ),
-      const SizedBox(height: 24),
-      OutlinedButton(
-        onPressed: disponible
-            ? () => _ejecutar(() async {
-                await _auth!.cerrarSesion();
-                if (mounted) {
-                  setState(() {
-                    _sesion = null;
-                    _mensaje = '';
-                  });
-                }
-              })
-            : null,
-        child: const Text('Cerrar sesión'),
-      ),
-    ],
   );
 }

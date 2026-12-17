@@ -562,7 +562,7 @@ const { page: orderLinePage, pages: orderLinePages, visible: orderLineRows } = u
  display: grid; place-items: center; flex: none; width: 40px; height: 40px;
  border-radius: 10px; background: #e1f5ec; color: #0f694e;
 }
-:global(html[data-theme="dark"]) .reservation-success-icon { background: #294639; color: #baf8d8; }
+html[data-theme="dark"] .reservation-success-icon { background: #294639; color: #baf8d8; }
 .reservation-receipt {
  display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
  gap: 16px 24px; margin-block: 20px;
@@ -583,7 +583,7 @@ const { page: orderLinePage, pages: orderLinePages, visible: orderLineRows } = u
  --reserve-accent: #c91830;
  --reserve-tint: #ffeaed;
 }
-:global(html[data-theme="dark"]) .table-actions-reserve {
+html[data-theme="dark"] .table-actions-reserve {
  --reserve-soft: #253247;
  --reserve-muted: #b9c7da;
  --reserve-accent: #ff9eaa;
@@ -693,7 +693,7 @@ const { page: orderLinePage, pages: orderLinePages, visible: orderLineRows } = u
  --reservation-confirmed: #146347;
  --reservation-confirmed-bg: #e1f5ec;
 }
-:global(html[data-theme="dark"]) .table-actions-reservations {
+html[data-theme="dark"] .table-actions-reservations {
  --reservation-surface: #263246;
  --reservation-border: #42516a;
  --reservation-accent: #ff9eaa;
@@ -701,7 +701,7 @@ const { page: orderLinePage, pages: orderLinePages, visible: orderLineRows } = u
  --reservation-confirmed-bg: #294639;
 }
 .table-actions-reservations .reserve-heading-icon { background: #ffeaed; color: #bb1228; }
-:global(html[data-theme="dark"]) .table-actions-reservations .reserve-heading-icon { background: #412832; color: #ff9eaa; }
+html[data-theme="dark"] .table-actions-reservations .reserve-heading-icon { background: #412832; color: #ff9eaa; }
 .reservation-list-heading, .reservation-card-heading {
  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
 }

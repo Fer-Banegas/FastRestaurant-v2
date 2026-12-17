@@ -441,15 +441,35 @@ const duplicateName=computed(()=>{
 /* Prepara los datos de vista que usa esta operación. */
 const matchesView=product=>(!selectedStockMode.value||product.stockMode===selectedStockMode.value)&&(!selected.value||(selected.value==='materia_prima'?product.type==='materia_prima':selected.value==='perecederos'?product.perishable:product.category===selected.value))
 /* Mantiene al día los datos de selección, filas cuando cambia la información de la que dependen. */
-const selectedRows=computed(()=>products.value.filter(p=>matchesView(p)&&normalize([p.code,p.name,categories.find(c=>c.id===p.category)?.name||p.categoryName,p.provider,p.unit].join(' ')).includes(normalize(listSearch.value))))
-const pages=computed(()=>Math.max(1,Math.ceil(selectedRows.value.length/pageSize)))
-const visibleRows=computed(()=>selectedRows.value.slice((page.value-1)*pageSize,page.value*pageSize))
+// La búsqueda se aplica después de limitar los insumos a la categoría y modalidad activas.
+const insumosFiltrados = computed(() => {
+  const textoBuscado = normalize(listSearch.value)
+
+  return products.value.filter(function coincideConLaBusqueda(insumo) {
+    if (!matchesView(insumo)) return false
+
+    const categoria = categories.find(categoria => categoria.id === insumo.category)
+    const nombreCategoria = categoria?.name || insumo.categoryName
+    const camposBuscables = [
+      insumo.code,
+      insumo.name,
+      nombreCategoria,
+      insumo.provider,
+      insumo.unit,
+    ]
+
+    const textoDelInsumo = normalize(camposBuscables.join(' '))
+    return textoDelInsumo.includes(textoBuscado)
+  })
+})
+const pages=computed(()=>Math.max(1,Math.ceil(insumosFiltrados.value.length/pageSize)))
+const visibleRows=computed(()=>insumosFiltrados.value.slice((page.value-1)*pageSize,page.value*pageSize))
 const title=computed(()=>selected.value==='perecederos'?'Productos perecederos':selected.value==='materia_prima'?'Materias primas':selectedCategory.value?.name||'Todos los insumos')
 /* Mantiene al día los datos de lista cuando cambia la información de la que dependen. */
 const listDescription=computed(()=>selectedCategory.value?.description || ({
  perecederos:'Insumos identificados como perecederos en el catálogo.',
  materia_prima:'Ingredientes y materias primas utilizados en las preparaciones.'
-})[selected.value] || 'Consulta las fichas de todas las categorías del catálogo.')
+})[selected.value] || '')
 /* Observa los valores indicados y ejecuta esta acción cuando cambian. */
 watch(creating,(isOpen,_,onCleanup)=>{
  if(!isOpen)return
@@ -651,7 +671,7 @@ async function registerSupply(changes){
    : ' Ya puedes seleccionarlo al cargar inventario.')
   listSearch.value=''
   creating.value=false
-  const index=selectedRows.value.findIndex(product=>product.id===result.id)
+  const index=insumosFiltrados.value.findIndex(product=>product.id===result.id)
   page.value=index<0?1:Math.floor(index/pageSize)+1
  }catch(error){
   if(error.data?.message===duplicateNameMessage)rejectedName.value=`${changes.stockMode}:${supplyNameKey(changes.name)}`
@@ -723,16 +743,19 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
      </button>
     </div>
    </div>
-   <div v-if="catalogCategories.length" class="supply-category-cards">
-    <article v-for="category in catalogCategories" :key="category.id" class="supply-category-card">
+   <div v-if="catalogCategories.length" class="cuadricula-categorias-insumos">
+    <article v-for="category in catalogCategories" :key="category.id" class="tarjeta-categoria-insumo">
      <h3>{{ category.name }}</h3>
      <dl>
-      <div><dt>Tipo de conservación:</dt><dd>{{ categoryOptionLabels(category.conservation,conservationOptions) }}</dd></div>
-      <div><dt>Unidad de medida:</dt><dd>{{ categoryUnitLabel({...category,mode:category.previewMode || catalogMode.id}) }}</dd></div>
+      <div><dt>Conservación</dt><dd>{{ categoryOptionLabels(category.conservation,conservationOptions) }}</dd></div>
+      <div><dt>Unidad de medida</dt><dd>{{ categoryUnitLabel({...category,mode:category.previewMode || catalogMode.id}) }}</dd></div>
      </dl>
-     <span class="supply-category-card-count">{{ count(category.id,catalogMode.id) }} insumos</span>
-     <!-- Botón «Ver insumos». Permite usar esta acción con el ratón o el teclado. -->
-     <button type="button" class="inventory-primary-button" :aria-label="`Ver insumos de ${category.name}`" @click="open(category.id,catalogMode.id)">Ver insumos</button>
+     <footer class="pie-tarjeta-categoria-insumo">
+      <span class="conteo-tarjeta-categoria-insumo">{{ count(category.id,catalogMode.id) }} insumos</span>
+      <button type="button" :aria-label="`Ver insumos de ${category.name}`" @click="open(category.id,catalogMode.id)">
+       Ver insumos <IconoAplicacion name="arrow" aria-hidden="true" />
+      </button>
+     </footer>
     </article>
    </div>
    <div v-if="catalog && !error && !catalogCategories.length" class="supply-category-empty">
@@ -838,8 +861,8 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
  </dialog>
 
  <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
- <dialog ref="dialog" class="supply-dialog" :class="{ 'supply-dialog-editing': creating, 'supply-dialog-registering': creating && !editing, 'supply-dialog-list': !creating }" @cancel="cancelDialog" @close="finishEditor" aria-labelledby="supply-dialog-title"><header class="supply-heading"><div><span class="supply-eyebrow">CATÁLOGO</span><h2 id="supply-dialog-title">{{ creating?(editing?'Editar insumo':'Registrar nuevo insumo'):title }}</h2><p>{{ creating?(editing?'Edita el nombre, la modalidad, las observaciones y el stock mínimo de la ficha.':'Registra la ficha para seleccionarla en una recepción de inventario.') :listDescription }}</p>
-  <p v-if="!creating && selectedStockMode">Modalidad: {{ stockModeLabel(selectedStockMode) }}</p>
+ <dialog ref="dialog" class="supply-dialog" :class="{ 'supply-dialog-editing': creating, 'supply-dialog-registering': creating && !editing, 'supply-dialog-list': !creating }" @cancel="cancelDialog" @close="finishEditor" aria-labelledby="supply-dialog-title"><header class="supply-heading"><div><span v-if="creating" class="supply-eyebrow">CATÁLOGO</span><h2 id="supply-dialog-title" tabindex="-1" autofocus>{{ creating?(editing?'Editar insumo':'Registrar nuevo insumo'):title }}</h2><p v-if="creating || listDescription">{{ creating?(editing?'Edita el nombre, la modalidad, las observaciones y el stock mínimo de la ficha.':'Registra la ficha para seleccionarla en una recepción de inventario.') :listDescription }}</p>
+  <span v-if="!creating && selectedStockMode" class="supply-list-mode">{{ stockModeLabel(selectedStockMode) }}</span>
  </div><button class="inventory-status-close" aria-label="Cerrar catálogo" :disabled="saving" @click="closeCatalog">×</button></header>
  <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
  <form v-if="creating" class="supply-form" @submit.prevent="save">
@@ -894,14 +917,16 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
  <section v-else class="supply-list-content">
   <p v-if="notice" class="supply-list-notice" role="status">{{ notice }}</p>
   <!-- Agrupa un bloque de contenido y sus controles dentro de la pantalla. -->
-  <section class="inventory-list-panel inventory-detail-list supply-catalog-table" aria-labelledby="supply-list-title">
+  <section class="supply-catalog-table" aria-labelledby="supply-list-title">
    <div class="supply-list-heading">
     <h3 id="supply-list-title" class="inventory-list-title">Listado de insumos</h3>
-    <button v-if="canCreateInList" type="button" class="inventory-primary-button" :disabled="registeringCategory" @click="create">{{ registeringCategory ? 'Preparando categoría…' : 'Registrar nuevo insumo' }}</button>
    </div>
   <div class="supply-list-tools">
-   <!-- Campo «Buscar insumo». Recibe el dato que se usa en esta sección. -->
-   <input v-model="listSearch" type="search" aria-label="Buscar insumo" placeholder="Buscar por código, nombre, categoría o proveedor…"/>
+   <label class="supply-category-search">
+    <IconoAplicacion name="search" aria-hidden="true" />
+    <input v-model="listSearch" type="search" aria-label="Buscar insumo" placeholder="Buscar por código, nombre, categoría o proveedor…"/>
+   </label>
+   <button v-if="canCreateInList" type="button" class="inventory-primary-button" :disabled="registeringCategory" @click="create">{{ registeringCategory ? 'Preparando categoría…' : 'Registrar nuevo insumo' }}</button>
   </div>
    <div class="supply-table-scroll" role="region" :aria-label="`Insumos de ${title}`" tabindex="0">
    <!-- Tabla de esta sección. El encabezado explica las columnas y el cuerpo dibuja las filas con los datos disponibles. -->
@@ -937,9 +962,10 @@ const {page:categoryPage,pages:categoryPages,visible:visibleCategoryRows}=usePag
    </div>
   </section>
   <!-- Usa el componente PaginacionSistema para el funcionamiento de insumos. -->
-  <PaginacionSistema v-model="page" :pages="pages" label="Paginación de insumos">
-   <span aria-live="polite">{{ selectedRows.length ? (page-1)*pageSize+1 : 0 }}–{{ Math.min(page*pageSize,selectedRows.length) }} de {{ selectedRows.length }}</span>
+  <PaginacionSistema v-if="pages > 1" v-model="page" :pages="pages" label="Paginación de insumos">
+   <span aria-live="polite">{{ insumosFiltrados.length ? (page-1)*pageSize+1 : 0 }}–{{ Math.min(page*pageSize,insumosFiltrados.length) }} de {{ insumosFiltrados.length }}</span>
   </PaginacionSistema>
+  <p v-else class="supply-list-count" aria-live="polite">{{ insumosFiltrados.length }} {{ insumosFiltrados.length === 1 ? 'insumo' : 'insumos' }}</p>
  </section>
  </dialog>
  <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
@@ -1062,22 +1088,36 @@ dialog.supply-category-manager-registering,
 .supply-catalog-table {
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-width: 0;
-  min-height: 140px;
   container-type: inline-size;
-  border-color: var(--inventory-detail-outline, var(--border-color, var(--supply-line)));
-  color: var(--text-primary, var(--supply-ink));
+  color: var(--supply-ink);
 }
 
 .supply-table-scroll {
   overflow: auto;
   overscroll-behavior: contain;
+  border: 1px solid var(--supply-line);
+  border-radius: 10px;
 }
 
 .supply-catalog-table table { min-width: 810px; table-layout: auto; }
 .supply-catalog-table :is(th, td) { padding: 9px clamp(6px, .7cqi, 12px); white-space: nowrap; }
-.supply-catalog-table th { font-size: clamp(12px, 1.2cqi, 16px); }
+.supply-catalog-table th {
+  background: var(--supply-soft);
+  color: var(--supply-ink);
+  font-size: clamp(12px, 1.2cqi, 16px);
+}
+.supply-catalog-table :is(th, td):is(:nth-child(6), :nth-child(8)) {
+  text-align: center;
+}
+.supply-catalog-table td:is(:nth-child(2), :nth-child(7)) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.supply-catalog-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--supply-soft) 68%, var(--supply-panel));
+}
+.supply-catalog-table tbody tr:focus-within { background: var(--supply-soft); }
 .supply-catalog-table tbody td { font-size: clamp(13px, 1.3cqi, 17px); }
 .supply-catalog-table .supply-list-empty { white-space: normal; }
 .supply-catalog-table th:first-child { width: 10%; }
@@ -1085,7 +1125,7 @@ dialog.supply-category-manager-registering,
 .supply-catalog-table th:nth-child(2),
 .supply-catalog-table th:nth-child(7) { width: 16%; }
 .supply-catalog-table th:nth-child(9) { width: 108px; }
-.supply-code { white-space: nowrap; }
+.supply-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Ajusta el aspecto de «insumo · mesa». */
 .supply-table-scroll td.supply-cell-centered{text-align:center}
 .supply-row-status{display:block;color:var(--supply-muted);margin-top:4px}
@@ -1101,10 +1141,19 @@ dialog.supply-category-manager-registering,
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «insumo · formulario · campos». */
 .supply-form-fields{display:grid;gap:18px;min-width:0;padding:0;border:0;margin:0}
 .supply-dialog{overscroll-behavior:contain}
-.supply-dialog-list{box-sizing:border-box;height:min(700px,92dvh)}
+.supply-dialog-list{box-sizing:border-box}
 .supply-dialog-list .supply-heading { margin-bottom: 14px; flex-wrap: nowrap; }
 .supply-dialog-list .supply-heading > div { min-width: 0; overflow-wrap: anywhere; }
-.supply-dialog-list .supply-heading h2 { font-size: 34px; line-height: 1.2; }
+.supply-dialog-list .supply-heading h2 { font-size: clamp(24px, 3vw, 32px); line-height: 1.2; }
+#supply-dialog-title:focus { outline: none; }
+.supply-list-mode {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--supply-ink);
+  background: var(--supply-soft);
+  font-size: .8125rem;
+}
 .supply-dialog-list .supply-heading p,
 .supply-dialog-editing .supply-heading p { font-size: 16px; margin-block: 4px; }
 .supply-dialog-editing > .supply-heading { flex-wrap: nowrap; align-items: flex-start; }
@@ -1139,8 +1188,11 @@ dialog.supply-category-manager-registering,
   margin-bottom: 10px;
 }
 .supply-list-heading .inventory-list-title { margin: 0; }
-.supply-catalog-table .supply-list-tools { margin-bottom: 8px; }
-.supply-catalog-table .supply-list-tools input { padding-inline: 9px; font-size: 15px; }
+.supply-catalog-table .supply-list-tools { flex-wrap: wrap; margin-bottom: 10px; }
+.supply-catalog-table .supply-category-search { flex: 1 1 260px; max-width: 540px; }
+.supply-catalog-table .supply-category-search input { border: 0; background: transparent; padding: 0; }
+.supply-catalog-table .supply-list-tools > button { margin-inline-start: auto; }
+.supply-list-count { margin: 10px 0 0; color: var(--supply-muted); font-size: .875rem; }
 /* Ajusta el tamaño y el espacio de «insumo · ventana». */
 .supply-dialog-editing .supply-form-fields {
   width: 100%;
@@ -1204,78 +1256,105 @@ dialog.supply-category-manager-registering,
 .supply-category-search input:focus-visible { outline:none; }
 /* Ajusta el tamaño y el espacio de «insumo · pestañas». */
 .supply-manager-tabs { max-width:100%; margin:0 0 20px; }
-.supply-category-cards {
- display:grid;
- grid-template-columns:repeat(auto-fill,minmax(min(100%, 220px),1fr));
- gap:16px;
+.cuadricula-categorias-insumos {
+ display: grid;
+ grid-template-columns: repeat(auto-fill,minmax(min(100%, 220px),1fr));
+ gap: 12px;
 }
-.supply-category-card {
- display:flex;
- flex-direction:column;
- min-width:0;
- padding:20px;
- border:1px solid #e5e7eb;
- border-radius:12px;
- background:#fff;
- box-shadow:0 2px 8px #18233708;
- color:inherit;
- font:inherit;
- text-align:start;
- overflow-wrap:anywhere;
- transition:transform 190ms ease,box-shadow 190ms ease,border-color 190ms ease;
+/* Superficie y colores de las tarjetas en ambos temas. */
+.tarjeta-categoria-insumo {
+ --category-accent: #a71a31;
+ --category-tint: #fceef0;
+ display: flex;
+ flex-direction: column;
+ gap: 14px;
+ min-width: 0;
+ padding: 14px;
+ border: 1px solid var(--supply-line);
+ border-radius: 12px;
+ background: var(--supply-panel);
+ box-shadow: 0 2px 6px #15213b08;
+ overflow-wrap: anywhere;
 }
-html[data-theme=dark] .supply-category-card {
- background:#1c2532;
- border-color:#364456;
- box-shadow:0 3px 10px #080e1826;
+html[data-theme=dark] .tarjeta-categoria-insumo {
+ --category-accent: #ffb2bf;
+ --category-tint: #402a38;
+ background: #252733;
+ box-shadow: none;
 }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (hover:hover) and (pointer:fine) {
- /* Ajusta los colores y bordes de «insumo · categoría». */
- .supply-category-card:hover {
-  transform:translateY(-3px) scale(1.012);
-  border-color:#ed142c;
-  box-shadow:0 8px 20px #18233712;
+/* Nombre y datos de conservación y unidad. */
+.tarjeta-categoria-insumo h3 {
+ margin: 0;
+ font-size: clamp(1.125rem, 1.9cqi, 1.375rem);
+ font-weight: 700;
+ line-height: 1.25;
+}
+.tarjeta-categoria-insumo dl {
+ display: grid;
+ gap: 8px;
+ margin: 0;
+}
+.tarjeta-categoria-insumo dt {
+ margin: 0;
+ margin-bottom: 2px;
+ color: color-mix(in srgb, var(--supply-muted) 70%, var(--supply-ink));
+ font-size: .8125rem;
+}
+.tarjeta-categoria-insumo dd {
+ margin: 0;
+ font-size: .9375rem;
+ line-height: 1.35;
+}
+/* El margen automático alinea el conteo y la acción al pie de cada tarjeta. */
+.pie-tarjeta-categoria-insumo {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ justify-content: space-between;
+ gap: 4px 8px;
+ margin-top: auto;
+ padding-top: 6px;
+ border-top: 1px solid var(--supply-line);
+}
+.conteo-tarjeta-categoria-insumo {
+ font-size: .8125rem;
+ font-weight: 650;
+ color: color-mix(in srgb, var(--supply-muted) 70%, var(--supply-ink));
+}
+.pie-tarjeta-categoria-insumo button {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 6px;
+ min-height: 44px;
+ margin-inline-start: auto;
+ padding: 4px 8px;
+ border: 0;
+ border-radius: 7px;
+ background: transparent;
+ color: var(--category-accent);
+ font: inherit;
+ font-size: .875rem;
+ font-weight: 700;
+ cursor: pointer;
+}
+.pie-tarjeta-categoria-insumo button svg {
+ width: 15px;
+ height: 15px;
+ flex: none;
+}
+.pie-tarjeta-categoria-insumo button:is(:focus-visible,:active) {
+ background: var(--category-tint);
+}
+.pie-tarjeta-categoria-insumo button:focus-visible {
+ outline: 2px solid currentColor;
+ outline-offset: 1px;
+}
+@media (hover:hover) {
+ .pie-tarjeta-categoria-insumo button:hover {
+  background: var(--category-tint);
  }
- html[data-theme=dark] .supply-category-card:hover {
-  border-color:#ed142c;
-  box-shadow:0 8px 20px #080e184d;
- }
 }
-/* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
-@media (prefers-reduced-motion:reduce) {
- /* Ajusta el aspecto de «insumo · categoría». */
- .supply-category-card { transition:none; }
- .supply-category-card:hover { transform:none; }
-}
-.supply-category-card h3 { margin:6px 0 20px; font-size:28px; line-height:1.3; }
-.supply-category-card dl { display:grid; gap:14px; margin:0; }
-.supply-category-card dl > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px; }
-.supply-category-card dt { font-size:14px; color:var(--supply-muted); }
-.supply-category-card dd { margin:0; font-size:14px; line-height:1.5; }
-.supply-category-card-count { margin-top:auto; padding-top:18px; font-size:13px; font-weight:600; color:var(--supply-muted); }
-.supply-category-card > button {
- align-self:center;
- min-height:44px;
- margin-top:16px;
- background:#fff;
- color:#d90d26;
- border:1px solid #ed142c;
- box-shadow:0 1px 3px #24344b0a;
-}
-/* Ajusta los colores y bordes de «insumo · categoría». */
-.supply-category-card > button:hover { background:#fff5f6; border-color:#ed142c; }
-.supply-category-card > button:active { background:#ffe9ed; }
-.supply-category-card > button:focus-visible { outline:2px solid #ed142c; outline-offset:3px; }
-html[data-theme=dark] .supply-category-card > button {
- background:#32333d;
- color:#ff8191;
- border-color:#db5366;
- box-shadow:none;
-}
-html[data-theme=dark] .supply-category-card > button:hover { background:#412e38; border-color:#ff8191; }
-html[data-theme=dark] .supply-category-card > button:active { background:#4e303c; }
-.supply-category-card:focus-within { border-color:var(--supply-muted); }
 .supply-category-empty { padding:42px 12px; text-align:center; }
 /* Ajusta los colores y bordes, el tamaño y el espacio de «insumo · categoría». */
 .supply-category-empty > svg { width:42px; height:42px; color:#ed142c; }

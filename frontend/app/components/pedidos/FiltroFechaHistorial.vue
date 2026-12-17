@@ -2,6 +2,7 @@
 const props = defineProps({
   modelValue: { type: Object, required: true },
   timeZone: { type: String, required: true },
+  compact: Boolean,
 })
 const emit = defineEmits(['update:modelValue'])
 const periods = [
@@ -51,6 +52,7 @@ function close() {
 }
 
 function dismiss(event) {
+  if (props.compact && event.relatedTarget?.closest('.android-select-menu')) return
   if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) open.value = false
 }
 
@@ -72,12 +74,12 @@ function clear() {
 </script>
 
 <template>
-  <div class="date-filter">
-    <span class="date-label"><IconoAplicacion name="calendar" />Filtrar por fecha</span>
+  <div class="date-filter" :class="{ 'date-filter-compact': compact }">
+    <span v-if="!compact" class="date-label"><IconoAplicacion name="calendar" />Filtrar por fecha</span>
     <div class="date-control" @focusout="dismiss" @keydown.esc.stop.prevent="close">
       <button ref="trigger" type="button" class="date-trigger" :aria-expanded="open"
-        :aria-controls="open ? 'history-date-panel' : undefined" @click="toggle">
-        <IconoAplicacion name="calendar" /><span>{{ label }}</span><IconoAplicacion name="chevron" />
+        :aria-controls="open ? 'history-date-panel' : undefined" :aria-label="compact ? 'Filtrar por fecha: ' + label : undefined" @click="toggle">
+        <IconoAplicacion name="calendar" /><span>{{ compact && modelValue.periodo === 'todos' ? 'Filtrar por fecha' : label }}</span><IconoAplicacion name="chevron" />
       </button>
       <div v-if="open" id="history-date-panel" ref="panel" class="date-panel" role="group" aria-label="Periodo del historial">
         <div class="date-periods">
@@ -106,7 +108,7 @@ function clear() {
         </div>
       </div>
     </div>
-    <button type="button" class="date-secondary date-clear" @click="clear"><IconoAplicacion name="refresh" />Limpiar filtros</button>
+    <button v-if="!compact || modelValue.periodo !== 'todos'" type="button" class="date-secondary date-clear" @click="clear"><IconoAplicacion name="refresh" />{{ compact ? 'Limpiar' : 'Limpiar filtros' }}</button>
   </div>
 </template>
 
@@ -147,4 +149,11 @@ function clear() {
   .date-periods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .date-periods button { min-height: 44px; }
 }
+.date-filter-compact {
+  width:100%; gap:6px; padding:0; margin-bottom:8px; border:0; background:transparent;
+}
+.date-filter-compact .date-control { max-width:none; }
+.date-filter-compact :is(.date-trigger,.date-clear) { min-height:44px; padding:5px 8px; }
+.date-filter-compact .date-trigger { gap:6px; font-size:.875rem; }
+.date-filter-compact .date-clear { font-size:.8125rem; }
 </style>

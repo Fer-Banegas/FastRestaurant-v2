@@ -882,21 +882,21 @@ html[data-theme="dark"] .inventory-zone-summary>.inventory-low-highlight p,html[
 html[data-theme="dark"] .inventory-white-grid .inventory-sort-button{background:transparent;color:#24354b;border:0}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:800px){/* Ajusta el aspecto de «inventario». */ html[data-theme="dark"] .inventory-zone-summary>.inventory-low-highlight{border-right:0;border-bottom:1px solid #35445a}}
-html[data-theme="dark"] .inventory-entry-scroll,html[data-theme="dark"] .inventory-entry-grid td{background:#fff;color:#24354b;border-color:#cbd3dd}
-html[data-theme="dark"] .inventory-entry-grid th{background:#edf1f5;color:#24354b;border-color:#cbd3dd}
-html[data-theme="dark"] .inventory-entry-grid :is(input:not([type=checkbox]),select,textarea){background:#fff;color:#24354b;border-color:#d6dfe8;color-scheme:light}
-html[data-theme="dark"] .inventory-entry-grid input:disabled{background:#edf1f5}
-html[data-theme="dark"] .inventory-entry-grid small{color:#52647b}
-html[data-theme="dark"] .inventory-entry-grid .inventory-entry-error{background:#fff0f1;color:#a71d36}
-html[data-theme="dark"] .inventory-entry-grid .inventory-entry-remove{background:#fff0f1;color:#a71d36}
+html[data-theme="dark"] .inventory-entry-scroll,html[data-theme="dark"] .inventory-entry-grid td{background:#252b39;color:#e6edf8;border-color:#445169}
+html[data-theme="dark"] .inventory-entry-grid th{background:#30394a;color:#e6edf8;border-color:#445169}
+html[data-theme="dark"] .inventory-entry-grid :is(input:not([type=checkbox]),select,textarea){background:#252b39;color:#e6edf8;border-color:#66738a;color-scheme:dark}
+html[data-theme="dark"] .inventory-entry-grid input:disabled{background:#30394a}
+html[data-theme="dark"] .inventory-entry-grid small{color:#bac5d8}
+html[data-theme="dark"] .inventory-entry-grid .inventory-entry-error{background:#422834;color:#ffc3ce}
+html[data-theme="dark"] .inventory-entry-grid .inventory-entry-remove{background:#422834;color:#ffc3ce}
 /* Ajusta los colores y bordes de «inventario · entrada». */
 html[data-theme="dark"] .inventory-entry-compact .inventory-entry-grid th{background:#ed1727;color:#fff}
-html[data-theme="dark"] .inventory-entry-compact .inventory-entry-grid .entry-incoming{background:#fff8ea}
-html[data-theme="dark"] .inventory-entry-compact .inventory-entry-grid .entry-projected{background:#eaf8ef}
-html[data-theme="dark"] .inventory-entry-grid .entry-detail-button{background:#f5f8fc;color:#263e60;border-color:#ccd5e1}
+html[data-theme="dark"] .inventory-entry-compact .inventory-entry-grid .entry-incoming{background:#352c24}
+html[data-theme="dark"] .inventory-entry-compact .inventory-entry-grid .entry-projected{background:#25372f}
+html[data-theme="dark"] .inventory-entry-grid .entry-detail-button{background:#2c3749;color:#e6edf8;border-color:#536580}
 /* Ajusta los colores y bordes de «entrada · panel». */
-html[data-theme="dark"] .entry-expanded-panel h3{color:#24354b}
-html[data-theme="dark"] .entry-expanded-panel .inventory-preview-note{color:#52647b}
+html[data-theme="dark"] .entry-expanded-panel h3{color:#e6edf8}
+html[data-theme="dark"] .entry-expanded-panel .inventory-preview-note{color:#bac5d8}
 html[data-theme="dark"] :is(dialog)::backdrop{background:#050a14bb}
 
 }

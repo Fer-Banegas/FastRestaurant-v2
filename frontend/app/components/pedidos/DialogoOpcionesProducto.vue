@@ -4,7 +4,8 @@ import {compositionPricing} from '~/utils/orderCompositionPricing.js'
 import {compositionChangeRows,compositionChanges,replacementOrigins} from '~/utils/orderComposition.js'
 import { formatPreviewMoney as money } from '~/data/menuPreview'
 /* Recibe los datos que el componente padre le pasa a esta pieza. */
-const props=defineProps({reserve:Function,addDishes:Function,saveSelection:Function,maxUnits:{type:Number,default:100}})
+const props=defineProps({reserve:Function,addDishes:Function,saveSelection:Function,compactLayout:Boolean,maxUnits:{type:Number,default:100}})
+const inlineTotalId=useId()
 const emit=defineEmits(['remove','discard'])
 const dialog=ref(null)
 const dialogBody=ref(null)
@@ -450,7 +451,7 @@ defineExpose({open})
 </script>
 <template>
   <!-- Ventana que se abre para completar o consultar esta acción sin salir de la pantalla. -->
-  <dialog ref="dialog" class="product-options-dialog" :class="{ 'drink-options-dialog': isDrink, 'ingredient-editor-dialog': product && !isDrink && !reviewingBatch, 'dish-review-dialog': reviewingBatch }" aria-labelledby="product-options-title" @close="restoreFocus" @cancel="savingSelection && $event.preventDefault()" @click="event=>{if(event.target===dialog&&!savingSelection)dialog.close()}">
+  <dialog ref="dialog" class="product-options-dialog" :class="{ 'drink-options-dialog': isDrink, 'ingredient-editor-dialog': product && !isDrink && !reviewingBatch, 'dish-review-dialog': reviewingBatch, 'android-product-dialog': compactLayout }" aria-labelledby="product-options-title" @close="restoreFocus" @cancel="savingSelection && $event.preventDefault()" @click="event=>{if(event.target===dialog&&!savingSelection)dialog.close()}">
     <!-- Formulario de esta sección. Agrupa los campos y ejecuta la acción de guardado o búsqueda al enviarlo. -->
     <form v-if="product" class="product-customization" novalidate @submit.prevent="save()">
       <div ref="dialogBody" class="product-dialog-body">
@@ -605,16 +606,19 @@ defineExpose({open})
             </div>
           </div>
         </section>
+        <div :id="inlineTotalId" class="product-inline-total"></div>
       </div>
       <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
       <footer class="product-dialog-footer">
-        <div class="product-dialog-total">
-          <span>Total de esta selección</span>
-          <div class="product-price-comparison">
-            <del v-if="totalChanged" :aria-label="'Total original ' + money(originalTotal)">{{ money(originalTotal) }}</del>
-            <strong :class="{'adjusted-price':totalChanged}">{{ selectionTotal===null?'—':money(selectionTotal) }}</strong>
+        <Teleport :to="`#${inlineTotalId}`" :disabled="!compactLayout" defer>
+          <div class="product-dialog-total">
+            <span>Total de esta selección</span>
+            <div class="product-price-comparison">
+              <del v-if="totalChanged" :aria-label="'Total original ' + money(originalTotal)">{{ money(originalTotal) }}</del>
+              <strong :class="{'adjusted-price':totalChanged}">{{ selectionTotal===null?'—':money(selectionTotal) }}</strong>
+            </div>
           </div>
-        </div>
+        </Teleport>
         <div class="product-dialog-actions">
           <!-- Botón «Retirar unidad». Quita los datos que corresponden a unidad. -->
           <button v-if="editingUnit !== null" type="button" class="secondary-button" @click="removeUnit">Retirar unidad</button>
@@ -622,7 +626,7 @@ defineExpose({open})
           <button v-if="batchMode && !reviewingBatch && dishes.some(Boolean)" type="button" class="secondary-button" :disabled="reserving || availabilityPending" @click="backToBatch">Volver atrás</button>
           <button v-else type="button" class="secondary-button" :disabled="savingSelection" @click="dialog.close()">Cancelar</button>
           <!-- Botón «Preparar varios». Permite usar esta acción con el ratón o el teclado. -->
-          <button v-if="batchMode && dishes.length === 1 && !reviewingBatch && !editingBatchDish && maxUnits > 1" type="button" class="secondary-button" :disabled="cannotSave" @click="save(true)">Preparar varios</button>
+          <button v-if="!compactLayout && batchMode && dishes.length === 1 && !reviewingBatch && !editingBatchDish && maxUnits > 1" type="button" class="secondary-button" :disabled="cannotSave" @click="save(true)">Preparar varios</button>
           <button type="submit" class="primary-button" :disabled="savingSelection || cannotSave || (batchMode && dishes.length > maxUnits)">{{ savingSelection ? 'Guardando…' : batchMode && !reviewingBatch && (editingBatchDish || dishes.length > 1) ? 'Guardar platillo' : editingId===null?'Agregar al carrito':'Guardar cambios' }}</button>
         </div>
       </footer>
@@ -837,7 +841,7 @@ defineExpose({open})
 .product-notes .notes-count{color:var(--custom-muted);font-size:12px}
 /* Ajusta la posición y la distribución, los colores y bordes, el tamaño y el espacio de «producto · ventana». */
 .product-dialog-footer{flex:none;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px var(--dialog-spacing);background:var(--custom-field);border-top:1px solid var(--custom-border)}
-.product-dialog-footer .product-dialog-total{display:grid;gap:2px;margin:0;font-size:12px;color:var(--custom-muted)}
+.product-dialog-total{display:grid;gap:2px;margin:0;font-size:12px;color:var(--custom-muted)}
 .product-dialog-total strong{font-size:22px;color:var(--custom-text);font-variant-numeric:tabular-nums}
 /* Ajusta la posición y la distribución, el tamaño y el espacio de «producto · precio». */
 .product-price-comparison{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
@@ -849,6 +853,17 @@ defineExpose({open})
 .product-dialog-actions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
 .product-dialog-actions button{min-height:44px;padding:8px 14px;font-size:14px}
 .product-dialog-actions .primary-button{flex:1 0 auto}
+.android-product-dialog .product-inline-total{
+ margin-top:12px;
+ padding:8px 12px;
+ border:1px solid var(--custom-border);
+ border-radius:10px;
+ background:var(--custom-field);
+}
+.android-product-dialog .product-dialog-footer{padding-block:6px;background:var(--custom-surface)}
+.android-product-dialog .product-dialog-actions{flex:1 1 100%;justify-content:flex-end}
+.android-product-dialog .product-dialog-actions button{min-height:40px;padding:4px 8px;font-size:13px}
+.android-product-dialog .product-dialog-actions :is(.primary-button,.secondary-button){flex:0 1 auto}
 /* Aplica estos ajustes solo en las pantallas o preferencias que coinciden con esta condición. */
 @media(max-width:480px){
  /* Ajusta el aspecto de «lote». */

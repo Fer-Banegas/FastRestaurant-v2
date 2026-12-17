@@ -412,15 +412,11 @@ class _PantallaDashboardState extends State<PantallaDashboard>
               onTap: () => _abrirVistaWeb('/inventario/proveedores', drawer),
             ),
           ]),
-        _grupo('Descuentos', Icons.sell_outlined, [
-          _pendiente('Otorgar descuento', Icons.sell_outlined),
-        ]),
         if (_puede('dashboard.ver')) ...[
           _grupo('Reportes', Icons.bar_chart, [
             _pendiente('Reporte financiero', Icons.bar_chart),
             _pendiente('Reporte de insumos', Icons.inventory_2_outlined),
           ]),
-          _pendiente('Usuarios y roles', Icons.people_outline),
           _pendiente('Configuración', Icons.settings_outlined),
         ],
         const Divider(),

@@ -48,3 +48,6 @@ tmp/
 
 # Dirección privada del servidor para pruebas móviles LAN
 /mobile/config/telefono-lan.local.json
+
+# Copias privadas de documentos de pedidos y Caja
+/documentos-operativos/

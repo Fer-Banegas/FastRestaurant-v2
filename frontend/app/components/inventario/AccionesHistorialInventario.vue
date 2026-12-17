@@ -57,12 +57,12 @@ function closeOnEscape(event) {
   border-color: #bfd1e9;
 }
 .history-export-actions > button:hover:not(:disabled) { background: #dae8fb; }
-:global(html[data-theme="dark"]) .history-export-actions > button {
+html[data-theme="dark"] .history-export-actions > button {
   background: #263951;
   color: #dfecff;
   border-color: #55749b;
 }
-:global(html[data-theme="dark"]) .history-export-actions > button:hover:not(:disabled) { background: #324b69; }
+html[data-theme="dark"] .history-export-actions > button:hover:not(:disabled) { background: #324b69; }
 .history-export-actions > button svg, .history-share-menu > summary svg { width: 14px; height: 14px; flex: none; }
 .history-share-menu > summary:hover { background: #be1024; border-color: #be1024; }
 .history-share-menu[open] summary svg { transform: rotate(180deg); }

@@ -1,6 +1,7 @@
 /* Este archivo reúne las rutas de la API, los límites de solicitudes y las respuestas de error comunes. */
 import kitchenPrintAgentRoutes from './routes/kitchen-print-agent.routes.js';
 import express from 'express';
+import documentArchiveRoutes from './routes/document-archive.routes.js';
 import menuRoutes from './routes/menu.routes.js';
 import inventoryRoutes from './routes/inventory.routes.js';
 import authRoutes from './routes/auth.routes.js';
@@ -31,6 +32,7 @@ app.use('/api/menu',express.json({limit:'5mb'}));
 /* Aplica un límite propio al contenido JSON que recibe /api/pedidos/caja/:id/cobro. */
 app.use('/api/pedidos/caja/:id/cobro',express.json({limit:'7mb'}));
 /* Aplica el límite general de JSON a las rutas que no tienen uno propio. */
+app.use('/api/documentos/pdf',documentArchiveRoutes);
 app.use(express.json({limit:'8kb'}));
 /* Conecta las solicitudes de /api/menu con su grupo de rutas. */
 app.use('/api/menu',menuRoutes);

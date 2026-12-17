@@ -648,6 +648,33 @@ html[data-theme=dark] .inventory-home .inventory-pending-receipt{background:#352
   .inventory-home .inventory-stat-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
+.compact-android-app .inventory-home .inventory-stat-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.compact-android-app .inventory-home .inventory-stat-grid > .inventory-stat-card {
+  grid-column: span 2;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  min-height: 72px;
+  padding: 7px 4px;
+  gap: 3px;
+}
+.compact-android-app .inventory-home .inventory-stat-grid > .inventory-expiry-card {
+  grid-column: span 3;
+}
+.compact-android-app .inventory-home .inventory-stat-grid .inventory-stat-icon {
+  width: 22px;
+  height: 22px;
+}
+.compact-android-app .inventory-home .inventory-stat-grid .inventory-stat-card > div { gap: 3px; }
+.compact-android-app .inventory-home .inventory-stat-grid .inventory-stat-card h2 {
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: normal;
+}
+.compact-android-app .inventory-home .inventory-stat-grid .inventory-stat-card strong { font-size: 18px; }
+
 @container inventory-home (min-width: 1050px) {
   .inventory-home .inventory-stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }

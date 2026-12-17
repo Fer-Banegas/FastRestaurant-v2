@@ -6,6 +6,9 @@ import { operationUuid } from '~/utils/operationUuid'
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Historial de pedidos | FastRestaurant' })
 const { session } = useAuth()
+const androidPhone = useAndroidPhone()
+const route = useRoute()
+const recentOrderId = computed(() => typeof route.query.reciente === 'string' ? route.query.reciente : '')
 const page = ref(1)
 const dateFilter = ref({ periodo: 'todos' })
 const query = computed(() => ({ pagina: page.value, ...dateFilter.value }))
@@ -54,6 +57,7 @@ const documentError = ref('')
 const printing = ref(false)
 let documentRequest = 0
 let printKey
+const historyPrintKeys = new Map()
 const paymentLabels = {cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia'}
 const paymentFieldLabels = {
   marca: 'Marca de tarjeta', banco: 'Banco / Emisor', ultimos_digitos: 'Últimos 4 dígitos',
@@ -80,18 +84,18 @@ function clearDocument() {
   documentPreview.value = null
 }
 
-async function previewDocument(title, lines, prebill = false, receipt = false) {
+async function previewDocument(title, lines, prebill = false, receipt = false, commandId = null) {
   clearDocument()
   const request = documentRequest
   documentStatus.value = ''
   documentError.value = ''
-  documentPreview.value = {title,prebill,receipt}
+  documentPreview.value = {title,prebill,receipt,commandId}
   if (!detailDialog.value.open) detailDialog.value.showModal()
   try {
-    const result = await ticketDocument(lines,215.43)
+    const result = await ticketDocument(lines,215.43,{archiveSection:receipt ? 'comprobantes-internos-de-cobro' : prebill ? 'precuentas' : 'comandas'})
     if (request !== documentRequest) return
     documentPreview.value = {
-      title,prebill,receipt,url:URL.createObjectURL(result.pdf),
+      title,prebill,receipt,commandId,url:URL.createObjectURL(result.pdf),
       images:result.previews.map(image=>URL.createObjectURL(image)),
     }
   } catch {
@@ -113,6 +117,29 @@ async function printDocument(documentView = documentPreview.value) {
   ticketMessage.value = null
   documentError.value = ''
   documentStatus.value = ''
+  if (documentView && !documentView.prebill && !documentView.receipt) {
+    if (!order?.id || !documentView.commandId) {
+      report('No se pudo identificar la comanda guardada.')
+      return
+    }
+    printing.value = true
+    try {
+      const {commandId} = documentView
+      const key = historyPrintKeys.get(commandId) ?? operationUuid()
+      historyPrintKeys.set(commandId, key)
+      await $fetch('/api/pedidos/comandas/imprimir', {
+        method: 'POST', headers: {'X-FastRestaurant-Request':'1'},
+        body: {orderId:order.id, commandId, destination:'kitchen', key},
+      })
+      historyPrintKeys.delete(commandId)
+      report('Comanda en cola de Cocina.', false)
+    } catch (error) {
+      report(error.data?.message || 'No se pudo confirmar el envío. Revisa la cola antes de repetirlo.')
+    } finally {
+      printing.value = false
+    }
+    return
+  }
   const target = detail.value?.reimpresion
   const external = order?.tipo !== 'local' && (!documentView || documentView.prebill)
   if ((documentView && !documentView.prebill) || (!target && !external)) {
@@ -130,7 +157,7 @@ async function printDocument(documentView = documentPreview.value) {
     const temporaryUrls = []
     try {
       if (!documentView) {
-        const {previews} = await ticketDocument(detail.value.precuenta, 215.43)
+        const {previews} = await ticketDocument(detail.value.precuenta, 215.43,{archiveSection:'precuentas'})
         for (const preview of previews) temporaryUrls.push(URL.createObjectURL(preview))
       }
       await Promise.all((documentView?.images ?? temporaryUrls).map(url => {
@@ -181,7 +208,7 @@ async function downloadPrebill() {
   downloading.value = true
   ticketMessage.value = null
   try {
-    const {pdf} = await ticketDocument(account.precuenta, 215.43)
+    const {pdf} = await ticketDocument(account.precuenta, 215.43,{archiveSection:'precuentas'})
     if (detail.value !== account) return
     const url = URL.createObjectURL(pdf)
     const link = document.createElement('a')
@@ -239,8 +266,12 @@ async function showDetail(order, opener) {
   detailPending.value = true
   ticketMessage.value = null
   try {
-    const result = await $fetch(`/api/pedidos/historial/${encodeURIComponent(order.id)}`, { cache: 'no-store' })
-    if (request === detailRequest) detail.value = result
+    const path = order.recent ? '/api/pedidos/historial/recientes' : '/api/pedidos/historial'
+    const result = await $fetch(`${path}/${encodeURIComponent(order.id)}`, { cache: 'no-store' })
+    if (request === detailRequest) {
+      detail.value = result
+      if (order.recent) selectedOrder.value = { ...order, ...result, cliente: result.cliente_nombre }
+    }
   } catch {
     if (request === detailRequest) detailError.value = 'No se pudo consultar el detalle del pedido.'
   } finally {
@@ -254,7 +285,14 @@ async function showDetail(order, opener) {
   animateTicket()
 }
 
+onMounted(() => {
+  watch(recentOrderId, id => {
+    if (id) void showDetail({ id, recent: true })
+  }, { immediate: true })
+})
+
 function clearDetail() {
+  const returnToDashboard = selectedOrder.value?.recent
   ticketAnimation?.cancel()
   ticketAnimation = undefined
   closingTicket.value = false
@@ -264,14 +302,15 @@ function clearDetail() {
   selectedOrder.value = null
   detail.value = null
   clearDocument()
+  if (returnToDashboard) void navigateTo('/dashboard', { replace: true })
 }
 </script>
 
 <template>
   <EstructuraSistema v-if="session" view="historial" :show-search="false">
-    <main class="dashboard-main account-history">
+    <main class="dashboard-main account-history" :class="{ 'account-history-android': androidPhone }">
       <h1>Historial de pedidos</h1>
-      <FiltroFechaHistorial :model-value="dateFilter" :time-zone="timeZone" @update:model-value="applyDateFilter" />
+      <FiltroFechaHistorial :model-value="dateFilter" :time-zone="timeZone" :compact="androidPhone" @update:model-value="applyDateFilter" />
       <p v-if="error" role="alert">No se pudo cargar el historial. <button type="button" class="secondary-button" @click="refresh()">Reintentar</button></p>
       <p v-else-if="pending && !data" role="status">Consultando pedidos…</p>
       <p v-else-if="!orders.length">{{ dateFilter.periodo === 'todos' ? 'Aún no hay pedidos en el historial.' : 'No hay pedidos en el periodo seleccionado.' }}</p>
@@ -280,17 +319,21 @@ function clearDetail() {
         <div class="account-table-scroll" tabindex="0" role="region" aria-label="Historial de pedidos">
           <table class="account-table history-orders-table">
             <thead><tr>
-              <th scope="col">Código de orden</th><th scope="col">Hora</th><th scope="col">Tipo</th><th scope="col">Mesa</th>
-              <th scope="col">Cliente</th><th scope="col">Estado</th><th scope="col">Total</th><th scope="col">Mesero</th>
+              <th v-if="!androidPhone" scope="col">Código de orden</th><th scope="col">{{ androidPhone ? 'Fecha y hora' : 'Hora' }}</th><th scope="col">Tipo</th><th v-if="!androidPhone" scope="col">Mesa</th>
+              <th scope="col">Cliente</th>
+              <template v-if="!androidPhone"><th scope="col">Estado</th><th scope="col">Total</th><th scope="col">Mesero</th></template>
               <th scope="col">Acciones</th>
             </tr></thead>
             <tbody v-preserve-table-scroll="renderedPage">
               <tr v-for="order in orders" :key="order.id">
-                <th scope="row"><strong>{{ order.folio || order.codigo }}</strong><small v-if="order.fecha_pedido">{{ date.format(new Date(order.fecha_pedido)) }}</small></th>
-                <td>{{ order.fecha_pedido ? time.format(new Date(order.fecha_pedido)) : '—' }}</td>
-                <td>{{ types[order.tipo] ?? order.tipo }}</td><td>{{ order.numero_mesa ?? order.mesa ?? '—' }}</td>
+                <th v-if="!androidPhone" scope="row"><strong>{{ order.folio || order.codigo }}</strong><small v-if="order.fecha_pedido">{{ date.format(new Date(order.fecha_pedido)) }}</small></th>
+                <td>{{ order.fecha_pedido ? time.format(new Date(order.fecha_pedido)) : '—' }}<small v-if="androidPhone && order.fecha_pedido">{{ date.format(new Date(order.fecha_pedido)) }}</small></td>
+                <td>{{ types[order.tipo] ?? order.tipo }}</td><td v-if="!androidPhone">{{ order.numero_mesa ?? order.mesa ?? '—' }}</td>
+                <th v-if="androidPhone" scope="row">{{ order.cliente?.trim() || 'Consumidor final' }}</th>
+                <template v-else>
                 <td>{{ order.cliente || 'Sin nombre de cliente' }}</td><td><span class="history-status">{{ order.pagada && order.estado === 'finalizado' ? 'Pagado' : (stateNames[order.estado] ?? order.estado) }}</span></td>
                 <td><strong>{{ order.total == null ? '—' : money.format(order.total) }}</strong></td><td>{{ order.mesero }}</td>
+                </template>
                 <td><button type="button" class="icon-button history-action" title="Ver detalle"
                   :aria-busy="detailPending && selectedOrder?.id === order.id"
                   :aria-label="`Ver detalle del pedido ${order.folio || order.codigo}`" @click="showDetail(order, $event.currentTarget)">
@@ -300,8 +343,8 @@ function clearDetail() {
             </tbody>
           </table>
         </div>
-        <PaginacionSistema v-model="page" :pages="pages" :busy="pending" label="Paginación del historial de pedidos">
-          Mostrando {{ (renderedPage - 1) * 10 + 1 }} a {{ (renderedPage - 1) * 10 + orders.length }} de {{ data.total }} pedidos
+        <PaginacionSistema v-if="!androidPhone || pages > 1" v-model="page" :pages="pages" :busy="pending" label="Paginación del historial de pedidos">
+          <span v-if="!androidPhone">Mostrando {{ (renderedPage - 1) * 10 + 1 }} a {{ (renderedPage - 1) * 10 + orders.length }} de {{ data.total }} pedidos</span>
         </PaginacionSistema>
         </div>
       </template>
@@ -309,7 +352,7 @@ function clearDetail() {
         aria-labelledby="history-detail-title" @cancel.prevent="closeTicket" @close="clearDetail">
         <div v-if="selectedOrder" class="history-panel">
           <header>
-            <h2 id="history-detail-title">Pedido {{ selectedOrder.folio || selectedOrder.codigo }}</h2>
+            <h2 id="history-detail-title">{{ selectedOrder.folio || selectedOrder.codigo ? 'Pedido ' + (selectedOrder.folio || selectedOrder.codigo) : 'Detalle del pedido' }}</h2>
             <button type="button" class="icon-button history-action" aria-label="Cerrar detalle" autofocus @click="closeTicket"><IconoAplicacion name="close" /></button>
           </header>
           <div class="history-ticket-body" tabindex="0" role="region" aria-label="Contenido del pedido">
@@ -349,7 +392,7 @@ function clearDetail() {
                       <div v-if="command.enviado_en"><dt>Fecha de envío</dt><dd>{{ date.format(new Date(command.enviado_en)) }}</dd></div>
                     </dl>
                     <button type="button" class="secondary-button history-ticket-action history-command-action"
-                      @click="previewDocument('Comanda ' + (command.folio || command.codigo), command.lineas)"><IconoAplicacion name="eye" />Ver comanda</button>
+                      @click="previewDocument('Comanda ' + (command.folio || command.codigo), command.lineas, false, false, command.id)"><IconoAplicacion name="eye" />Ver comanda</button>
                   </div>
                 </details>
               </div>
@@ -447,6 +490,22 @@ html[data-theme="dark"] .history-orders-table .history-status { background: #183
   outline: 2px solid var(--muted, #647189);
   outline-offset: -2px;
 }
+.account-history-android h1 { margin-block-end:12px; }
+.account-history-android .history-orders-table {
+  table-layout:fixed; min-width:0; font-size:.8125rem; line-height:1.25;
+}
+.account-history-android .history-orders-table :is(th,td) {
+  padding:3px 4px; white-space:normal; overflow-wrap:anywhere;
+}
+.account-history-android .history-orders-table thead th { font-size:.75rem; }
+.account-history-android .history-orders-table thead th:first-child { width:26%; }
+.account-history-android .history-orders-table thead th:nth-child(2) { width:20%; }
+.account-history-android .history-orders-table thead th:last-child { width:60px; }
+.account-history-android .history-list .history-orders-table :is(th,td):last-child {
+  position:static; padding-inline:0; border-inline-start:0;
+}
+.account-history-android .history-orders-table small { margin-top:2px; font-size:.75rem; }
+.account-history-android .history-orders-table .history-action { margin-inline:auto; border-color:transparent; background:transparent; }
 
 .history-panel h2 { font-size: 1.15rem; }
 .history-panel h3 { margin: 16px 0 8px; font-size: 1rem; }

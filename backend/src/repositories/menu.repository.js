@@ -61,6 +61,14 @@ export const readMenu=(s,c)=>transaction(s,false,async c=>{
   if(product.category==='bebidas'){
    if(product.ingredients.length)product.outOfStock=status==='out_of_stock';
   }else product.stockStatus=status;
+  if(!status&&product.ingredients.length){
+   const required=new Map();
+   for(const {supplyId,portions} of product.ingredients){
+    required.set(supplyId,(required.get(supplyId)??0)+portions);
+   }
+   const units=Math.min(...Array.from(required,([id,quantity])=>Math.floor(portions.get(id)/quantity)));
+   if(Number.isInteger(units)&&units>=0&&units<5)product.lowStockUnits=units;
+  }
  }
  return {products:menu};
 },c);

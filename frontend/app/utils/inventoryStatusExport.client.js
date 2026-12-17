@@ -1,4 +1,5 @@
 /* Este archivo reúne el funcionamiento de inventario estado export cliente. */
+import { archiveGeneratedPdf } from './archivePdf.client.js'
 import {receiptColumns,receiptSignatureLabels} from './inventoryReceiptReport.js'
 import {inventoryMoney} from './inventoryDecimal.js'
 import {pdfFromImages,pdfPageSize} from './inventoryPdf.client'
@@ -13,7 +14,7 @@ export function printInventoryHtml(html){const frame=document.createElement('ifr
 /* Prepara los datos de estado, PDF que usa esta operación. */
 export function statusPdf(report){
  return inventoryTablePdf({
-  title:report.title,
+  title:report.title, archiveSection: 'inventario-existencias',
   details:[report.description,`Empresa: ${report.company} · Sucursal: ${report.branch}`,
    `Generado por: ${report.author} · ${report.generated}`,
    `Consulta: ${report.consulted} · Filtro: ${report.filter}`.slice(0,150),
@@ -25,7 +26,7 @@ export function statusPdf(report){
 /* Prepara los datos de recepción, PDF que usa esta operación. */
 export function receiptPdf({title,metadata,records,signer,total}){
  return inventoryTablePdf({
-  title,details:metadata.map(([label,value])=>label+': '+value),
+  title,archiveSection: 'inventario-ingresos',details:metadata.map(([label,value])=>label+': '+value),
   columns:receiptColumns,records,widths:[26,133,119,94,68,86,102,87,128,88,135],
   compactReceipt:true,summary:[`Productos ingresados: ${records.length}`,`Total del ingreso: ${total}`],footer:'Detalle de la recepción registrada',
   signatures:[[receiptSignatureLabels.entered,signer],[receiptSignatureLabels.validated,'Nombre: ______________________________']]
@@ -38,7 +39,7 @@ export async function downloadReceiptPdf(report,code){
  downloadStatus(await receiptPdf(report),receiptPdfName(code));
 }
 /* Prepara los datos de inventario, mesa, PDF que usa esta operación. */
-export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures,sections=[],compactReceipt=false,wrapAllCells=false,summary,summaryCells,centeredColumns=[],detailFontSize=18}){
+export async function inventoryTablePdf({title,details,columns,records,widths,footer,signatures,sections=[],compactReceipt=false,wrapAllCells=false,summary,summaryCells,centeredColumns=[],detailFontSize=18,archiveSection='inventario-reportes'}){
  const W=pdfPageSize.width*2,H=pdfPageSize.height*2,left=48,tableWidth=W-left*2,pageBottom=H-100;
  const rasterScale=compactReceipt?2:1;
  const totalWidth=widths.reduce((sum,width)=>sum+width,0);
@@ -111,7 +112,7 @@ export async function inventoryTablePdf({title,details,columns,records,widths,fo
    text(label,x,signatureY+24,18,true);text(name,x,signatureY+48,17);
   });
  }
- for(let i=0;i<pages.length;i++){const c=pages[i],cx=c.getContext('2d');cx.font='16px Arial';cx.fillStyle='#526078';cx.fillText(`${footer} · Página ${i+1} de ${pages.length}`,48,H-42);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',compactReceipt?.98:.95));if(!blob)throw Error('No se pudo generar el PDF');images.push({width:c.width,height:c.height,bytes:new Uint8Array(await blob.arrayBuffer())});c.width=1;c.height=1}return pdfFromImages(images)
+ for(let i=0;i<pages.length;i++){const c=pages[i],cx=c.getContext('2d');cx.font='16px Arial';cx.fillStyle='#526078';cx.fillText(`${footer} · Página ${i+1} de ${pages.length}`,48,H-42);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',compactReceipt?.98:.95));if(!blob)throw Error('No se pudo generar el PDF');images.push({width:c.width,height:c.height,bytes:new Uint8Array(await blob.arrayBuffer())});c.width=1;c.height=1}return await archiveGeneratedPdf(pdfFromImages(images),archiveSection)
  }finally{URL.revokeObjectURL(logoUrl)}
 }
 /* Prepara los datos de inventario, PDF que usa esta operación. */
@@ -128,7 +129,7 @@ export function inventoryPdf(report){
    [row.name,row.notes&&`Obs: ${row.notes}`,row.expiry&&`Vence: ${row.expiry}`].filter(Boolean).join(' · '),
    `${row.quantity} ${row.unit}`,row.cost,inventoryMoney(row.cents),`${row.previous} ${row.unit}`,
    `${row.estimated} ${row.unit}`,row.location,row.supplier]),
-  footer:'VISTA PREVIA — SIN REGISTRO REAL',
+  archiveSection:null,footer:'VISTA PREVIA — SIN REGISTRO REAL',
   signatures:[['Preparado por (vista previa)',report.user],['Nombre y firma — sin registro real','']]
  });
 }

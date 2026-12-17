@@ -227,7 +227,7 @@ async function exportLocation(action){
    if(typeof android?.imprimir==='function')android.imprimir(html)
    else printInventoryHtml(html)
   }else{
-   const pdf=await inventoryTablePdf({title,details:[`Sucursal: ${branch}`,`Fecha y hora de generación: ${generated}`,`Filtro: ${filter}`],columns:cols,records,widths:[28,75,132,89,78,104,104,106,86,110,88],compactReceipt:true,wrapAllCells:true,summary,footer,signatures:[['Generado por',author]]})
+   const pdf=await inventoryTablePdf({title,archiveSection:'inventario-existencias',details:[`Sucursal: ${branch}`,`Fecha y hora de generación: ${generated}`,`Filtro: ${filter}`],columns:cols,records,widths:[28,75,132,89,78,104,104,106,86,110,88],compactReceipt:true,wrapAllCells:true,summary,footer,signatures:[['Generado por',author]]})
    if(action==='share'){
     if(typeof android?.compartirPdf==='function'){
      const reader=new FileReader()
@@ -669,5 +669,5 @@ const {page:expiryPage,pages:expiryPages,visible:visibleExpiryRows}=usePagedList
 .zone-back-arrow { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .zone-compact-stock small, .zone-amount small { display: block; }
 .zone-expired-stock { color: #a31b34; font-weight: 600; }
-:global(html[data-theme="dark"]) .zone-expired-stock { color: #ff9aab; }
+html[data-theme="dark"] .zone-expired-stock { color: #ff9aab; }
 </style>

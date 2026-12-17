@@ -4,6 +4,16 @@
 
 Consultar este archivo y `docs/README.md` antes de modificar el proyecto. Las decisiones expresas de v2 prevalecen sobre documentos históricos de v1. No trasladar instrucciones operativas de `fastrestaurant-project` ni sus bases de datos a este proyecto. Conservar los documentos históricos sin sobrescribirlos.
 
+## Estándar permanente de programación
+
+- Priorizar código que otra persona pueda leer, explicar y modificar sobre la reducción del número de líneas. Usar nombres sencillos y descriptivos en español para variables, funciones, componentes, clases y selectores CSS propios. Mantener las convenciones de Vue, Nuxt, Express, Dart y SQL, y respetar las interfaces existentes entre módulos, clientes y servidores.
+- Separar validación, transformación y efectos en pasos visibles. Preferir funciones tradicionales con nombre, condicionales claros y ciclos explícitos cuando aclaren el flujo. Evitar abreviaciones y expresiones que encadenen varios operadores o concentren decisiones distintas.
+- Organizar cada archivo relevante para que el lector pueda identificar su responsabilidad y encontrar dónde modificarla. Documentar en español las decisiones, los supuestos, las reglas de negocio y el orden de las operaciones cuando importen. Mantener los comentarios cerca del código que explican.
+- Escribir una propiedad CSS por línea. Agrupar comportamiento y dimensiones, espaciado y bordes, colores y tipografía. Separar las abreviaturas cuando facilite el ajuste independiente de sus valores y se conserve su efecto sobre la cascada. Mantener juntos los estados y variantes del mismo elemento, incluidos tema, foco y tamaños de pantalla.
+- Trabajar por módulos y en cambios pequeños que se puedan revisar por separado. Antes de reformatear, renombrar o extraer código, identificar qué comportamiento se debe conservar. Verificarlo con las pruebas existentes y comprobaciones enfocadas al cambio, incluidas las variantes visuales cuando corresponda.
+- Simplificar la escritura y la organización del código preservando las funcionalidades, las reglas de negocio y los casos que el sistema admite. Introducir abstracciones o patrones de diseño cuando aporten un beneficio concreto que justifique su complejidad.
+- Equilibrar legibilidad, facilidad de mantenimiento, rendimiento y seguridad. Proteger los permisos, la integridad y la compatibilidad. Mantener rutas, contratos, migraciones y reglas de operación dentro del alcance autorizado. Para localizar los módulos y seguir una solicitud, consultar [la guía de desarrollo](docs/guia_desarrollo_v2.md).
+
 ## Stack aprobado
 
 - PostgreSQL 18 exclusivamente, administración mediante pgAdmin 4; migraciones SQL versionadas en `database/postgresql/migrations/`, semillas en `database/postgresql/seeds/`.

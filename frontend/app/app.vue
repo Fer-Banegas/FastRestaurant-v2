@@ -17,6 +17,7 @@ onMounted(()=>{
   <NuxtRouteAnnouncer />
   <!-- Usa el componente NuxtPage para el punto de entrada de Nuxt y la pantalla correspondiente a cada ruta. -->
   <NuxtPage />
+  <SelectorAndroid />
 </template>
 
 <style>

@@ -6,10 +6,23 @@ const emit=defineEmits(['update:search','select'])
 const {session,logout}=useAuth()
 const route=useRoute()
 const unreadNotifications=ref(0)
-const {canPreviewInventory,canReadInventory,canViewCashier,hasPermission}=usePermissions()
-// Activa este valor para volver a mostrar Caja en la navegación.
-const showCashierInSidebar = false
-const showCashier = computed(() => showCashierInSidebar && canViewCashier.value)
+const archiveFailed = ref(false)
+let archiveNoticeTimer
+function dismissArchiveNotice() {
+  clearTimeout(archiveNoticeTimer)
+  archiveFailed.value = false
+}
+function reportArchiveFailure() {
+  clearTimeout(archiveNoticeTimer)
+  archiveFailed.value = true
+  if (androidPhone.value) archiveNoticeTimer = setTimeout(dismissArchiveNotice, 3000)
+}
+onMounted(() => window.addEventListener('fastrestaurant:pdf-archive-failed', reportArchiveFailure))
+onBeforeUnmount(() => {
+  clearTimeout(archiveNoticeTimer)
+  window.removeEventListener('fastrestaurant:pdf-archive-failed', reportArchiveFailure)
+})
+const {canPreviewInventory,canReadInventory,canViewCashier:showCashier,hasPermission}=usePermissions()
 const canCountOrders = computed(() =>
   hasPermission('pedidos.ver_propios') || hasPermission('pedidos.ver_sucursal'))
 const { data: activeOrders, refresh: refreshActiveOrders } = useFetch('/api/pedidos/cuentas/activas/contador', {
@@ -81,6 +94,27 @@ watch(topbar, (element, _, onCleanup) => {
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 const compactNavigation=ref(false)
+const nativeApp = ref(false)
+const androidPhone = useAndroidPhone()
+const compactAppBar = computed(() => nativeApp.value && compactNavigation.value)
+const searchExpanded = ref(false)
+const searchButton = ref(null)
+const searchInput = ref(null)
+const profileInitials = computed(() => {
+  const name = session.value?.usuario.nombre || session.value?.usuario.identificador || ''
+  return name.trim().split(/\s+/u).slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('es')
+})
+
+async function toggleSearch() {
+  searchExpanded.value = !searchExpanded.value
+  await nextTick()
+  if (searchExpanded.value) searchInput.value?.focus({ preventScroll: true })
+  else searchButton.value?.focus({ preventScroll: true })
+}
+
+watch(compactAppBar, compact => {
+  if (!compact) searchExpanded.value = false
+})
 const sidebarHidden=useState('sidebar-hidden',()=>false)
 const animateSidebar=ref(false)
 const sidebarArrowDismissed=ref(false)
@@ -92,6 +126,7 @@ function toggleSidebar(){
 }
 /* Ejecuta este bloque cuando la pantalla ya está en el navegador. */
 onMounted(()=>{
+ nativeApp.value = Boolean(window.FastRestaurantAndroid)
  try{sidebarHidden.value=localStorage.getItem('fastrestaurant.sidebar-hidden')==='true'}catch{}
  const compact=matchMedia('(max-width: 780px), (max-width: 1100px) and (max-height: 500px) and (orientation: landscape)')
  const resize=()=>{
@@ -126,9 +161,9 @@ async function signOut(){
 }
 </script>
 <template>
-  <div v-if="session" :class="['dashboard-shell',{'sidebar-hidden':sidebarHidden,'animate-sidebar':animateSidebar,'compact-navigation':compactNavigation}]">
+  <div v-if="session" :class="['dashboard-shell',{'sidebar-hidden':sidebarHidden,'animate-sidebar':animateSidebar,'compact-navigation':compactNavigation,'compact-android-app':compactAppBar}]">
     <!-- Ventana de «Menú principal». Mantiene el foco mientras está abierta. -->
-    <dialog id="mobile-sidebar" ref="menu" class="mobile-navigation" aria-label="Menú principal" :class="{ 'is-closing': mobileMenuClosing }"
+    <dialog id="mobile-sidebar" ref="menu" class="mobile-navigation" aria-label="Menú principal" :class="{ 'is-closing': mobileMenuClosing, 'android-phone-sidebar': androidPhone }"
       @cancel.prevent="closeMobileMenu" @click.self="closeMobileMenu">
       <!-- Botón «Cerrar menú». Prepara los datos de menú que usa esta operación. -->
       <button class="icon-button close-menu" aria-label="Cerrar menú" @click="closeMobileMenu"><IconoAplicacion name="close" /></button>
@@ -142,7 +177,7 @@ async function signOut(){
     </aside>
     <div class="dashboard-workspace">
       <!-- Encabezado con el título y las acciones que corresponden a esta sección. -->
-      <header ref="topbar" class="dashboard-topbar">
+      <header ref="topbar" class="dashboard-topbar" :class="{ 'app-topbar': compactAppBar }">
         <button type="button" class="icon-button sidebar-toggle" :class="{'arrow-dismissed':sidebarArrowDismissed}" :aria-label="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :title="sidebarHidden?'Mostrar barra lateral':'Ocultar barra lateral'" :aria-expanded="!sidebarHidden" aria-controls="desktop-sidebar" @pointerenter="sidebarArrowDismissed=false" @focus="sidebarArrowDismissed=false" @click="toggleSidebar">
           <svg class="sidebar-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <path class="sidebar-toggle-line sidebar-toggle-line-top" d="M4 6h16" />
@@ -152,21 +187,36 @@ async function signOut(){
         </button>
         <!-- Botón «Abrir menú». Prepara los datos de menú que usa esta operación. -->
         <button class="icon-button mobile-menu-button" aria-label="Abrir menú" aria-haspopup="dialog" aria-controls="mobile-sidebar" @click="menu.showModal()"><IconoAplicacion name="menu" /></button>
-        <label v-if="showSearch" class="dashboard-search"><IconoAplicacion name="search" /><span class="sr-only">{{ searchLabel }}</span><input :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)"></label>
+        <label v-if="showSearch" id="topbar-search" v-show="!compactAppBar || searchExpanded" class="dashboard-search">
+          <IconoAplicacion name="search" />
+          <span class="sr-only">{{ searchLabel }}</span>
+          <input ref="searchInput" :value="search" type="search" maxlength="100" :placeholder="searchPlaceholder" :aria-label="searchLabel" @input="emit('update:search',$event.target.value)" @keydown.esc="compactAppBar && toggleSearch()">
+        </label>
         <div class="topbar-actions">
+          <button v-if="compactAppBar && showSearch" ref="searchButton" type="button" class="icon-button" :aria-label="searchExpanded ? 'Ocultar búsqueda' : searchLabel" :aria-expanded="searchExpanded" aria-controls="topbar-search" @click="toggleSearch">
+            <IconoAplicacion :name="searchExpanded ? 'close' : 'search'" />
+            <span v-if="search && !searchExpanded" class="sr-only"> (filtro activo)</span>
+          </button>
           <!-- Usa el componente NotificacionesCampana para la estructura compartida de las pantallas, con barra superior y menú lateral. -->
           <NotificacionesCampana v-if="canReadInventory" @unread-count="unreadNotifications=$event" />
           <!-- Usa el componente BotonModoOscuro para la estructura compartida de las pantallas, con barra superior y menú lateral. -->
           <BotonModoOscuro />
           <details class="profile-menu">
             <summary :aria-label="`Opciones de ${session.usuario.nombre}`">
-              <strong class="profile-name">{{ session.usuario.nombre }}</strong>
-              <IconoAplicacion name="chevron" />
+              <span v-if="compactAppBar" class="app-profile-initials" aria-hidden="true">{{ profileInitials }}</span>
+              <template v-else>
+                <strong class="profile-name">{{ session.usuario.nombre }}</strong>
+                <IconoAplicacion name="chevron" />
+              </template>
             </summary>
-            <div class="profile-popover"><strong>{{ session.usuario.identificador }}</strong><small>{{ session.empresa }}</small><NuxtLink v-if="canPreviewInventory" to="/configuracion" class="profile-settings-link" @click="event=>event.currentTarget.closest('details')?.removeAttribute('open')"><IconoAplicacion name="settings" />Configuración</NuxtLink><button :disabled="leaving" @click="signOut"><IconoAplicacion name="logout" />{{ leaving ? 'Cerrando…' : 'Cerrar sesión' }}</button><p v-if="logoutError" role="alert">{{ logoutError }}</p></div>
+            <div class="profile-popover"><strong>{{ compactAppBar ? session.usuario.nombre : session.usuario.identificador }}</strong><small v-if="compactAppBar">{{ session.usuario.identificador }}</small><small>{{ session.empresa }}</small><NuxtLink v-if="canPreviewInventory" to="/configuracion" class="profile-settings-link" @click="event=>event.currentTarget.closest('details')?.removeAttribute('open')"><IconoAplicacion name="settings" />Configuración</NuxtLink><button :disabled="leaving" @click="signOut"><IconoAplicacion name="logout" />{{ leaving ? 'Cerrando…' : 'Cerrar sesión' }}</button><p v-if="logoutError" role="alert">{{ logoutError }}</p></div>
           </details>
         </div>
       </header>
+      <div v-if="archiveFailed" class="pdf-archive-notice" role="alert">
+        No se pudo guardar una copia del PDF en el servidor.
+        <button type="button" class="text-button" @click="dismissArchiveNotice">Cerrar aviso</button>
+      </div>
       <slot />
     </div>
   </div>
@@ -239,4 +289,93 @@ async function signOut(){
 .compact-navigation .mobile-menu-button {
   display: grid;
 }
+.dashboard-topbar.app-topbar {
+  --topbar-control-size: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-height: 52px;
+  padding-block: max(3px, env(safe-area-inset-top)) 3px;
+  padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+}
+.app-topbar .mobile-menu-button { justify-self: start; }
+.app-topbar .topbar-actions { gap: 4px; }
+.app-topbar :deep(.icon-button) {
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+}
+.app-topbar :deep(.notification-badge) {
+  top: 8px;
+  right: 8px;
+  min-width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  font-size: 0;
+}
+.app-topbar .dashboard-search {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 44px;
+  max-width: none;
+  margin: 0;
+}
+.app-topbar .dashboard-search input { font-size: 16px; }
+.app-topbar .profile-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+}
+.app-profile-initials {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ed17271a;
+  color: #b91b2a;
+  font-size: 13px;
+  font-weight: 750;
+}
+html[data-theme="dark"] .app-profile-initials { color: #ff9ca6; }
+.app-topbar .profile-popover {
+  top: calc(100% + 8px);
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+}
+.app-topbar .profile-popover :is(button, a) { min-height: 44px; }
+.compact-android-app .mobile-navigation :deep(.sidebar-content) {
+  padding-block-start: 0;
+}
+.compact-android-app .mobile-navigation :deep(.sidebar-brand) {
+  display: flex;
+  align-items: center;
+  min-height: 66px;
+  padding: env(safe-area-inset-top) 52px 0 16px;
+  margin-block-end: 8px;
+}
+.compact-android-app .mobile-navigation :deep(.dashboard-nav) { gap: 2px; }
+.compact-android-app .mobile-navigation :deep(.nav-item),
+.compact-android-app .mobile-navigation :deep(.nav-children > a),
+.compact-android-app .mobile-navigation :deep(.nav-children > button) {
+  min-height: 44px;
+  padding-block: 7px;
+}
+.compact-android-app .mobile-navigation :deep(.branch-status) { margin-block-start: 12px; }
+.android-phone-sidebar :deep(.dashboard-nav .nav-item) {
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.android-phone-sidebar :deep(.dashboard-nav .nav-children > :is(a, button)) {
+  font-size: .9375rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+.android-phone-sidebar :deep(.dashboard-nav svg) { flex-shrink: 0; }
+.android-phone-sidebar :deep(.dashboard-nav .nav-count) { font-size: .75rem; }
+.android-phone-sidebar :deep(.branch-status strong) { font-size: .875rem; }
+.android-phone-sidebar :deep(.branch-status small) { font-size: .8125rem; }
 </style>

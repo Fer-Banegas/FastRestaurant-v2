@@ -1233,7 +1233,7 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   font-weight: 400;
 }
 .entry-review-table tbody tr:last-child td { border-bottom: 0; }
-:global(html:not([data-theme=dark])) .entry-review-summary{--entry-review-border:#cbd5e1}
+html:not([data-theme=dark]) .entry-review-summary{--entry-review-border:#cbd5e1}
 /* Ajusta los colores y bordes, el tamaño y el espacio de «inventario · entrada». */
 .inventory-entry-main:not(.entry-compact-capture) .entry-review-note{
   color:inherit;
@@ -1433,7 +1433,7 @@ const { page: reviewPage, pages: reviewPages, visible: reviewRows } = usePagedLi
   --receipt-action-border:#a8c4ea;
   --receipt-action-hover:#d4e5ff;
 }
-:global(html[data-theme="dark"]) .entry-receipt-pdf {
+html[data-theme="dark"] .entry-receipt-pdf {
   --receipt-action-ink:#c4ddff;
   --receipt-action-bg:#273e5f;
   --receipt-action-border:#587fb2;

@@ -367,6 +367,7 @@ async function downloadLossReceipt(loss, preview = false) {
    ? ['Total de la baja',inventoryMoney(total)]
    : ['Total parcial · faltan costos',missingCosts===records.length?'Sin costos registrados':inventoryMoney(total)]
   const blob = await inventoryTablePdf({
+    archiveSection: 'inventario-bajas',
    title:loss.ubicacion ? `${title} - ${loss.ubicacion}` : title,
    details:[
     `Folio: ${loss.codigo}`, `Sucursal: ${session.value.sucursal.nombre}`,
@@ -543,7 +544,7 @@ const historyMetrics = computed(() => {
               <colgroup><col class="loss-col-item"><col class="loss-col-balance"><col v-if="showLotCosts" class="loss-col-cost"><col></colgroup>
               <thead class="sr-only"><tr><th scope="col">Lote</th><th scope="col">Saldo actual</th><th v-if="showLotCosts" scope="col">Costo del lote</th><th scope="col">Cantidad a retirar</th></tr></thead>
               <tbody>
-               <tr v-for="lot in product.lots" :key="lot.id" class="loss-lot">
+               <tr v-for="lot in product.lots" :key="lot.id" class="loss-lot" :class="{ 'is-selected': lot.id in quantities }">
                 <th scope="row">
                  <label class="loss-lot-check"><input type="checkbox" :checked="(lot.id in quantities)" :disabled="!selectable(lot)" @change="changeLotSelection(lot,$event)" /><span>{{ lot.lote }}</span></label>
                  <small :class="{ 'loss-expired': lot.vencido }">{{ lot.vencimiento ? (lot.vencido?'Venció el ':'Vence ')+lot.vencimiento.split('-').reverse().join('/') : 'Sin vencimiento' }}</small>
@@ -903,7 +904,11 @@ const historyMetrics = computed(() => {
   font: inherit;
   font-size: 16px;
 }
-.loss-table-heading input { width: min(100%, 360px); }
+.loss-main .loss-table-heading input {
+  width: min(100%, 360px);
+  background: var(--loss-search-background, #fff);
+  border-color: var(--loss-input-border, #a5b3c7);
+}
 .loss-table-heading { display:grid; gap:6px; margin-bottom:10px; }
 .loss-table-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .loss-table-tools button { max-width:100%; white-space:normal; }
@@ -928,9 +933,9 @@ const historyMetrics = computed(() => {
   overflow-wrap: anywhere;
   font-size: 14px;
 }
-.loss-table thead th { background: var(--loss-surface); }
+.loss-main .loss-table thead th { background: var(--loss-table-heading-background, #e9eef6); }
 .loss-table :is(th,td):nth-child(-n+3), .loss-table .loss-quantity-hint, .loss-lot td input { font-size: 16.1px; }
-.loss-lot input[readonly] { cursor: default; background: transparent; }
+.loss-lot input[readonly] { cursor: default; }
 .loss-table small { display: block; margin-top: 4px; }
 .loss-lots-toggle { display: grid; width: 100%; gap: 5px; text-align: start; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; min-height: 44px; }
 .loss-product-label { display: grid; grid-template-columns: minmax(0, min(52%, 10rem)) auto; align-items: start; justify-items: start; gap: 8px; }
@@ -947,18 +952,36 @@ const historyMetrics = computed(() => {
 .loss-lots-caption { display: flex; align-items: center; gap: 4px; color: var(--loss-blue); font-size: 15px; }
 .loss-lots-toggle svg { width: 14px; height: 14px; }
 .loss-lots-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-.loss-lot { background: color-mix(in srgb, var(--loss-surface) 75%, transparent); }
+.loss-main .loss-table .loss-lot > :is(th, td) {
+  background: transparent;
+}
+.loss-main .loss-table .loss-lot.is-selected > :is(th, td) {
+  background: var(--loss-surface);
+}
+.loss-lot.is-selected > th {
+  box-shadow: inset 3px 0 var(--loss-lot-selected-accent, #345c93);
+}
 .loss-lot-check { display: flex; gap: 8px; align-items: start; min-height: 30px; }
 .loss-lot-check input { flex: none; width: 20px; height: 20px; accent-color: #ed142c; }
 .loss-lot .loss-expired { color: var(--loss-warning); font-size: 14px; }
 .loss-quantity { display: flex; align-items: center; gap: 8px; font-size: 16.1px; }
-.loss-lot .loss-quantity input {
+.loss-main .loss-lot .loss-quantity input {
   width: max(52px, calc(var(--quantity-length) * 1ch + 24px));
   min-width: 0;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  background: var(--loss-quantity-background, #fff);
+  border-color: var(--loss-input-border, #a5b3c7);
 }
-.loss-select-all { min-height: 34px; padding: 5px 9px; font-size: 12px; }
+.loss-main .loss-select-all {
+  min-height: 34px;
+  padding: 5px 9px;
+  border-color: var(--loss-input-border, #a5b3c7);
+  background: transparent;
+  color: var(--loss-blue);
+  font-size: 12px;
+}
+.loss-main .loss-select-all:not(:disabled):hover { background: var(--loss-surface); }
 @media (any-pointer: coarse) {
  .loss-select-all { min-height: 44px; }
 }
@@ -1176,12 +1199,13 @@ html[data-theme="dark"] .loss-main {
   --loss-surface: #273344;
   --loss-blue: #aacdff;
   --loss-warning: #ff9aab;
-  --loss-lot-background: #242d3d;
-  --loss-lot-hover: #303d52;
+  --loss-search-background: #1c2230;
+  --loss-table-heading-background: #303440;
+  --loss-quantity-background: #151b28;
+  --loss-input-border: #62738c;
+  --loss-lot-selected-accent: #8ab7f2;
   color-scheme: dark;
 }
-html[data-theme="dark"] .loss-main .loss-lot > :is(th, td) { background: var(--loss-lot-background); }
-html[data-theme="dark"] .loss-main .loss-lot:hover > :is(th, td) { background: var(--loss-lot-hover); }
 html[data-theme="dark"] .loss-main :is(.loss-table-heading input, .loss-lot td input)::placeholder {
   color: var(--loss-muted);
   opacity: 1;

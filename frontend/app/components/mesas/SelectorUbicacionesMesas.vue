@@ -40,4 +40,17 @@ defineEmits(['select'])
 .table-location-count { flex:none; padding:2px 7px; border-radius:20px; background:#ffffff30; }
 .table-location-options button[aria-pressed="true"] { background:#d9162a; color:#fff; }
 html[data-theme="dark"] .table-location-options button[aria-pressed="false"] { background:#1e2a3c; color:#e6edf8; }
+.compact-android-app .table-location-options {
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.compact-android-app .table-location-options button {
+  flex: 0 0 auto;
+  gap: 5px;
+  padding-inline: 8px;
+}
+.compact-android-app .table-location-options button:focus-visible { outline-offset: -3px; }
 </style>

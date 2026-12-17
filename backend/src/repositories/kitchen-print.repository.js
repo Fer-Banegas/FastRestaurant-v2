@@ -90,12 +90,37 @@ export async function buildPrintSnapshot(client, s, draft, result) {
 /* Prepara los datos de cocina, impresión que usa esta operación. */
 export async function enqueueKitchenPrint(client, s, operation, target, key, order) {
   if (!routeConfigured(s, target)) return false;
-  const bytes = Buffer.from(kitchenEscPos(order, target));
+  return enqueueKitchenBytes(client, s, operation, target, key, kitchenEscPos(order, target));
+}
+
+async function enqueueKitchenBytes(client, s, operation, target, key, content) {
+  const bytes = Buffer.from(content);
   if (bytes.length > 65536) return false;
   await client.query(`INSERT INTO cola_comandas_lan (empresa_id,sucursal_id,usuario_id,operacion,destino,clave,contenido)
     VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (empresa_id,sucursal_id,usuario_id,operacion,destino,clave) DO NOTHING`,
   [...scope(s), operation, target, key, bytes]);
   return true;
+}
+
+export async function queueHistoricalKitchenCopy(s, orderId, commandId, key, lines) {
+  if (!routeConfigured(s, 'kitchen')) {
+    throw new ReceiptError(409, 'Configura la estación de Cocina para imprimir esta comanda.');
+  }
+  const { rows: [origin] } = await pool.query(`SELECT b.operacion, b.usuario_id
+    FROM comandas c
+    JOIN borradores_pedido b ON (b.empresa_id,b.sucursal_id,b.usuario_id,b.operacion)
+      =(c.empresa_id,c.sucursal_id,c.enviado_por,c.clave_operacion)
+    WHERE (c.empresa_id,c.sucursal_id,c.pedido_id,c.id)=($1,$2,$3,$4) AND b.estado='finalizado'`,
+  [s.empresa_id, s.sucursal_id, orderId, commandId]);
+  if (!origin) throw new ReceiptError(409, 'La comanda no tiene un origen compatible con la cola de Cocina.');
+
+  // La referencia de la cola conserva el borrador y su usuario original.
+  const source = { ...s, usuario_id: origin.usuario_id };
+  if (!await enqueueKitchenBytes(pool, source, origin.operacion, 'kitchen', key,
+    encodeTicketLines(['COPIA - REIMPRESION', ...lines]))) {
+    throw new ReceiptError(409, 'La comanda excede el tamaño máximo de impresión.');
+  }
+  return { queued: true };
 }
 
 /* Solicita los datos que corresponden a cocina, impresión. */

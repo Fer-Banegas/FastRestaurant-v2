@@ -3,6 +3,7 @@
 import {notificationPopoverPlacement} from '~/utils/notificationPopoverPlacement.js'
 const {data,pending,error,refresh,unreadCount,filter,filters,filtered,markRead,markAll,destination}=useInventoryNotifications()
 const emit=defineEmits(['unread-count'])
+const androidPhone = useAndroidPhone()
 watch(unreadCount,count=>emit('unread-count',count),{immediate:true})
 const bellIcon=ref(null)
 let bellAnimation, foldAnimation, knownIds
@@ -103,15 +104,15 @@ watch(()=>route.fullPath,()=>{close();refresh()})
   <span ref="bellIcon" class="notification-bell-icon" aria-hidden="true"><IconoAplicacion name="bell" /></span>
   <span v-if="unreadCount" class="notification-badge">{{ unreadCount>99?'99+':unreadCount }}</span>
  </button>
- <div id="notification-preview" ref="panel" popover="auto" class="notification-popover" :style="placement" aria-labelledby="notification-preview-title" @beforetoggle="beforeChanged" @toggle="changed">
+ <div id="notification-preview" ref="panel" popover="auto" class="notification-popover" :class="{ 'notification-popover-compact': androidPhone }" :style="placement" aria-labelledby="notification-preview-title" @beforetoggle="beforeChanged" @toggle="changed">
   <header>
-   <span class="notification-header-icon"><IconoAplicacion name="bell" /></span>
+   <span v-if="!androidPhone" class="notification-header-icon"><IconoAplicacion name="bell" /></span>
    <div><h2 id="notification-preview-title">Notificaciones</h2><p>{{ unreadCount }} sin leer</p></div>
-   <button type="button" class="notification-read-all" :disabled="!unreadCount" @click="markAll">Marcar todas como leídas</button>
+   <button v-if="unreadCount > 0" type="button" class="notification-read-all" @click="markAll">Marcar todas como leídas</button>
   </header>
   <p v-if="error" class="notification-state" role="alert">No se pudieron actualizar las alertas. <button type="button" @click="refresh()">Reintentar</button></p>
   <p v-else-if="pending && !data" class="notification-state" role="status">Consultando notificaciones…</p>
-  <ListaNotificacionesInventario v-else v-model="filter" :items="preview" :filters="filters" :destination="destination" @select="select" />
+  <ListaNotificacionesInventario v-else v-model="filter" :items="preview" :filters="filters" :destination="destination" :compact="androidPhone" @select="select" />
   <!-- Zona inferior con las acciones que se usan después de revisar esta sección. -->
   <footer>
    <NuxtLink to="/notificaciones" @click="close">Ver todas las notificaciones <span aria-hidden="true">→</span></NuxtLink>
@@ -202,6 +203,9 @@ watch(()=>route.fullPath,()=>{close();refresh()})
 .notification-header-icon svg { width:22px; height:22px; }
 .notification-read-all { margin-inline-start:auto; padding:5px 4px; min-height:44px; border:0; background:none; color:var(--notice-link); font:inherit; font-size:12px; font-weight:700; }
 .notification-read-all:disabled { opacity:.55; }
+.notification-popover-compact header { flex-direction:column; align-items:flex-start; gap:0; padding-block-end:2px; }
+.notification-popover-compact header p { font-size:12.6px; }
+.notification-popover-compact .notification-read-all { margin-inline-start:0; padding-inline:0; }
 .notification-popover footer{flex:none;border-top:1px solid var(--notice-border)}.notification-popover footer a{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 12px;text-decoration:none;color:var(--notice-link);font-size:14px;font-weight:700;min-height:44px;box-sizing:border-box}.notification-popover footer a:hover{background:#2864b80a}.notification-popover :is(a,button):focus-visible,.notification-bell:focus-visible{outline:2px solid #2864b8;outline-offset:-3px}
 .notification-state{padding:12px 10px;margin:0;color:var(--notice-muted);font-size:13px}.notification-state button{background:none;border:0;color:var(--notice-link);font:inherit;text-decoration:underline;cursor:pointer;min-height:44px}/* Ajusta el aspecto de «notificación». */ .notification-empty{text-align:center}.notification-empty>svg{display:block;width:28px;height:28px;margin:0 auto 10px}.notification-empty strong{display:block;color:var(--notice-text)}.notification-empty p{margin:5px 0 0}
 </style>

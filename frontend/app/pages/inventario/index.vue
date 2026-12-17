@@ -410,7 +410,7 @@ async function exportHistory(action){
  try{
  if(action==='whatsapp'){window.open('https://wa.me/?text='+encodeURIComponent([title,...details,...records.map(r=>r.join(' · '))].join('\n')),'_blank','noopener,noreferrer');return}
  if(action==='print'){printInventoryHtml(`<html lang="es"><meta charset="utf-8"><style>@page{size:A4 portrait;margin:14mm}body{font:11px Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px;overflow-wrap:anywhere}thead{display:table-header-group}</style><h1>${title}</h1>${details.map(d=>`<p>${escape(d)}</p>`).join('')}<table><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${records.map(r=>`<tr>${r.map(c=>`<td>${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></html>`);return}
- const blob=await inventoryTablePdf({title,details,columns,records,widths:[230,150,170,160,70,130,100],footer:'FastRestaurant · Historial de recepciones'})
+ const blob=await inventoryTablePdf({title,details,columns,records,archiveSection:'inventario-ingresos',widths:[230,150,170,160,70,130,100],footer:'FastRestaurant · Historial de recepciones'})
  if(action==='share'&&navigator.canShare?.({files:[new File([blob],'Ingresos-inventario.pdf',{type:'application/pdf'})]})){await navigator.share({title,files:[new File([blob],'Ingresos-inventario.pdf',{type:'application/pdf'})]});return}
  downloadStatus(blob,'Ingresos-inventario.pdf')
  if(action==='share')historyExportError.value='PDF descargado. Puedes adjuntarlo manualmente en WhatsApp u otra aplicación.'
