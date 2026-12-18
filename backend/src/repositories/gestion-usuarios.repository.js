@@ -46,6 +46,20 @@ export function crearRepositorioGestionUsuarios(cliente) {
       );
       return fila.resultado;
     },
+    async consultarAcceso(contexto, objetivo) {
+      const { rows: [fila] } = await consultarBase(
+        'SELECT public.consultar_acceso_gestion_usuario($1, $2, $3) AS resultado',
+        [contexto.token, contexto.sucursal, objetivo],
+      );
+      return fila.resultado;
+    },
+    async modificarAcceso(contexto, objetivo, version, operacion, roles) {
+      const { rows: [fila] } = await consultarBase(
+        'SELECT public.modificar_acceso_gestion_usuario($1, $2, $3, $4, $5, $6) AS resultado',
+        [contexto.token, contexto.sucursal, objetivo, version, operacion, roles],
+      );
+      return fila.resultado;
+    },
     async guardar(contexto, objetivo, version, datos) {
       // Una sentencia contiene la autorización, escritura y auditoría en la misma transacción.
       const { rows: [fila] } = await consultarBase(

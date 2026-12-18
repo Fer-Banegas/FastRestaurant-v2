@@ -1,3 +1,4 @@
+import { matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne las operaciones sobre las ubicaciones de inventario. */
 import { compatibleConservation, conservationEnforced, conservationError, validConservationType } from '../services/inventory-conservation.js';
 import { nextInventoryFolio } from './inventory-folio.repository.js';
@@ -13,7 +14,7 @@ const fingerprint=rows=>hash(rows.map(r=>[r.id,r.version,r.cantidad,r.cantidad_r
 const scope=s=>[s.empresa_id,s.sucursal_id];
 async function authorize(c,s){
  const identity=(await c.query('select current_database() db,current_user usuario')).rows[0];
- if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')fail(403,'Gestión habilitada únicamente en test.');
+ if(!matchesCapability('inventory', identity.db, identity.usuario))fail(403,'Gestión habilitada para este entorno.');
  const permission=await c.query("select public.usuario_tiene_permiso($1,$2,$3,'inventario.ubicaciones.gestionar') allowed",[...scope(s),s.usuario_id]);
  if(!permission.rows[0].allowed)fail(403,'No tienes permiso para gestionar ubicaciones.');
 }

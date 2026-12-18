@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne las reservas de insumos necesarias para preparar los pedidos. */
 import { ReceiptError } from '../services/inventory-receipt.validation.js';
 import { pool } from '../config/database.js';
@@ -9,8 +10,11 @@ const scope = session => [session.empresa_id, session.sucursal_id, session.usuar
 export async function lockOrderInventory(client, session) {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
     ['inventario-recepcion:' + session.empresa_id]);
+  const production = process.env.FASTRESTAURANT_DB_PROFILE === 'production';
+  const branchFilter = production ? ' AND sucursal_id=$2' : '';
   await client.query(`UPDATE apartados_insumos_pedido SET cerrado_en=clock_timestamp(), motivo_cierre='vencido'
-    WHERE empresa_id=$1 AND cerrado_en IS NULL AND vence_en<=clock_timestamp()`, [session.empresa_id]);
+    WHERE empresa_id=$1 AND cerrado_en IS NULL AND vence_en<=clock_timestamp()${branchFilter}`,
+  production ? [session.empresa_id, session.sucursal_id] : [session.empresa_id]);
 }
 
 /* Cierra los datos que corresponden a pedido. */
@@ -86,13 +90,13 @@ export async function renewOrderHolds(client, session, selectionIds) {
 
 /* Libera los datos que corresponden a pedido. */
 export async function releaseExpiredOrderHolds() {
-  if(process.env.DB_NAME!=='fastrestaurant_v2_test')return;
+  if(!hasCapability('orders'))return;
   const client=await pool.connect();
   try{
     /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
     await client.query('BEGIN');
     const {rows:[identity]}=await client.query('SELECT current_database() db,current_user actor');
-    if(identity.db!=='fastrestaurant_v2_test'||identity.actor!=='fastrestaurant_v2_app')throw new Error('Destino no autorizado.');
+    if(!matchesCapability('orders', identity.db, identity.actor))throw new Error('Destino no autorizado.');
     const {rows:companies}=await client.query(`SELECT DISTINCT empresa_id FROM apartados_insumos_pedido
       WHERE cerrado_en IS NULL AND vence_en<=statement_timestamp() ORDER BY empresa_id`);
     await client.query("SELECT set_config('app.motivo','Vencimiento del apartado de pedido',true)");

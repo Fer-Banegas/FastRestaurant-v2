@@ -1,3 +1,4 @@
+import { hasCapability } from '../config/database-profile.js';
 import { queuePrebillStationTicket } from './kitchen-print.repository.js';
 import { prebillLines, prebillBreakdown, promotionDiscount, seniorBirthDateStatus, seniorDiscount } from '../../../shared/prebill.mjs';
 /* Este archivo reúne el registro del pago completo y la liberación de la mesa. */
@@ -68,7 +69,7 @@ function validate(id, body) {
 /* Confirma el pago completo y guarda sus documentos. Las sesiones antiguas que siguen abiertas se cierran al cobrar. */
 export async function registerCashierPayment(s,id,body,connection) {
   assertCashierScope(s);
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') fail(403,'El registro de cobros solo está habilitado en test.');
+  if (!hasCapability('cashier')) fail(403,'El registro de cobros solo está habilitado para este entorno.');
   const request = validate(id,body);
   const {key,method,details} = request;
   if (body.attachment !== undefined && !['transfer','card'].includes(method)) fail(400,'El comprobante corresponde a un pago con tarjeta o transferencia.');

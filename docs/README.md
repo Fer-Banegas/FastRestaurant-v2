@@ -20,6 +20,7 @@ Vigencia: decisiones expresas del propietario del 23 de octubre de 2026. Consult
 - [Ingreso real de inventario en test](registro_recepciones_inventario_v2.md): captura por filas, presentaciones, lotes/vencimientos, permiso de recepción e ingreso transaccional sin duplicados.
 - [Inventario: lectura de PostgreSQL](inventario_lectura_postgresql_v2.md): resumen y detalle reales de la base activa, con permiso solo del administrador de pruebas; flujos de escritura pendientes.
 - [Inventario: interfaz y formularios](modulo_inventario_visual_v2.md): resumen, insumos/categorías/proveedores locales, carga, revisión y descargas PDF/XLSX de prueba sin modificar existencias.
+- [Gestión de usuarios · Fase 3](gestion_usuarios_fase_3_v2.md): asignaciones, estados, protección del último acceso y ensayo aislado.
 - [Reportes y usuarios/roles: interfaces](reportes_usuarios_visual_v2.md): reportes ilustrativos con filtros/CSV y edición local de personal, roles y sucursales sin cambiar accesos reales.
 - [Configuración e impresoras/dispositivos](configuracion_dispositivos_visual_v2.md): acceso desde perfil y formularios locales, sin conexiones ni impresión real.
 - [Organización de componentes](organizacion_componentes_v2.md): módulos, nombres en español y correspondencia con archivos anteriores.

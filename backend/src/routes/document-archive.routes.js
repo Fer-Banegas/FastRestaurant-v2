@@ -1,3 +1,4 @@
+import { hasCapability } from '../config/database-profile.js';
 import express from 'express';
 import { requireSession } from '../middleware/auth.js';
 import {
@@ -11,7 +12,7 @@ let windowBytes = 0;
 const windowUsers = new Map();
 
 router.post('/:section', requireSession, (req, res, next) => {
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test'
+  if (!hasCapability('pdf-archive')
     || req.get('X-FastRestaurant-Request') !== '1' || !req.is('application/pdf')
     || req.get('Sec-Fetch-Site') === 'cross-site') {
     return res.status(403).json({ message: 'El archivo de PDF no está disponible en esta sesión.' });

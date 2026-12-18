@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne las operaciones sobre los proveedores de inventario. */
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
@@ -10,13 +11,13 @@ export async function listSuppliers(session,connection=pool){
 }
 /* Guarda los datos que corresponden a proveedor. */
 export async function saveSupplier(session,input,connection){
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'La gestión de proveedores está habilitada únicamente en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'La gestión de proveedores está habilitada para este entorno.');
  const client=connection??await pool.connect();
  try{
   if(!connection)await client.query('BEGIN');
   const rows=async(sql,params)=>(await client.query(sql,params)).rows;
   const [identity]=await rows('SELECT current_database() db,current_user usuario');
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   if(!await hasSupplyPermission(rows,session,input.id?'inventario.insumos.editar':'inventario.recibir'))throw new ReceiptError(403,'No tienes permiso para esta operación.');
   // Mismo bloqueo que las altas desde Insumos y Recepción: evita proveedores duplicados concurrentes.
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+session.empresa_id]);

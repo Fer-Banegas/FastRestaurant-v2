@@ -3,7 +3,10 @@ import { hondurasPhoneError, hondurasPhonePattern, isHondurasPhone, sanitizeHond
 /* Este archivo reúne el funcionamiento de usuarios. */
 import {previewStaff,previewRoles,previewAccess} from '~/data/managementPreview'
 /* Configura la página y las comprobaciones que se hacen al entrar. */
-definePageMeta({middleware:['auth','inventory-preview']})
+definePageMeta({
+  // La pantalla se conserva para una entrega posterior junto con la API administrativa.
+  middleware: ['auth', () => navigateTo('/dashboard')],
+})
 /* Define el título que muestra el navegador. */
 useHead({title:'Usuarios y roles | FastRestaurant'})
 const {session}=useAuth()

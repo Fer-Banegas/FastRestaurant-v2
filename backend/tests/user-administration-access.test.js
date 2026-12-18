@@ -47,7 +47,7 @@ test('distingue rechazo de PostgreSQL y oculta los detalles de fallos operativos
 });
 
 test('mantiene sincronizado el catálogo de acciones con la migración candidata', async () => {
-  const sql = await readFile(new URL('../../database/postgresql/migrations/036_fundamentos_gestion_usuarios.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../../database/postgresql/migrations/037_fundamentos_gestion_usuarios.sql', import.meta.url), 'utf8');
   const codigos = Array.from(sql.matchAll(/^  \('(usuarios\.[a-z_]+)',/gm), coincidencia => coincidencia[1]);
   assert.deepEqual(codigos.sort(), Object.values(permisosGestionUsuarios).sort());
   assert.equal((sql.match(/SECURITY DEFINER\nSET search_path = pg_catalog, pg_temp/g) ?? []).length, 2);

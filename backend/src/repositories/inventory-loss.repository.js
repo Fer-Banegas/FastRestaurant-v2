@@ -1,3 +1,4 @@
+import { matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne el registro y la consulta de pérdidas de inventario. */
 import {createHash} from 'node:crypto'
 import {pool} from '../config/database.js'
@@ -26,7 +27,7 @@ async function transaction(session, write, run, connection) {
  try {
   if (!connection) await client.query(write ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
   const {rows:[identity]} = await client.query('SELECT current_database() db,current_user usuario')
-  if (identity.db !== 'fastrestaurant_v2_test' || identity.usuario !== 'fastrestaurant_v2_app') fail(403,'Bajas habilitadas únicamente en test.')
+  if (!matchesCapability('inventory', identity.db, identity.usuario)) fail(403,'Bajas habilitadas para este entorno.')
   const {rows:[access]} = await client.query(`SELECT
    usuario_tiene_permiso($1,$2,$3,'inventario.ver') AS readable,
    usuario_tiene_permiso($1,$2,$3,$4) AS reviewer,

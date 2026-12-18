@@ -1,3 +1,4 @@
+import { hasCapability } from '../config/database-profile.js';
 /* Este archivo reúne las aperturas, arqueos, cierres y cobros recientes de cada turno. */
 import { createHash } from 'node:crypto';
 import { pool } from '../config/database.js';
@@ -50,7 +51,7 @@ const summary = `SELECT t.id,t.caja_id,t.cajero_id,t.estado,t.abierto_en,t.cerra
 /* Verifica el acceso a Caja y limita las operaciones de turnos a la base de pruebas. */
 function requireTest(s) {
   assertCashierScope(s);
-  if (process.env.DB_NAME !== 'fastrestaurant_v2_test') fail(403,'Los turnos de caja están habilitados únicamente en test.');
+  if (!hasCapability('cashier')) fail(403,'Los turnos de caja están habilitados para este entorno.');
 }
 
 /* Consulta las cajas asignadas, los turnos propios, los cierres de la sucursal y los cobros recientes del turno. */

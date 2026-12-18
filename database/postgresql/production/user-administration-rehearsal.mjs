@@ -100,7 +100,8 @@ async function esperarBloqueo(clienteControl, pidBloqueado, pidBloqueante) {
 
 try {
   const [confirmacion, carpetaBin, ...extra] = process.argv.slice(2);
-  const probarFaseDos = extra.length === 1 && extra[0] === '--fase-2';
+  const probarFaseTres = extra.length === 1 && extra[0] === '--fase-3';
+  const probarFaseDos = probarFaseTres || (extra.length === 1 && extra[0] === '--fase-2');
   if (confirmacion !== '--solo-cluster-temporal' || !carpetaBin || (extra.length && !probarFaseDos)) {
     throw new Error('Se requiere --solo-cluster-temporal y el directorio bin de PostgreSQL 18');
   }
@@ -108,15 +109,15 @@ try {
   const ejecutarPg = (nombre, argumentos) => ejecutar(join(bin, nombre), argumentos, { env: entorno });
   assert.match((await ejecutarPg('postgres', ['--version'])).stdout, /PostgreSQL\) 18\./);
   const disponibles = await readMigrations();
-  const migraciones = disponibles.filter(migracion => migracion.version <= '036');
-  assert.equal(migraciones.at(-1).version, '036');
+  const migraciones = disponibles.filter(migracion => migracion.version <= '037');
+  assert.equal(migraciones.at(-1).version, '037');
   const candidata = migraciones.at(-1);
-  const anteriores = migraciones.slice(0, 35);
+  const anteriores = migraciones.slice(0, 36);
   const base = new URL('./baseline-034/', import.meta.url);
   const manifiesto = await readFile(new URL('manifest.json', base));
   const paquete = await readBaseline(fileURLToPath(base), sha256(manifiesto));
 
-  directorio = await mkdtemp(join(tmpdir(), 'fr-usuarios-036-'));
+  directorio = await mkdtemp(join(tmpdir(), 'fr-usuarios-037-'));
   const datos = join(directorio, 'datos');
   const archivoClave = join(directorio, 'clave-efimera');
   const bitacora = join(directorio, 'postgres.log');
@@ -180,10 +181,10 @@ try {
   }));
   await conCliente(perfilMigrador, async cliente => {
     await runProduction(cliente, perfilMigrador, 'install', paquete, anteriores);
-    assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, anteriores)).applied, ['035']);
+    assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, anteriores)).applied, ['035', '036']);
     assert.ok((await runProduction(cliente, perfilMigrador, 'verify', paquete, anteriores)).security.sha256);
   });
-  escenarioOk('001–034 aplicadas por separado y equivalentes a la línea base; 035 instalada y verificada');
+  escenarioOk('001–034 equivalentes a la línea base; 035 y 036 productivas instaladas y verificadas');
 
   const prepararDatos = cliente => comoPropietario(cliente, async c => {
     const crear = async (sql, params) => (await c.query(sql, params)).rows[0].id;
@@ -246,9 +247,9 @@ try {
     const antes = await privilegiosHabituales(cliente);
     const objetosAntes = await privilegiosDeObjetos(cliente);
     const { rows: historialAntes } = await comoPropietario(cliente, c => c.query("SELECT version, archivo, sha256 FROM schema_migrations ORDER BY version"));
-    assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, migraciones)).applied, ['036']);
+    assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, migraciones)).applied, ['037']);
     assert.deepEqual((await runProduction(cliente, perfilMigrador, 'verify', paquete, migraciones)).pending, []);
-    const { rows: historialDespues } = await comoPropietario(cliente, c => c.query("SELECT version, archivo, sha256 FROM schema_migrations WHERE version<'036' ORDER BY version"));
+    const { rows: historialDespues } = await comoPropietario(cliente, c => c.query("SELECT version, archivo, sha256 FROM schema_migrations WHERE version<'037' ORDER BY version"));
     assert.deepEqual(historialDespues, historialAntes);
     const despues = await privilegiosHabituales(cliente);
     const objetosDespues = await privilegiosDeObjetos(cliente);
@@ -270,7 +271,7 @@ try {
       ['reservar_identificadores_de_usuario',true,['search_path=pg_catalog, pg_temp'],owner,true,false,false],
     ]);
   });
-  escenarioOk('036 aplicada, verificada por ejecutor productivo, historial anterior y privilegios del rol habitual intactos');
+  escenarioOk('037 aplicada, verificada por ejecutor productivo, historial anterior y privilegios del rol habitual intactos');
   escenarioOk('propietario, search_path y EXECUTE ajustados; PUBLIC y terceros excluidos');
   await conCliente(perfilRaizProducto, async cliente => {
     const { rows: [acceso] } = await cliente.query(`
@@ -423,12 +424,13 @@ try {
     const { crearRutasGestionUsuarios } = await import('../../../backend/src/routes/gestion-usuarios.routes.js');
     const { crearRepositorioGestionUsuarios } = await import('../../../backend/src/repositories/gestion-usuarios.repository.js');
     const { verifyPassword } = await import('../../../backend/src/security/password.js');
-    escenario = 'migración 037 y privilegios efectivos';
+    escenario = 'migración 038 y privilegios efectivos';
     let rolOperativo;
     await conCliente(perfilMigrador, async cliente => {
       const privilegiosAntes = await privilegiosDeObjetos(cliente);
-      assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, disponibles)).applied, ['037']);
-      assert.deepEqual((await runProduction(cliente, perfilMigrador, 'verify', paquete, disponibles)).pending, []);
+      const hastaFaseDos = disponibles.filter(migracion => migracion.version <= '038');
+      assert.deepEqual((await runProduction(cliente, perfilMigrador, 'apply', paquete, hastaFaseDos)).applied, ['038']);
+      assert.deepEqual((await runProduction(cliente, perfilMigrador, 'verify', paquete, hastaFaseDos)).pending, []);
       const privilegiosDespues = await privilegiosDeObjetos(cliente);
       assert.deepEqual(privilegiosDespues.filter(fila => fila.autorizado), privilegiosAntes.filter(fila => fila.autorizado));
       const { rows: puertas } = await cliente.query(`
@@ -487,7 +489,7 @@ try {
       }
       await rechazar(() => consultar(cliente,tokens[0],sucursalAjena), '42501');
     });
-    escenarioOk('037 aplicada sobre 036, permisos habituales idénticos y ejecución restringida');
+    escenarioOk('038 aplicada sobre 037, permisos habituales idénticos y ejecución restringida');
 
     escenario = 'API HTTP de gestión de usuarios';
     let cuenta;
@@ -609,6 +611,226 @@ try {
       assert.equal(asignaciones,0);
     })));
     escenarioOk('altas concurrentes, rollback completo y auditoría atribuida sin secretos');
+    if (probarFaseTres) {
+      escenario = '039, permisos y datos sintéticos de fase 3';
+      const tokenPar = generarSecreto();
+      const tokenOperativo = generarSecreto();
+      secretosDePrueba.push(tokenPar, tokenOperativo, huella(tokenPar), huella(tokenOperativo));
+      // Forma aceptada por el verificador. Son marcadores sintéticos, sin contraseña asociada.
+      const marcadorScrypt = ['scrypt', '131072', '8', '1', 'a'.repeat(32), 'b'.repeat(128)].join('$');
+      let datosFaseTres;
+      await conCliente(perfilMigrador, async cliente => {
+        const privilegiosAntes = await privilegiosDeObjetos(cliente);
+        assert.deepEqual((await runProduction(cliente,perfilMigrador,'apply',paquete,disponibles)).applied,['039']);
+        assert.deepEqual((await runProduction(cliente,perfilMigrador,'verify',paquete,disponibles)).pending,[]);
+        assert.deepEqual((await privilegiosDeObjetos(cliente)).filter(fila => fila.autorizado),
+          privilegiosAntes.filter(fila => fila.autorizado));
+        await comoPropietario(cliente, async c => {
+          for (const empresaId of [empresa, otraEmpresa]) {
+            await c.query(`INSERT INTO public.permisos(empresa_id,codigo,descripcion)
+              VALUES($1,'dashboard.ver','Inicio sintético'),($1,'ensayo.reservado','Reservado sintético')
+              ON CONFLICT DO NOTHING`,[empresaId]);
+          }
+          await c.query(`INSERT INTO public.roles_permisos(empresa_id,rol_id,permiso_id)
+            SELECT $1,$2,id FROM public.permisos WHERE empresa_id=$1
+              AND codigo IN ('usuarios.asignar','usuarios.cambiar_estado','dashboard.ver')`,[empresa,rol]);
+          await c.query(`INSERT INTO public.roles_permisos(empresa_id,rol_id,permiso_id)
+            SELECT $1,$2,id FROM public.permisos WHERE empresa_id=$1 AND codigo='dashboard.ver'`,[empresa,rolOperativo]);
+
+          async function crearRol(empresaId, codigo) {
+            const { rows:[fila] } = await c.query('INSERT INTO public.roles(empresa_id,codigo,nombre) VALUES($1,$2,$2) RETURNING id',[empresaId,codigo]);
+            return fila.id;
+          }
+          const rolReservado = await crearRol(empresa,'RESERVADO');
+          const rolAjeno = await crearRol(otraEmpresa,'AJENO');
+          await c.query(`INSERT INTO public.roles_permisos(empresa_id,rol_id,permiso_id)
+            SELECT $1,$2,id FROM public.permisos WHERE empresa_id=$1 AND codigo='ensayo.reservado'`,[empresa,rolReservado]);
+          await c.query('UPDATE public.usuarios SET hash_contrasena=$1 WHERE id=$2',[marcadorScrypt,sinPermiso]);
+          await c.query('INSERT INTO public.usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)',
+            [empresa,sucursal,sinPermiso,rol]);
+
+          const { rows:[operativo] } = await c.query(`INSERT INTO public.usuarios
+            (empresa_id,nombre_usuario,nombre_completo,hash_contrasena) VALUES($1,'operativo_fase_tres','Operativo ensayo',$2)
+            RETURNING id`,[empresa,marcadorScrypt]);
+          await c.query('INSERT INTO public.usuarios_sucursales_roles(empresa_id,sucursal_id,usuario_id,rol_id) VALUES($1,$2,$3,$4)',
+            [empresa,sucursal,operativo.id,rolOperativo]);
+          for (const [usuario,token] of [[sinPermiso,tokenPar],[operativo.id,tokenOperativo]]) {
+            await c.query(`INSERT INTO public.sesiones_usuario(empresa_id,sucursal_id,usuario_id,hash_token,expira_en)
+              VALUES($1,$2,$3,$4,clock_timestamp()+interval '30 minutes')`,[empresa,sucursal,usuario,huella(token)]);
+          }
+          datosFaseTres = {rolReservado,rolAjeno,operativo:operativo.id};
+        });
+      });
+
+      const consultaAcceso = async (cliente, usuario, token = tokens[0], sede = sucursal) => {
+        const { rows:[fila] } = await cliente.query('SELECT public.consultar_acceso_gestion_usuario($1,$2,$3) AS ficha',[token,sede,usuario]);
+        return fila.ficha;
+      };
+      const modificarAcceso = async (cliente, ficha, operacion, roles = null, token = tokens[0], sede = sucursal) => {
+        const { rows:[fila] } = await cliente.query('SELECT public.modificar_acceso_gestion_usuario($1,$2,$3,$4,$5,$6) AS ficha',
+          [token,sede,ficha.id,ficha.version,operacion,roles]);
+        return fila.ficha;
+      };
+      for (const perfil of [perfilHabitual, perfilAjeno]) {
+        await conCliente(perfil,c => rechazar(() => consultaAcceso(c,cuenta.id),'42501'));
+        await conCliente(perfil,c => rechazar(() => modificarAcceso(c,cuenta,'asignar_roles',[rolOperativo]),'42501'));
+      }
+
+      escenario = 'asignaciones, alcance, versión y desactivación';
+      await conCliente(perfilAdministrativo, async cliente => {
+        const perfilCuenta = await consultaAcceso(cliente,cuenta.id);
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'preparar_activacion'),'22023');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[rolOperativo,rolOperativo]),'22023');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[datosFaseTres.rolReservado]),'42501');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[datosFaseTres.rolAjeno]),'42501');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[rolOperativo],tokenOperativo),'42501');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[rolOperativo],tokens[4],otraSucursal),'P0002');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[rolOperativo],tokens[0],sucursalAjena),'42501');
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'asignar_roles',[rolOperativo],tokens[0],otraSucursal),'42501');
+        await rechazar(() => modificarAcceso(cliente,{ id: actor, version: 'cualquiera' },'asignar_roles',[rol]),'42501');
+        await rechazar(() => cliente.query('UPDATE public.usuarios_sucursales_roles SET activo=true'),'42501');
+        await rechazar(() => cliente.query('UPDATE public.usuarios_pendientes_alta SET preparado_en=now()'),'42501');
+        await rechazar(() => cliente.query('SELECT public.puede_delegar_rol_usuario(null,null,null,null)'),'42501');
+
+        const asignada = await modificarAcceso(cliente,perfilCuenta,'asignar_roles',[rolOperativo]);
+        assert.deepEqual(asignada.roles,[rolOperativo]);
+        assert.equal(asignada.activo,false);
+        await rechazar(() => modificarAcceso(cliente,perfilCuenta,'retirar_sucursal'),'40001');
+        const preparada = await modificarAcceso(cliente,asignada,'preparar_activacion');
+        assert.equal(preparada.activacion_preparada,true);
+        assert.equal(preparada.activo,false);
+        assert.equal((await consultaAcceso(cliente,cuenta.id)).activacion_preparada,true);
+        const retirada = await modificarAcceso(cliente,preparada,'retirar_sucursal');
+        assert.deepEqual(retirada.roles,[]);
+        assert.equal((await consultaAcceso(cliente,cuenta.id)).activacion_preparada,false);
+
+        const fichaPar = await consultaAcceso(cliente,sinPermiso);
+        await rechazar(() => modificarAcceso(cliente,fichaPar,'retirar_sucursal'),'P0038');
+        assert.deepEqual(await consultaAcceso(cliente,sinPermiso),fichaPar);
+        const fichaOperativa = await consultaAcceso(cliente,datosFaseTres.operativo);
+        const desactivada = await modificarAcceso(cliente,fichaOperativa,'desactivar');
+        assert.equal(desactivada.activo,false);
+        const { authenticate } = await import('../../../backend/src/services/auth.service.js');
+        assert.equal(await authenticate(tokenOperativo),null);
+
+        const aplicacion = express();
+        aplicacion.use(express.json());
+        aplicacion.use('/api/administracion', crearRutasGestionUsuarios({repositorio:crearRepositorioGestionUsuarios(cliente)}));
+        const servidor = aplicacion.listen(0,localhost);
+        await new Promise((resolver,rechazar) => { servidor.once('listening',resolver); servidor.once('error',rechazar); });
+        const ruta = 'http://' + localhost + ':' + servidor.address().port + '/api/administracion/usuarios/' + cuenta.id;
+        const headers = { Cookie:'fr_session=' + tokens[0], 'Content-Type':'application/json', 'X-FastRestaurant-Request':'1' };
+        async function pedir(sufijo, metodo, estado, datos) {
+          const respuesta = await fetch(ruta + sufijo,{method:metodo,headers,body:JSON.stringify(datos)});
+          assert.equal(respuesta.status,estado,metodo+' '+sufijo);
+          return respuesta.json();
+        }
+        try {
+          const acceso = await pedir('/acceso','GET',200);
+          const reasignada = await pedir('/roles','PUT',200,{version:acceso.version,roles:[rolOperativo]});
+          const lista = await pedir('/preparar-activacion','POST',200,{version:reasignada.version});
+          assert.equal(lista.activo,false);
+          const sinAcceso = await pedir('/acceso','DELETE',200,{version:lista.version});
+          assert.deepEqual(sinAcceso.roles,[]);
+          const inactiva = await pedir('/desactivar','POST',200,{version:sinAcceso.version});
+          assert.equal(inactiva.activo,false);
+        } finally {
+          await new Promise(resolver => servidor.close(resolver));
+        }
+      });
+      escenario = 'inicio concurrente con la retirada de acceso';
+      const claveNuevaSesion = generarSecreto();
+      const hashNuevaSesion = huella(claveNuevaSesion);
+      secretosDePrueba.push(claveNuevaSesion,hashNuevaSesion);
+      await conCliente(perfilMigrador,c => comoPropietario(c,async cliente => {
+        // Restablece solo la cuenta sintética para ensayar otra carrera independiente.
+        await cliente.query('UPDATE public.usuarios SET activo=true WHERE id=$1',[datosFaseTres.operativo]);
+      }));
+      await conCliente(perfilAdministrativo, administracion =>
+        conCliente(perfilHabitual, ingreso => conCliente(perfilRaizProducto, async vigilar => {
+          const fichaOperativa = await consultaAcceso(administracion,datosFaseTres.operativo);
+          await administracion.query('BEGIN');
+          try {
+            await modificarAcceso(administracion,fichaOperativa,'retirar_sucursal');
+            const apertura = rechazar(() => transaction(ingreso,async () => {
+              await ingreso.query("SELECT set_config('app.usuario_id',$1,true)",[fichaOperativa.id]);
+              await ingreso.query(`INSERT INTO public.sesiones_usuario(empresa_id,sucursal_id,usuario_id,hash_token,expira_en)
+                VALUES($1,$2,$3,$4,clock_timestamp()+interval '30 minutes')`,
+              [empresa,sucursal,fichaOperativa.id,hashNuevaSesion]);
+            }),'P0039');
+            apertura.catch(() => {});
+            await esperarBloqueo(vigilar,ingreso.processID,administracion.processID);
+            await administracion.query('COMMIT');
+            await apertura;
+            const { rows:[fila] } = await vigilar.query('SELECT count(*)::int AS total FROM public.sesiones_usuario WHERE hash_token=$1',[hashNuevaSesion]);
+            assert.equal(fila.total,0);
+          } finally {
+            await administracion.query('ROLLBACK');
+          }
+        })));
+      const sesionAntesDelRetiro = generarSecreto();
+      const hashAntesDelRetiro = huella(sesionAntesDelRetiro);
+      secretosDePrueba.push(sesionAntesDelRetiro,hashAntesDelRetiro);
+      await conCliente(perfilAdministrativo, cliente => conCliente(perfilHabitual, ingreso =>
+        conCliente(perfilRaizProducto, async vigilar => {
+          const retirada = await consultaAcceso(cliente,datosFaseTres.operativo);
+          const restablecida = await modificarAcceso(cliente,retirada,'asignar_roles',[rolOperativo]);
+          await ingreso.query('BEGIN');
+          try {
+            await ingreso.query("SELECT set_config('app.usuario_id',$1,true)",[restablecida.id]);
+            await ingreso.query(`INSERT INTO public.sesiones_usuario(empresa_id,sucursal_id,usuario_id,hash_token,expira_en)
+              VALUES($1,$2,$3,$4,clock_timestamp()+interval '30 minutes')`,
+            [empresa,sucursal,restablecida.id,hashAntesDelRetiro]);
+            const retiro = modificarAcceso(cliente,restablecida,'retirar_sucursal');
+            retiro.catch(() => {});
+            await esperarBloqueo(vigilar,cliente.processID,ingreso.processID);
+            await ingreso.query('COMMIT');
+            await retiro;
+            const { rows:[fila] } = await vigilar.query(
+              'SELECT revocada_en IS NOT NULL AS revocada FROM public.sesiones_usuario WHERE hash_token=$1',[hashAntesDelRetiro],
+            );
+            assert.equal(fila.revocada,true);
+          } finally {
+            await ingreso.query('ROLLBACK');
+          }
+        })));
+      escenarioOk('inicio concurrente: la sesión se rechaza o revoca según el orden de los bloqueos');
+      escenarioOk('cinco endpoints, autoelevación, delegación, alcance, versiones y alta inactiva verificados');
+
+      escenario = 'protección concurrente del último administrador';
+      await conCliente(perfilMigrador,c => comoPropietario(c,cliente =>
+        cliente.query('UPDATE public.usuarios SET hash_contrasena=$1 WHERE id=$2',[marcadorScrypt,actor])));
+      await conCliente(perfilAdministrativo,primero => conCliente(perfilAdministrativo,segundo => conCliente(perfilRaizProducto,async vigilar => {
+        const fichaPar = await consultaAcceso(primero,sinPermiso);
+        const fichaActor = await consultaAcceso(segundo,actor,tokenPar);
+        await primero.query('BEGIN');
+        try {
+          await modificarAcceso(primero,fichaPar,'retirar_sucursal');
+          const contraria = rechazar(() => modificarAcceso(segundo,fichaActor,'retirar_sucursal',null,tokenPar),'42501');
+          contraria.catch(() => {});
+          await esperarBloqueo(vigilar,segundo.processID,primero.processID);
+          await primero.query('COMMIT');
+          await contraria;
+        } finally {
+          await primero.query('ROLLBACK');
+        }
+
+        const { rows:[estado] } = await vigilar.query(`SELECT
+          public.es_administrador_valido_usuario($1,$2,$3) AS queda_admin,
+          (SELECT revocada_en IS NOT NULL FROM public.sesiones_usuario WHERE hash_token=$4) AS revocada,
+          (SELECT count(*)::int FROM public.auditoria_eventos
+            WHERE usuario_id=$3 AND sesion_id IS NOT NULL AND motivo='usuarios.retirar_sucursal'
+              AND entidad='usuarios_sucursales_roles' AND NOT (datos_nuevos->>'activo')::boolean) AS auditoria`,
+        [empresa,sucursal,actor,huella(tokenPar)]);
+        assert.equal(estado.queda_admin,true);
+        assert.equal(estado.revocada,true);
+        assert.ok(estado.auditoria >= 2);
+        const { authenticate } = await import('../../../backend/src/services/auth.service.js');
+        assert.equal(await authenticate(tokenPar),null);
+      })));
+      escenarioOk('retiros concurrentes serializados, último acceso preservado, rollback y revocación auditados');
+    }
+
   }
 
   escenario = 'registro sin secretos';

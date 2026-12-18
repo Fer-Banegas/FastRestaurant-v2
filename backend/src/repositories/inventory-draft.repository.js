@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne la sincronización y recuperación de borradores de inventario. */
 import {pool} from '../config/database.js';
 import {ReceiptError} from '../services/inventory-receipt.validation.js';
@@ -42,12 +43,12 @@ export function validateDraft(body,location){
 }
 /* Abre una transacción para agrupar los cambios y revertirlos juntos si falla uno de los pasos. */
 async function transaction(s,fn,connection){
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Borradores habilitados únicamente en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'Borradores habilitados para este entorno.');
  const c=connection??await pool.connect();
  try{
   if(!connection)await c.query('BEGIN');
   const identity=(await c.query('select current_database() db,current_user usuario')).rows[0];
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   const permission=await c.query(`SELECT 1 FROM usuarios_sucursales_roles a JOIN usuarios u ON (u.empresa_id,u.id)=(a.empresa_id,a.usuario_id) AND u.activo JOIN roles r ON (r.empresa_id,r.id)=(a.empresa_id,a.rol_id) AND r.activo JOIN roles_permisos rp ON (rp.empresa_id,rp.rol_id)=(r.empresa_id,r.id) JOIN permisos p ON (p.empresa_id,p.id)=(rp.empresa_id,rp.permiso_id) WHERE a.empresa_id=$1 AND a.sucursal_id=$2 AND a.usuario_id=$3 AND a.activo AND p.codigo='inventario.recibir'`,scope(s));
   if(!permission.rowCount)throw new ReceiptError(403,'No tienes permiso para gestionar borradores de recepción.');
   // Solo descarta contenido temporal del propietario; nunca ejecuta bajas de inventario.

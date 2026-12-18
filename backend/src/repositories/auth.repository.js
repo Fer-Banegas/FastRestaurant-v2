@@ -42,7 +42,16 @@ export async function createSession(user,branch,hash,hours,ip,device) {
       [user.empresa_id,branch.id,user.id,hash,hours,ip,device])).rows[0];
     /* Confirma la transacción después de completar las comprobaciones y escrituras. */
     await client.query('COMMIT');return row;
-  }catch(error){/* Revierte los cambios pendientes cuando la operación falla. */ await client.query('ROLLBACK');throw error;}finally{client.release();}
+  } catch (error) {
+    await client.query('ROLLBACK');
+    // El retiro concurrente de la 038 usa la misma respuesta que un cambio de acceso detectado antes del INSERT.
+    if (error?.code === 'P0039') {
+      return null;
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 /* Prepara los datos de sesión que usa esta operación. */
 export async function revokeSession(session) {

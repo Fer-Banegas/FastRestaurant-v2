@@ -1,5 +1,7 @@
 /* Este archivo reúne el arranque del servidor, la comprobación de PostgreSQL y el cierre ordenado. */
+import { databaseProfile, hasCapability } from './config/database-profile.js';
 import { createServer } from 'node:http';
+import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {assertDatabaseDurability} from './services/database-durability.js';
 
@@ -41,20 +43,21 @@ function shutdown(exitCode = 0) {
 
 async function start() {
   try {
-    process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url)));
+    if (process.env.FASTRESTAURANT_DB_PROFILE !== 'production') process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url)));
   } catch (error) {
     // Un despliegue puede proporcionar el entorno sin archivo local.
     if (error.code !== 'ENOENT') throw new Error('No se pudo cargar backend/.env.');
   }
 
+  const profile = databaseProfile();
+  if (profile.production) {
+    process.env.DB_PORT = String(profile.port);
+    if (hasCapability('pdf-archive') && !isAbsolute(process.env.FASTRESTAURANT_DOCUMENT_ARCHIVE_DIR ?? '')) {
+      throw new Error('El archivo productivo de PDF requiere una ruta absoluta privada.');
+    }
+  }
   for (const name of ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD']) {
     if (!process.env[name]?.trim()) throw new Error(`Falta la variable ${name}.`);
-  }
-  if (!['fastrestaurant_v2_dev', 'fastrestaurant_v2_test'].includes(process.env.DB_NAME)) {
-    throw new Error('Base de datos no autorizada para este proyecto.');
-  }
-  if (process.env.DB_USER !== 'fastrestaurant_v2_app') {
-    throw new Error('Usuario PostgreSQL no autorizado para este proyecto.');
   }
   const port = Number(process.env.PORT ?? 3000);
   const dbPort = Number(process.env.DB_PORT);
@@ -77,6 +80,7 @@ async function start() {
   if (identity.base_de_datos !== process.env.DB_NAME || identity.usuario !== process.env.DB_USER) {
     throw new Error('La identidad de la conexión PostgreSQL no coincide con la configuración.');
   }
+  if (profile.production && identity.production_ready !== true) throw new Error('Esquema productivo no verificado.');
   const { rows } = await pool.query("SELECT current_setting('server_version_num')::integer AS version");
   if (Math.floor(rows[0].version / 10000) !== 18) throw new Error('Se requiere PostgreSQL 18.');
   const durability=(await pool.query("SELECT name,setting FROM pg_settings WHERE name IN ('fsync','full_page_writes','synchronous_commit')")).rows;
@@ -102,7 +106,7 @@ async function start() {
     server.close();
     return;
   }
-  if (identity.base_de_datos === 'fastrestaurant_v2_test') {
+  if (!profile.production && hasCapability('orders')) {
     const { releaseExpiredOrderHolds } = await import('./repositories/order-inventory-hold.repository.js');
     if(stopping)return;
     const sweep = () => {

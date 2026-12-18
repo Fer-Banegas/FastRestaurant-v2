@@ -1,3 +1,4 @@
+import { hasCapability, matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne las consultas y cambios del catálogo de inventario. */
 import {createHash,randomUUID} from 'node:crypto';
 import {pool} from '../config/database.js';
@@ -7,13 +8,13 @@ import {supplyUnitDefinitions} from '../services/inventory-supply-units.js';
 import {createSupply,hasSupplyPermission} from './inventory-supply.repository.js';
 const fail=message=>{throw new ReceiptError(400,message)};
 export async function catalogTransaction(session,permission,work){
- if(process.env.DB_NAME!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Catálogo operativo habilitado solo en test.');
+ if(!hasCapability('inventory'))throw new ReceiptError(403,'Catálogo operativo habilitado para este entorno.');
  const c=await pool.connect();
  try{
   /* Inicia una transacción para que los cambios de esta operación se guarden juntos. */
   await c.query('BEGIN');
   const {rows:[identity]}=await c.query('select current_database() as db,current_user as usuario');
-  if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')throw new ReceiptError(403,'Destino no autorizado.');
+  if(!matchesCapability('inventory', identity.db, identity.usuario))throw new ReceiptError(403,'Destino no autorizado.');
   await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['inventario-recepcion:'+session.empresa_id]);
   if(!await hasSupplyPermission(async(sql,args)=>(await c.query(sql,args)).rows,session,permission))throw new ReceiptError(403,'Sin permiso para administrar el catálogo.');
   await c.query("select set_config('app.usuario_id',$1,true),set_config('app.sesion_id',$2,true),set_config('app.motivo','Administración de catálogo persistente',true)",[session.usuario_id,session.id||'']);

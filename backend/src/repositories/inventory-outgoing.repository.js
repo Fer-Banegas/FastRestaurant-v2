@@ -1,3 +1,4 @@
+import { matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne las salidas de inventario y el registro de sus movimientos. */
 import { compatibleConservation, conservationEnforced, conservationError } from '../services/inventory-conservation.js';
 import { nextInventoryFolio } from './inventory-folio.repository.js';
@@ -8,7 +9,7 @@ const scope=s=>[s.empresa_id,s.sucursal_id];
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 async function authorize(c,s,write=false){
  const identity=(await c.query('select current_database() db,current_user usuario')).rows[0];
- if(identity.db!=='fastrestaurant_v2_test'||identity.usuario!=='fastrestaurant_v2_app')fail(403,'Salidas habilitadas únicamente en test.');
+ if(!matchesCapability('inventory', identity.db, identity.usuario))fail(403,'Salidas habilitadas para este entorno.');
  const permission=write?'inventario.salidas.registrar':'inventario.ver';
  const allowed=(await c.query('select public.usuario_tiene_permiso($1,$2,$3,$4) allowed',[...scope(s),s.usuario_id,permission])).rows[0].allowed;
  if(!allowed)fail(403,'No tienes permiso para esta operación.');

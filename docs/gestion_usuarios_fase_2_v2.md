@@ -1,5 +1,7 @@
 # Gestión de usuarios · Fase 2
 
+**Rama consolidada.** La 036 productiva se conserva intacta. Los fundamentos, la API y las asignaciones de Usuarios pasan a 037, 038 y 039. Las numeraciones de los ensayos históricos se conservan en sus ramas originales. La API administrativa queda fuera del servidor comercial.
+
 La API consulta cuentas reales de la empresa y sucursal de la sesión. Una cuenta nueva queda preparada en esa sucursal, inactiva y sin roles. El marcador requerido por la columna de contraseña es incompatible con el verificador scrypt. La activación y la entrega de credenciales tienen su propio flujo en fases posteriores.
 
 ## Contrato HTTP

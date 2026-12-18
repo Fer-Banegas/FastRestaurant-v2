@@ -1,0 +1,12 @@
+<service>
+  <id>FastRestaurantBackend</id>
+  <name>FastRestaurant Backend</name>
+  <executable>%NODE_EXE%</executable>
+  <workingdirectory>%FASTRESTAURANT_RELEASE%</workingdirectory>
+  <arguments>--env-file="%FASTRESTAURANT_CONFIG%\backend.env" backend/src/server.js</arguments>
+  <logpath>%FASTRESTAURANT_LOGS%</logpath>
+  <log mode="roll"/>
+  <startmode>Automatic</startmode>
+  <stoptimeout>15 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec"/>
+</service>

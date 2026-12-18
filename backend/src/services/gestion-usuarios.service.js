@@ -22,6 +22,34 @@ export function crearServicioGestionUsuarios(repositorio) {
       return repositorio.consultar(contexto, consulta, objetivo, pagina);
     },
 
+    consultarAcceso(contexto, objetivo) {
+      if (!formatoIdentificador.test(objetivo)) {
+        throw solicitudInvalida();
+      }
+      return repositorio.consultarAcceso(contexto, objetivo);
+    },
+
+    modificarAcceso(contexto, objetivo, operacion, cuerpo) {
+      if (!formatoIdentificador.test(objetivo) || !cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) {
+        throw solicitudInvalida();
+      }
+      const { version, roles, ...otrosCampos } = cuerpo;
+      if (typeof version !== 'string' || !version.length || version.length > 64 || Object.keys(otrosCampos).length) {
+        throw solicitudInvalida();
+      }
+
+      if (operacion === 'asignar_roles') {
+        if (!Array.isArray(roles) || !roles.length || roles.length > 50
+            || roles.some(rol => typeof rol !== 'string' || !formatoIdentificador.test(rol))) {
+          throw solicitudInvalida();
+        }
+      } else if (Object.hasOwn(cuerpo, 'roles')) {
+        throw solicitudInvalida();
+      }
+
+      return repositorio.modificarAcceso(contexto, objetivo, version, operacion, roles ?? null);
+    },
+
     guardar(contexto, objetivo, cuerpo) {
       if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) {
         throw solicitudInvalida();

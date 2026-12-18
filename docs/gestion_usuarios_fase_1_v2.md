@@ -1,6 +1,8 @@
 # Gestión de Usuarios, Fase 1
 
-La candidata es [036_fundamentos_gestion_usuarios.sql](../database/postgresql/migrations/036_fundamentos_gestion_usuarios.sql). La versión anterior es la 035. La fase prepara permisos, integridad de identificadores y un control de acceso de solo lectura. El [servicio de acceso](../backend/src/services/user-administration-access.js) recibe un cliente de PostgreSQL explícito. Ninguna ruta lo invoca y todavía no existe un pool administrativo en ejecución.
+**Rama consolidada.** La 036 productiva se conserva intacta. Los fundamentos, la API y las asignaciones de Usuarios pasan a 037, 038 y 039. Las numeraciones de los ensayos históricos se conservan en sus ramas originales. La API administrativa queda fuera del servidor comercial.
+
+La candidata es [037_fundamentos_gestion_usuarios.sql](../database/postgresql/migrations/037_fundamentos_gestion_usuarios.sql). La versión anterior es la 035. La fase prepara permisos, integridad de identificadores y un control de acceso de solo lectura. El [servicio de acceso](../backend/src/services/user-administration-access.js) recibe un cliente de PostgreSQL explícito. Ninguna ruta lo invoca y todavía no existe un pool administrativo en ejecución.
 
 ## Qué prepara la migración
 

@@ -8,7 +8,7 @@ import {compositionPricing} from '../../frontend/app/utils/orderCompositionPrici
 import {emptyOrderDetails} from '../../frontend/app/data/orderFlowPreview.js';
 const require=createRequire(new URL('../../frontend/package.json',import.meta.url));
 const {ref,computed,watch}=require('vue');
-const source=(await readFile(new URL('../../frontend/app/composables/useOrderPreview.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export function useOrderPreview','function useOrderPreview');
+const source=(await readFile(new URL('../../frontend/app/composables/useOrderPreview.js',import.meta.url),'utf8')).replace(/^import [^\r\n]*\r?\n/gm,'').replace('export function useOrderPreview','function useOrderPreview');
 function device(){
  const states=new Map();
  const session=ref({empresa:'QA',sucursal:{nombre:'Sucursal QA'},usuario:{identificador:'cuenta.qa'}});

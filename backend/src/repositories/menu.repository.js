@@ -1,3 +1,4 @@
+import { matchesCapability } from '../config/database-profile.js';
 /* Este archivo reúne la consulta y gestión del catálogo del menú. */
 import {validateMenuPhoto} from '../services/menu-photo.validation.js';
 import {pool} from '../config/database.js';
@@ -24,7 +25,9 @@ async function transaction(s,write,fn,connection){
  try{
   if(!connection)await c.query(write?'BEGIN':'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   const identity=(await c.query('select current_database() db,current_user usuario')).rows[0];
-  if(!['fastrestaurant_v2_test','fastrestaurant_v2_dev'].includes(identity.db)||identity.db!==process.env.DB_NAME||identity.usuario!=='fastrestaurant_v2_app'||write&&identity.db!=='fastrestaurant_v2_test')throw new ReceiptError(403,'Destino no autorizado.');
+  if (!matchesCapability('menu', identity.db, identity.usuario)
+      && (write || identity.db !== 'fastrestaurant_v2_dev' || identity.db !== process.env.DB_NAME
+          || identity.usuario !== 'fastrestaurant_v2_app')) throw new ReceiptError(403,'Destino no autorizado.');
   const rows=async(sql,args)=>(await c.query(sql,args)).rows;
   const canManage=await hasSupplyPermission(rows,s,'menu.gestionar')||await hasSupplyPermission(rows,s,'inventario.insumos.editar');
   const orderRead={requiresInventoryRead:false};
